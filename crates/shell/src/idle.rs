@@ -7,9 +7,10 @@
 use gfx::kernels::mix;
 use gfx::{Align, H, List, Rect, W, rgb, trig};
 
-use crate::anim::{Spring, fade};
+use crate::anim::{Spring, Step, fade};
 use crate::assets::{self, DEGREES, ICONS_18, NUMERALS, SKY_26, TEXT_16, TEXT_22};
-use crate::services::{Services, Sky, Weather};
+use crate::host::{Sky, Weather};
+use crate::services::Services;
 use crate::stage::{self, PLAIN};
 use crate::text::Str;
 use crate::{BLACK, WHITE};
@@ -101,18 +102,22 @@ const STILL: Numeral = Numeral { off: 0.0, speed: 0.0, lean: 0.0, push: (0.0, 0)
 impl Numeral {
     const MOST: f32 = 14.0;
 
-    fn step(&mut self, ms: u32) -> bool {
+    fn step(&mut self, by: Step) -> bool {
         const RATE: f32 = 0.0138;
         const DAMPING: f32 = 0.28;
+        if by.calm {
+            *self = STILL;
+            return false;
+        }
         if self.push.0 != 0.0 {
-            self.push.1 = self.push.1.saturating_sub(ms);
+            self.push.1 = self.push.1.saturating_sub(by.ms);
             if self.push.1 == 0 {
                 self.lean = (self.lean + self.push.0).clamp(-Self::MOST, Self::MOST);
                 self.push.0 = 0.0;
                 self.held = 80;
             }
         }
-        let mut left = ms.min(40);
+        let mut left = by.ms.min(40);
         while left > 0 {
             let part = left.min(4);
             let dt = part as f32;
@@ -237,13 +242,14 @@ impl Idle {
         false
     }
 
-    /// `dt` is over all at once when nothing should move; `real` never is.
     /// `rests` is whether it should show anything at all. Under something else
     /// the hands stand still, for `covered`.
-    pub fn tick(&mut self, dt: u32, real: u32, rests: bool, covered: bool, s: &Services) -> bool {
-        self.since = self.since.saturating_add(if self.since < CHANGE_MS { dt } else { real });
-        let time = s.clock.map(|c| c.ms(s.now()));
-        let Some(time) = time.filter(|_| rests) else {
+    pub fn tick(&mut self, by: Step, rests: bool, covered: bool, s: &Services) -> bool {
+        self.since = self.since.saturating_add(by.ms);
+        if by.calm {
+            self.since = self.since.max(CHANGE_MS);
+        }
+        let Some(time) = s.time().filter(|_| rests) else {
             self.wake();
             return self.since < CHANGE_MS;
         };
@@ -265,9 +271,9 @@ impl Idle {
             share.jump(if self.was == Face::App && self.since == 0 { 1.0 } else { 0.0 });
             share.to = 1.0;
         }
-        let mut busy = share.step(dt) | (self.since < CHANGE_MS);
+        let mut busy = share.step(by) | (self.since < CHANGE_MS);
         for n in &mut self.numerals {
-            busy |= n.step(dt);
+            busy |= n.step(by);
         }
         // The hands sweep.
         busy | (self.face == Face::Clock && !covered)
@@ -303,7 +309,7 @@ impl Idle {
         match self.face {
             Face::App => None,
             Face::Clock => Some(self.palette.0.sky),
-            Face::Weather => Some(s.weather.map_or(PLAIN, |w| w.shade)),
+            Face::Weather => Some(s.weather.map_or(PLAIN, |_| s.shade)),
             Face::Timer => Some(PLAIN),
         }
     }

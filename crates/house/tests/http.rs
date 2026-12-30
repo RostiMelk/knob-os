@@ -2,6 +2,8 @@ use embassy_futures::block_on;
 use embedded_io_async::{ErrorType, Read, Write};
 use house::http::talk;
 use house::net::{Ask, Trouble, split};
+use house::pages::{Reply, answer};
+use house::chime;
 
 /// Answers with a script, a few bytes at a time.
 struct Wire {
@@ -34,14 +36,15 @@ impl Write for Wire {
     }
 }
 
+fn wire(says: &str) -> Wire {
+    Wire { says: says.into(), at: 0, heard: vec![] }
+}
+
 fn ask(says: &str, ask: &Ask) -> (Result<u16, Trouble>, String, String) {
-    let mut wire = Wire { says: says.into(), at: 0, heard: vec![] };
-    let mut body = vec![];
-    let status = block_on(talk(&mut wire, "a.b", "/c", ask, |_, some| {
-        body.extend_from_slice(some);
-        Ok(())
-    }));
-    (status, String::from_utf8(body).unwrap(), String::from_utf8(wire.heard).unwrap())
+    let mut wire = wire(says);
+    let answer = block_on(talk(&mut wire, "a.b", "/c", ask));
+    let body = answer.as_ref().map(|a| a.text().into()).unwrap_or_default();
+    (answer.map(|a| a.status), body, String::from_utf8(wire.heard).unwrap())
 }
 
 #[test]
@@ -68,6 +71,14 @@ fn a_cut_off_answer_is_no_answer() {
 }
 
 #[test]
+fn an_answer_that_is_too_long_is_none() {
+    let little = Ask { limit: 4, ..Ask::get("") };
+    for says in ["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", "HTTP/1.0 200 OK\r\n\r\nhello"] {
+        assert_eq!(ask(says, &little).0, Err(Trouble::TooLong));
+    }
+}
+
+#[test]
 fn asks_in_full() {
     let post = Ask { method: "POST", headers: &[("X", "y")], body: b"body", ..Ask::get("") };
     let heard = ask("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", &post).2;
@@ -79,4 +90,36 @@ fn takes_addresses_apart() {
     assert_eq!(split("http://a.b:80/c?d=http://e"), Some(("http", "a.b", 80, "/c?d=http://e")));
     assert_eq!(split("https://a.b"), Some(("https", "a.b", 0, "/")));
     assert_eq!(split("a.b/c"), None);
+}
+
+#[test]
+fn a_browser_is_understood_and_answered() {
+    let mut wire = wire("POST /a?b=c HTTP/1.1\r\nHost: x\r\ncontent-length: 11\r\n\r\nname=b%C3%A5 and more");
+    _ = block_on(answer(&mut wire, |r| {
+        assert_eq!((r.method, r.path, r.query, r.body), ("POST", "/a", "b=c", "name=b%C3%A"));
+        Reply::Json("{}".into())
+    }));
+    let heard = String::from_utf8(wire.heard).unwrap();
+    assert!(heard.starts_with("HTTP/1.1 200 OK\r\n") && heard.contains("Content-Length: 2\r\n") && heard.ends_with("\r\n\r\n{}"));
+}
+
+#[test]
+fn someone_who_hangs_up_gets_nothing() {
+    for says in ["", "GET / HT", "POST / HTTP/1.1\r\nContent-Length: 9\r\n\r\nshort"] {
+        let mut wire = wire(says);
+        _ = block_on(answer(&mut wire, |_| panic!("they never asked")));
+        assert!(wire.heard.is_empty());
+    }
+}
+
+#[test]
+fn speakers_get_as_much_sound_as_they_were_told() {
+    let of = |method: &str| {
+        let mut wire = wire(&format!("{method} /timer.wav HTTP/1.1\r\n\r\n"));
+        _ = block_on(answer(&mut wire, |_| Reply::Chime));
+        let head = wire.heard.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        assert!(String::from_utf8_lossy(&wire.heard[..head]).contains(&format!("Content-Length: {}\r\n", chime::LENGTH)));
+        wire.heard.len() - head
+    };
+    assert_eq!((of("HEAD"), of("GET")), (0, chime::LENGTH));
 }

@@ -17,6 +17,7 @@ mod setup;
 mod store;
 mod ui;
 mod web;
+mod wifi;
 
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;

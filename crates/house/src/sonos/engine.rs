@@ -4,20 +4,18 @@ use alloc::vec::Vec;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_time::Duration;
-use shell::assets::Station;
+use shell::assets::STATIONS;
 use shell::gfx::Image;
-use shell::services::{MAX_ROOMS, MAX_SONGS, first_song, Source, State};
-use shell::Action;
+use shell::{Event, MAX_ROOMS, MAX_SONGS, Order, Source, State, first_song};
 
 use super::household::{self, Member};
 use super::track::{Now, Player, songs, station_uri};
-use super::{CONTENT, PORT, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
-use crate::Memory;
-use crate::covers::Leafed;
-use crate::link::News;
+use super::{CONTENT, Kind, Leafed, PORT, Playable, SOON, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
+use crate::chime;
+use crate::link::{Line, News};
 use crate::net::{Ask, Net, Trouble};
-use crate::spotify::{Kind, List};
 use crate::xml::escape;
+use crate::{Key, Memory};
 
 /// How often to ask what's playing, while something is and while nothing is.
 const POLL_MS: u64 = 1_000;
@@ -69,9 +67,8 @@ struct Clip {
 pub struct Sonos<'a, N, M> {
     net: &'a N,
     memory: M,
-    stations: &'static [Station],
-    /// Where a speaker can get the timer's sound.
-    chime: fn(Ipv4Addr) -> String,
+    /// Which one has that number.
+    playlist: &'a dyn Fn(u32) -> Option<Playable>,
     members: Vec<Member>,
     /// What the interface calls each room by its place.
     rooms: Vec<Member>,
@@ -108,14 +105,13 @@ pub struct Sonos<'a, N, M> {
 }
 
 impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
-    pub fn new(net: &'a N, memory: M, stations: &'static [Station], chime: fn(Ipv4Addr) -> String) -> Self {
+    pub fn new(net: &'a N, memory: M, playlist: &'a dyn Fn(u32) -> Option<Playable>) -> Self {
         Sonos {
             net,
-            stations,
-            chime,
+            playlist,
             members: Vec::new(),
             rooms: Vec::new(),
-            room: memory.get("room").unwrap_or_default(),
+            room: memory.get(Key::Room).unwrap_or_default(),
             memory,
             away: None,
             stays: 0,
@@ -141,7 +137,6 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         }
     }
 
-    /// What the interface should hear.
     pub fn news(&mut self) -> Vec<News> {
         core::mem::take(&mut self.news)
     }
@@ -195,119 +190,119 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         }
     }
 
-    pub async fn perform(&mut self, action: Action, now: u64) {
+    pub async fn perform(&mut self, order: Order, now: u64) {
         if self.net.address().is_none() {
             return;
         }
         // Playing again calls a stop off. Anything else comes after it.
-        if self.fade.is_some() && action != Action::Pause {
-            self.end_fade(!matches!(action, Action::PlayStation(_) | Action::Resume)).await;
+        if self.fade.is_some() && order != Order::Pause {
+            self.end_fade(!matches!(order, Order::PlayStation(_) | Order::Resume)).await;
         }
-        if !matches!(action, Action::Songs(_) | Action::Ring(_) | Action::Hush) {
+        if !matches!(order, Order::Songs(_) | Order::Ring(_) | Order::Hush) {
             self.stays = self.stays.max(now + PAUSED_MS);
         }
         let mut settle = SETTLE_MS;
-        match action {
-            Action::PlayStation(i) => {
-                self.go(None);
-                if self.lead.is_none()
-                    && let Some(first) = self.rooms.first().cloned()
-                {
-                    self.choose(&first);
-                }
-                let uri = station_uri(self.stations[i].url);
+        match order {
+            Order::PlayStation(i) => {
+                self.go_home();
+                let uri = station_uri(STATIONS[i].url);
                 if self.set_uri(&uri).await.is_ok() {
                     self.play().await;
                 }
             }
-            Action::Resume => self.play().await,
-            Action::Pause if matches!(self.source, Source::Station(_)) => {
+            Order::PlayList(id) => {
+                self.go_home();
+                let played = match (self.playlist)(id) {
+                    Some(list) => self.play_list(&list).await,
+                    None => Err(Trouble::Address),
+                };
+                if let Err(trouble) = played {
+                    self.source = Source::Nothing;
+                    let refused = trouble == Trouble::Refused;
+                    self.news.push(if refused { Event::Refused } else { Event::State(State::Stopped) }.into());
+                }
+            }
+            Order::Resume => self.play().await,
+            Order::Pause if matches!(self.source, Source::Station(_)) => {
                 if self.fade.is_none() {
                     return self.start_fade(now).await;
                 }
             }
-            Action::Pause => _ = self.ask(&TRANSPORT, "Pause", "").await,
-            Action::Skip(by) => {
+            Order::Pause => _ = self.ask(&TRANSPORT, "Pause", "").await,
+            Order::Skip(by) => {
                 let way = if by > 0 { "Next" } else { "Previous" };
                 for _ in 0..by.unsigned_abs().min(5) {
                     _ = self.ask(&TRANSPORT, way, "").await;
                 }
             }
-            Action::Songs(around) => return self.tell_songs(around).await,
-            Action::PlaySong(i) => {
+            Order::Songs(around) => return self.tell_songs(around).await,
+            Order::PlaySong(i) => {
                 let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
                 if self.ask(&TRANSPORT, "Seek", &place).await.is_ok() {
                     self.play().await;
                 }
             }
-            Action::Volume(v) => {
+            Order::Volume(v) => {
                 let gesture = self.turned.is_none_or(|t| now - t > GESTURE_MS);
                 self.turned = Some(now);
                 return self.set_volume(v, gesture).await;
             }
-            Action::Group(bits) => {
+            Order::Group(bits) => {
                 self.stays = now + CHOSEN_MS;
                 self.group(bits).await;
                 self.next_look = now + REGROUP_MS;
                 settle = REGROUP_MS;
             }
-            Action::Room(i) => {
+            Order::Room(i) => {
                 let Some(room) = self.rooms.get(i as usize).cloned() else { return };
                 self.stays = now + CHOSEN_MS;
                 self.choose(&room);
                 settle = 0;
             }
-            Action::Ring(bits) => return self.ring(bits).await,
-            Action::Hush => return self.hush().await,
-            _ => return,
+            Order::Ring(bits) => return self.ring(bits).await,
+            Order::Hush => return self.hush().await,
         }
         self.next_poll = now + settle;
     }
 
-    /// `uri` is Spotify's own. The household's Spotify plays it, so nobody has
-    /// to be signed in here.
-    pub async fn play_list(&mut self, list: &List, now: u64) {
-        self.stays = self.stays.max(now + PAUSED_MS);
+    /// What's started here plays in the knob's own room, or in the first there
+    /// is until it has one.
+    fn go_home(&mut self) {
         self.go(None);
         if self.lead.is_none()
             && let Some(first) = self.rooms.first().cloned()
         {
             self.choose(&first);
         }
-        let Some(lead) = self.lead.as_ref().map(|l| l.id.clone()) else {
-            return self.news.push(News::State(State::Stopped));
-        };
-        if self.fade.is_some() {
-            self.end_fade(true).await;
-        }
-        let mut added = Err(Trouble::Garbled);
+    }
+
+    /// The household's Spotify plays it, so nobody has to be signed in here.
+    async fn play_list(&mut self, list: &Playable) -> Result<(), Trouble> {
+        let lead = self.lead.clone().ok_or(Trouble::Address)?;
+        let mut added = Err(Trouble::Refused);
         // Which one it is depends on where the account is from.
         for service in ["2311", "3079"] {
-            added = self.ask(&TRANSPORT, "AddURIToQueue", &queued(list, service)).await;
-            if !matches!(added, Err(Trouble::Garbled)) {
+            // It looks up all that's on it before it answers.
+            let long = Duration::from_secs(15);
+            added = call(self.net, lead.at, &TRANSPORT, "AddURIToQueue", &queued(list, service), long).await;
+            if added != Err(Trouble::Refused) {
                 break;
             }
         }
-        let Ok(added) = added else {
-            self.source = Source::Nothing;
-            self.news.push(News::Refused);
-            return self.next_poll = now + SETTLE_MS;
-        };
         // What was there before goes only now that there's something instead.
-        let before = field(&added, "FirstTrackNumberEnqueued").parse::<u32>().unwrap_or(1).saturating_sub(1);
+        let before = field(&added?, "FirstTrackNumberEnqueued").parse::<u32>().unwrap_or(1).saturating_sub(1);
         if before > 0 {
             let all = format!("<UpdateID>0</UpdateID><StartingIndex>1</StartingIndex><NumberOfTracks>{before}</NumberOfTracks>");
             _ = self.ask(&TRANSPORT, "RemoveTrackRangeFromQueue", &all).await;
         }
-        if self.set_uri(&format!("x-rincon-queue:{lead}#0")).await.is_ok() {
-            self.play().await;
-        }
-        self.next_poll = now + SETTLE_MS;
+        self.set_uri(&format!("x-rincon-queue:{}#0", lead.id)).await?;
+        self.play().await;
+        Ok(())
     }
 
     async fn ask(&self, service: &Service, action: &str, with: &str) -> Result<String, Trouble> {
         let at = self.lead.as_ref().ok_or(Trouble::Address)?.at;
-        call(self.net, at, service, action, with).await
+        call(self.net, at, service, action, with, SOON).await
     }
 
     async fn play(&self) {
@@ -332,7 +327,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     }
 
     async fn player_of(&self, lead: &Member) -> Option<Player> {
-        Player::parse(&call(self.net, lead.at, &TRANSPORT, "GetTransportInfo", "").await.ok()?)
+        Player::parse(&call(self.net, lead.at, &TRANSPORT, "GetTransportInfo", "", SOON).await.ok()?)
     }
 
     /// Whether something plays there that has an app here. A TV hasn't.
@@ -340,8 +335,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if !matches!(self.player_of(lead).await, Some(Player::Playing | Player::Changing)) {
             return false;
         }
-        let Ok(position) = call(self.net, lead.at, &TRANSPORT, "GetPositionInfo", "").await else { return false };
-        matches!(Now::parse(&position, lead.at, self.stations).source, Source::Station(_) | Source::Spotify)
+        let Ok(position) = call(self.net, lead.at, &TRANSPORT, "GetPositionInfo", "", SOON).await else { return false };
+        matches!(Now::parse(&position, lead.at).source, Source::Station(_) | Source::Spotify)
     }
 
     /// Who runs the group a room is in.
@@ -406,7 +401,6 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         self.go(None);
     }
 
-    /// Reads who's there and who plays with whom.
     async fn look(&mut self) -> bool {
         let Some(answer) = self.ask_anyone().await else { return false };
         let members = household::parse(&answer);
@@ -420,7 +414,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         self.rooms = rooms;
         if self.room.is_empty() {
             // What the radio was set to, or the only one there is.
-            let known = self.memory.get("speaker").and_then(|ip| ip.parse::<Ipv4Addr>().ok());
+            let known = self.memory.get(Key::Speaker).and_then(|ip| ip.parse::<Ipv4Addr>().ok());
             let first = match known {
                 Some(ip) => self.rooms.iter().find(|m| *m.at.ip() == ip),
                 None => None,
@@ -434,7 +428,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         }
         self.lead = self.lead_of(self.away.as_ref().unwrap_or(&self.room)).cloned();
         if let Some(lead) = &self.lead {
-            self.memory.set("speaker", &format!("{}", lead.at.ip()));
+            self.memory.set(Key::Speaker, &format!("{}", lead.at.ip()));
         }
         self.tell_rooms();
         true
@@ -442,10 +436,10 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
 
     /// Any speaker can describe them all.
     async fn ask_anyone(&self) -> Option<String> {
-        let saved = self.memory.get("speaker").and_then(|ip| Some(SocketAddrV4::new(ip.parse().ok()?, PORT)));
+        let saved = self.memory.get(Key::Speaker).and_then(|ip| Some(SocketAddrV4::new(ip.parse().ok()?, PORT)));
         let known = self.lead.iter().chain(&self.members).map(|m| m.at).chain(saved);
         for at in known.take(3) {
-            if let Ok(answer) = call(self.net, at, &TOPOLOGY, "GetZoneGroupState", "").await {
+            if let Ok(answer) = call(self.net, at, &TOPOLOGY, "GetZoneGroupState", "", SOON).await {
                 return Some(answer);
             }
         }
@@ -453,13 +447,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let hello = String::from_utf8(hello).ok()?;
         let line = hello.lines().find(|l| l.get(..9).is_some_and(|name| name.eq_ignore_ascii_case("location:")))?;
         let at = household::address(line[9..].trim())?;
-        call(self.net, at, &TOPOLOGY, "GetZoneGroupState", "").await.ok()
+        call(self.net, at, &TOPOLOGY, "GetZoneGroupState", "", SOON).await.ok()
     }
 
     fn choose(&mut self, m: &Member) {
         self.away = None;
         self.room = m.id.clone();
-        self.memory.set("room", &m.id);
+        self.memory.set(Key::Room, &m.id);
         self.lead = self.members.iter().find(|l| l.id == m.lead).or(Some(m)).cloned();
     }
 
@@ -502,13 +496,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 "<CurrentURI>x-rincon:{}</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>",
                 lead.id
             );
-            _ = call(self.net, m.at, &TRANSPORT, "SetAVTransportURI", &with).await;
+            _ = call(self.net, m.at, &TRANSPORT, "SetAVTransportURI", &with, SOON).await;
         }
         // The lead goes last. The others then pick a new one.
         let mut leaving: Vec<&Member> = now.iter().filter(|m| !stays(m)).collect();
         leaving.sort_by_key(|m| m.id == lead.id);
         for m in leaving {
-            _ = call(self.net, m.at, &TRANSPORT, "BecomeCoordinatorOfStandaloneGroup", "").await;
+            _ = call(self.net, m.at, &TRANSPORT, "BecomeCoordinatorOfStandaloneGroup", "", SOON).await;
         }
         let has = |id: &str| wanted.iter().any(|m| m.id == id);
         if has(&self.room) {
@@ -519,7 +513,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             }
         } else {
             self.room = first.id.clone();
-            self.memory.set("room", &self.room);
+            self.memory.set(Key::Room, &self.room);
         }
         // The interface already shows what was asked for. What came of it
         // follows even if it's what it was.
@@ -574,7 +568,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             if self.silent == 3 {
                 self.heard(Some(State::Stopped), now);
                 self.source = Source::Nothing;
-                self.news.push(News::State(State::Stopped));
+                self.news.push(Event::State(State::Stopped).into());
                 self.next_look = now;
             }
             return false;
@@ -586,27 +580,24 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             && let Ok(v) = field(&answer, "CurrentVolume").parse::<u8>()
         {
             self.volume = v.min(100);
-            self.news.push(News::Volume(self.volume));
+            self.news.push(Event::Volume(self.volume).into());
         }
         let at = self.lead.as_ref().map(|l| l.at).unwrap();
-        let mut track = Now::parse(&position, at, self.stations);
+        let track = Now::parse(&position, at);
         let state = match player {
             Player::Playing => State::Playing,
             Player::Changing => State::Loading,
             // A phone that has gone leaves a player that's paused, on nothing.
-            _ if track.known() => State::Paused,
+            _ if track.known => State::Paused,
             _ => State::Stopped,
         };
         if state == State::Stopped || track.source == Source::Nothing {
             self.source = Source::Nothing;
             self.heard(Some(State::Stopped), now);
-            self.news.push(News::State(State::Stopped));
+            self.news.push(Event::State(State::Stopped).into());
             return false;
         }
         self.heard(Some(state), now);
-        if !track.known() {
-            track.title = track.from.into();
-        }
         self.source = track.source;
         let art = match &self.picture {
             Some((url, picture)) if *url == track.art => Some(*picture),
@@ -632,7 +623,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let queue = field(&media, "CurrentURI").starts_with("x-rincon-queue:");
         let of = if queue { field(&media, "NrTracks").parse().unwrap_or(0) } else { 0 };
         let at = (place as usize).saturating_sub(1);
-        self.news.push(News::Queue { at, of });
+        self.news.push(Event::Queue { at, of }.into());
         // Nobody asked, but someone could go to the next one any moment.
         if of > 0 {
             self.look_through(at).await;
@@ -655,9 +646,9 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let answer = self.ask(&CONTENT, "Browse", &which).await.ok()?;
         let of = field(&answer, "TotalMatches").parse().unwrap_or(0);
         let at = self.lead.as_ref()?.at;
-        let (names, covers) = songs(&answer, at).into_iter().map(|(title, by, cover)| ((title, by), cover)).unzip();
+        let (songs, covers) = songs(&answer, at).into_iter().map(|(title, about, cover)| (Line { title, about }, cover)).unzip();
         self.covers = Some(Leafed { first, around, covers });
-        Some(News::Songs { first, of, songs: names })
+        Some(News::Songs { first, of, songs })
     }
 
     /// Plays the timer's sound over whatever plays, on every speaker by
@@ -673,7 +664,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let body = format!(
             "{{\"name\":\"Timer\",\"appId\":\"knob-os\",\"clipType\":\"CUSTOM\",\"priority\":\"HIGH\",\
              \"volume\":{volume},\"streamUrl\":\"{}\"}}",
-            (self.chime)(ours)
+            chime::address(ours)
         );
         for (_, m) in self.rooms.iter().enumerate().filter(|(i, m)| rings(*i, m)) {
             let url = clips(m.at, &m.id);
@@ -695,7 +686,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             }
         }
         if self.clips.is_empty() {
-            self.news.push(News::Unheard);
+            self.news.push(Event::Unheard.into());
         }
     }
 
@@ -709,7 +700,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
 }
 
 /// How the Sonos app itself asks for something of Spotify's.
-fn queued(list: &List, service: &str) -> String {
+fn queued(list: &Playable, service: &str) -> String {
     let (kind, class) = match list.kind {
         Kind::Liked => ("100e206c", "playlistContainer"),
         Kind::Playlist => ("1006206c", "playlistContainer"),

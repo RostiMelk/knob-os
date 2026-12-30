@@ -1,7 +1,17 @@
 //! The timer's sound, made up on the spot: a marimba going up a chord and
 //! resting, over and over. A WAV, because every speaker plays those.
 
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::Ipv4Addr;
+
+pub const PATH: &str = "/timer.wav";
+
+/// Where a speaker gets it from a knob at that address.
+pub fn address(knob: Ipv4Addr) -> String {
+    format!("http://{knob}{PATH}")
+}
 
 const RATE: usize = 22_050;
 /// When each note starts, in milliseconds, and its pitch in Hz.

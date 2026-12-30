@@ -45,7 +45,7 @@ impl Web {
         found.first().copied().ok_or(Trouble::Address)
     }
 
-    async fn go(&self, ask: &Ask<'_>, take: impl FnMut(u16, &[u8]) -> Result<(), Trouble>) -> Result<u16, Trouble> {
+    async fn go(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
         let (scheme, host, port, path) = split(ask.url).ok_or(Trouble::Address)?;
         let secret = scheme == "https";
         let port = match port {
@@ -58,7 +58,7 @@ impl Web {
         let mut socket = TcpSocket::new(self.stack, &mut rx, &mut tx);
         socket.connect((at, port)).await.map_err(|_| Trouble::Unreachable)?;
         if !secret {
-            return talk(&mut socket, host, path, ask, take).await;
+            return talk(&mut socket, host, path, ask).await;
         }
         let name = CString::new(host).map_err(|_| Trouble::Address)?;
         let config = ClientSessionConfig {
@@ -75,22 +75,13 @@ impl Web {
         let mut session =
             Session::new(self.tls.reference(), &mut socket, &SessionConfig::Client(config)).map_err(refused)?;
         session.connect().await.map_err(refused)?;
-        talk(&mut session, host, path, ask, take).await
+        talk(&mut session, host, path, ask).await
     }
 }
 
 impl Net for Web {
     async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
-        let mut body = Vec::new();
-        let take = |_, some: &[u8]| {
-            if body.len() + some.len() > ask.limit {
-                return Err(Trouble::TooLong);
-            }
-            body.extend_from_slice(some);
-            Ok(())
-        };
-        let status = with_timeout(ask.wait, self.go(ask, take)).await.map_err(|_| Trouble::Slow)??;
-        Ok(Answer { status, body })
+        with_timeout(ask.wait, self.go(ask)).await.map_err(|_| Trouble::Slow)?
     }
 
     async fn shout(&self, to: SocketAddrV4, text: &[u8], wait: Duration) -> Option<Vec<u8>> {

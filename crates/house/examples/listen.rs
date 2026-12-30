@@ -17,8 +17,8 @@ use embassy_time::Duration;
 use house::link::News;
 use house::net::{Answer, Ask, Net, Trouble};
 use house::sonos::Sonos;
-use house::Memory;
-use shell::assets::STATIONS;
+use house::{Key, Memory};
+use shell::Event;
 
 struct Curl;
 
@@ -57,24 +57,24 @@ impl Net for Curl {
 }
 
 #[derive(Default)]
-struct Notes(RefCell<HashMap<String, String>>);
+struct Notes(RefCell<HashMap<Key, String>>);
 
 impl Memory for Notes {
-    fn get(&self, key: &str) -> Option<String> {
-        self.0.borrow().get(key).cloned()
+    fn get(&self, key: Key) -> Option<String> {
+        self.0.borrow().get(&key).cloned()
     }
 
-    fn set(&self, key: &str, value: &str) {
-        self.0.borrow_mut().insert(key.into(), value.into());
+    fn set(&self, key: Key, value: &str) {
+        self.0.borrow_mut().insert(key, value.into());
     }
 }
 
 fn main() {
     let notes = Notes::default();
     if let Some(ip) = std::env::args().nth(1) {
-        notes.set("speaker", &ip);
+        notes.set(Key::Speaker, &ip);
     }
-    let mut sonos = Sonos::new(&Curl, notes, &STATIONS, |_| String::new());
+    let mut sonos = Sonos::new(&Curl, notes, &|_| None);
     let start = Instant::now();
     while start.elapsed().as_secs() < 5 {
         block_on(sonos.tick(start.elapsed().as_millis() as u64));
@@ -82,8 +82,8 @@ fn main() {
             match news {
                 News::Rooms(names, bits) => println!("rooms {names:?}, together {bits:#b}"),
                 News::Track { source, title, by, length, .. } => println!("{source:?}: {title} by {by}, {length} s"),
-                News::State(s) => println!("{s:?}"),
-                News::Volume(v) => println!("volume {v}"),
+                News::Plain(Event::State(s)) => println!("{s:?}"),
+                News::Plain(Event::Volume(v)) => println!("volume {v}"),
                 _ => {}
             }
         }

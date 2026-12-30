@@ -1,0 +1,254 @@
+//! Where phones, the speakers and whoever keeps the playlists meet: what each
+//! of them wants, and what the others have to know. There's one per knob.
+
+use alloc::borrow::Cow;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::net::Ipv4Addr;
+
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
+use embassy_time::{Duration, Instant};
+use shell::Account;
+
+use super::List;
+use super::api::{Failed, authorize};
+use crate::form::field;
+use crate::pages::{Reply, Request, page};
+use crate::sonos::Playable;
+
+/// The page a code on the knob leads to.
+pub const PAGE: &str = "/spotify";
+/// Where the button on the page on the web leads.
+const BACK: &str = "/callback";
+/// Where someone who just signed in sees how it went.
+const GUEST: &str = "/signed-in";
+
+/// Where Spotify sends people. The app has to list the same.
+pub const RETURN: &str = match option_env!("SPOTIFY_RETURN") {
+    Some(at) => at,
+    None => "https://rostimelk.github.io/knob-os/callback/",
+};
+
+/// What Spotify gives someone to ask with works for an hour.
+const WORKS: Duration = Duration::from_secs(3600);
+
+/// The app a household has at Spotify, which everyone signs in with.
+#[derive(Clone, PartialEq)]
+pub(super) enum App {
+    None,
+    /// Spotify hasn't heard of the one that was typed.
+    Wrong,
+    /// Typed, and not checked yet.
+    Asking(String),
+    Known(String),
+}
+
+/// How it goes for whoever came last.
+pub(super) enum Guest {
+    None,
+    /// With what Spotify gave them for us.
+    Here(String),
+    Busy,
+    In(String),
+    Out(Failed),
+}
+
+/// What there is to do.
+pub(super) enum Task {
+    /// See whether Spotify knows this app.
+    Check(String),
+    /// Let someone in.
+    Welcome(String),
+    /// This was started here.
+    Started(List),
+}
+
+pub(super) struct State {
+    pub app: App,
+    /// Only who has this can use what Spotify gives the phone.
+    pub secret: String,
+    pub guest: Guest,
+    /// Someone has, with this app. So it's the right one.
+    pub signed_in: bool,
+    /// To ask with, and until when.
+    works: Option<(String, Instant)>,
+    lists: Vec<List>,
+    /// What they were until just now. Someone may still be looking at these.
+    before: Vec<List>,
+    started: Option<List>,
+}
+
+pub struct Desk {
+    state: Mutex<CriticalSectionRawMutex, RefCell<State>>,
+    bell: Signal<CriticalSectionRawMutex, ()>,
+}
+
+impl Default for Desk {
+    fn default() -> Desk {
+        Desk::new()
+    }
+}
+
+impl Desk {
+    pub const fn new() -> Desk {
+        let state = State {
+            app: App::None,
+            secret: String::new(),
+            guest: Guest::None,
+            signed_in: false,
+            works: None,
+            lists: Vec::new(),
+            before: Vec::new(),
+            started: None,
+        };
+        Desk { state: Mutex::new(RefCell::new(state)), bell: Signal::new() }
+    }
+
+    pub(super) fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
+        self.state.lock(|s| f(&mut s.borrow_mut()))
+    }
+
+    pub(super) async fn next(&self) -> Task {
+        loop {
+            if let Some(task) = self.with(State::next) {
+                return task;
+            }
+            self.bell.wait().await;
+        }
+    }
+
+    pub(super) fn account(&self) -> Account {
+        self.with(|s| match s.guest {
+            Guest::Here(_) | Guest::Busy => Account::Busy,
+            Guest::Out(Failed::Uninvited) => Account::Uninvited,
+            Guest::Out(_) => Account::Failed,
+            Guest::None | Guest::In(_) if s.signed_in => Account::Someone,
+            Guest::None | Guest::In(_) => Account::Nobody,
+        })
+    }
+
+    pub(super) fn offer(&self, lists: Vec<List>) {
+        self.with(|s| s.before = core::mem::replace(&mut s.lists, lists));
+    }
+
+    pub(super) fn lend(&self, works: String) {
+        self.with(|s| s.works = Some((works, Instant::now() + WORKS)));
+    }
+
+    /// What to ask Spotify with, if anyone is signed in.
+    pub(super) fn works(&self) -> Option<String> {
+        self.with(|s| s.works.as_ref().filter(|(_, until)| Instant::now() < *until).map(|(works, _)| works.clone()))
+    }
+
+    /// The playlist with that number, for the speakers to play.
+    pub fn start(&self, id: u32) -> Option<Playable> {
+        let list = self.with(|s| {
+            s.started = s.lists.iter().chain(&s.before).find(|l| l.id() == id).cloned();
+            s.started.clone()
+        })?;
+        self.bell.signal(());
+        Some(list.playable())
+    }
+
+    /// Answers a phone at this address of ours.
+    pub fn answer(&self, ask: &Request, us: Ipv4Addr) -> Reply {
+        match (ask.method, ask.path) {
+            ("GET", PAGE) => self.with(|s| match &s.app {
+                App::None => form("hidden"),
+                App::Wrong => form(""),
+                App::Asking(_) => wait("Checking with Spotify", "This takes a moment."),
+                App::Known(app) => said(
+                    "spotify",
+                    "Sign in to Spotify",
+                    "Your knob gets to see your playlists and what you played lately. It can\u{2019}t change anything.",
+                    &format!("<a class=\"main\" href=\"{}\">Continue to Spotify</a>", authorize(app, &s.secret, us).replace('&', "&amp;")),
+                ),
+            }),
+            // Once it works, no page someone happens to open can break it.
+            ("POST", PAGE) if !self.with(|s| s.signed_in) => {
+                // 32 letters and digits, and nothing that could go anywhere else.
+                let id = field(ask.body, "id").map(|id| String::from(id.trim()));
+                let id = id.filter(|id| (16..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()));
+                self.with(|s| s.app = id.map_or(App::Wrong, App::Asking));
+                self.bell.signal(());
+                Reply::See(PAGE.into())
+            }
+            ("GET", BACK) => match field(ask.query, "code").filter(|c| !c.is_empty()) {
+                Some(code) => {
+                    self.with(|s| s.guest = Guest::Here(code));
+                    self.bell.signal(());
+                    Reply::See(GUEST.into())
+                }
+                None => Reply::Bad(again("Scan the code on the knob once more.")),
+            },
+            ("GET", GUEST) => self.with(|s| match &s.guest {
+                Guest::None => Reply::See(PAGE.into()),
+                Guest::Here(_) | Guest::Busy => wait("Signing you in", "Your playlists are on their way to the knob."),
+                Guest::In(name) => said(
+                    "done",
+                    &format!("Hi, {}", html(name)),
+                    "Your playlists are on the knob. Someone else at home can sign in too: turn past the last one.",
+                    "",
+                ),
+                Guest::Out(Failed::Uninvited) => said(
+                    "sorry",
+                    "You\u{2019}re not invited yet",
+                    "Whoever set up the knob has to add you under User Management in Spotify\u{2019}s dashboard, with the email you use for Spotify.",
+                    AGAIN,
+                ),
+                Guest::Out(_) => Reply::Page(again("Spotify didn\u{2019}t let the knob in.")),
+            }),
+            _ => Reply::Unknown,
+        }
+    }
+}
+
+impl State {
+    fn next(&mut self) -> Option<Task> {
+        if let App::Asking(id) = &self.app {
+            return Some(Task::Check(id.clone()));
+        }
+        if let Guest::Here(code) = &mut self.guest {
+            let code = core::mem::take(code);
+            self.guest = Guest::Busy;
+            return Some(Task::Welcome(code));
+        }
+        self.started.take().map(Task::Started)
+    }
+}
+
+const APP_PAGE: &str = include_str!("../../pages/app.html");
+const AGAIN: &str = "<a class=\"main\" href=\"/spotify\">Try again</a>";
+
+fn form(hidden: &str) -> Reply {
+    Reply::Page(page(&APP_PAGE.replace("{return}", RETURN).replace("{hidden}", hidden)))
+}
+
+/// `shows` is what's on the knob on top, from `pages/page.css`.
+fn laid_out(shows: &str, title: &str, about: &str, more: &str) -> Cow<'static, str> {
+    page(&format!(
+        "<title>{title}</title><div class=\"stage\"><div class=\"knob {shows}\"></div></div>\
+         <main><h1>{title}</h1><p>{about}</p>{more}</main>"
+    ))
+}
+
+fn said(shows: &str, title: &str, about: &str, more: &str) -> Reply {
+    Reply::Page(laid_out(shows, title, about, more))
+}
+
+/// Comes back by itself once there's more to say.
+fn wait(title: &str, about: &str) -> Reply {
+    said("spotify busy", title, about, "<script>setInterval(async()=>{try{if(!(await(await fetch(location.href)).text()).includes(document.title))location.reload()}catch{}},800)</script>")
+}
+
+fn again(about: &str) -> Cow<'static, str> {
+    laid_out("sorry", "That didn\u{2019}t work", about, AGAIN)
+}
+
+fn html(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}

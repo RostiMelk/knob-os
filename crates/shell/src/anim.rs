@@ -1,3 +1,11 @@
+/// How far time has moved on.
+#[derive(Clone, Copy)]
+pub struct Step {
+    pub ms: u32,
+    /// Reduced motion: things are where they're going at once.
+    pub calm: bool,
+}
+
 /// A critically damped spring: gets there fast, never overshoots, and takes a
 /// new target mid-flight without a jolt.
 #[derive(Clone, Copy)]
@@ -22,12 +30,12 @@ impl Spring {
     }
 
     /// Returns whether it's still moving.
-    pub fn step(&mut self, ms: u32) -> bool {
-        if ms >= SETTLE {
+    pub fn step(&mut self, by: Step) -> bool {
+        if by.calm {
             self.jump(self.to);
             return false;
         }
-        let mut left = ms;
+        let mut left = by.ms;
         // Small fixed steps, so the path doesn't depend on the frame rate.
         while left > 0 {
             let part = left.min(4);
@@ -44,9 +52,6 @@ impl Spring {
         moving
     }
 }
-
-/// A step this long finishes any animation, which is what reduced motion does.
-pub const SETTLE: u32 = 1000;
 
 /// How far something flicked at `speed` would coast, in the same unit.
 pub fn coast(speed: f32) -> f32 {

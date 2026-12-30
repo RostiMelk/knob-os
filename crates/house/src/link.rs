@@ -6,87 +6,70 @@ use alloc::vec::Vec;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
-use shell::gfx::Image;
-use shell::services::{Account, Clock, Cover, Listed, MAX_LISTS, MAX_SONGS, Power, Preferences, Source, State, Weather};
-use shell::{Access, Action, Event, Haptic, MAX_NETWORKS, Network, Own, Progress, Shell};
-use shell::gfx::Code;
+use shell::gfx::{Code, Image};
+use shell::{
+    Access, Action, Event, Haptic, Listed, MAX_LISTS, MAX_NETWORKS, MAX_ROOMS, MAX_SONGS, Network, Order, Own, Preferences, Seek, Shell,
+    Source, State,
+};
 
-#[derive(Clone)]
 /// An `Event` that owns what it says.
+#[derive(Clone)]
 pub enum News {
+    /// It has no texts.
+    Plain(Event<'static>),
     Rooms(Vec<String>, u8),
-    Volume(u8),
-    State(State),
     Track { source: Source, title: String, by: String, art: Option<Image>, length: u32, state: State },
-    Around([Option<Image>; 2]),
-    Level(u8),
-    Heard(String),
-    Reply(String),
-    Failed(String),
-    SetTimer(u32),
-    Unheard,
     Wifi { name: String, bars: u8 },
-    Power(Power),
-    Preferences(Preferences),
-    UpdateReady(String),
-    Updating(u8),
     Networks(Vec<Around>),
     Welcome { code: &'static Code, name: String, key: String },
-    Setup(Progress),
-    Time(Clock),
-    Weather(Option<Weather>),
-    SignIn(&'static Code),
-    Account(Account),
-    /// Who's signed in, and of each a title and a line about it.
-    Playlists { who: String, lists: Vec<(u32, String, String)> },
-    Cover(u8, Image),
-    Refused,
-    Queue { at: usize, of: usize },
-    /// Of each its title and who it's by.
-    Songs { first: usize, of: usize, songs: Vec<(String, String)> },
-    SongCover(usize, Cover),
+    Playlists { who: String, lists: Vec<(u32, Line)> },
+    Songs { first: usize, of: usize, songs: Vec<Line> },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+impl From<Event<'static>> for News {
+    fn from(event: Event<'static>) -> News {
+        News::Plain(event)
+    }
+}
+
+/// `shell::Listed`
+#[derive(Clone, PartialEq, Debug)]
+pub struct Line {
+    pub title: String,
+    pub about: String,
+}
+
+/// `shell::Network`
+#[derive(Clone, PartialEq, Debug)]
 pub struct Around {
     pub name: String,
     pub bars: u8,
     pub access: Access,
 }
 
-/// About networks.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Wanted {
-    Look,
-    Leave,
-    /// By its place in `News::Networks`.
-    Join(usize),
-}
-
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
-static WANTED: Channel<CriticalSectionRawMutex, Wanted, 4> = Channel::new();
-static ASKED: Channel<CriticalSectionRawMutex, Action, 16> = Channel::new();
+static ORDERS: Channel<CriticalSectionRawMutex, Order, 16> = Channel::new();
+static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
 
 /// Tells the interface. Waits only while it's far behind.
-pub async fn tell(news: News) {
-    NEWS.send(news).await
+pub async fn tell(news: impl Into<News>) {
+    NEWS.send(news.into()).await
 }
 
 /// What the interface wants of the speakers next.
-pub async fn asked() -> Action {
-    let first = ASKED.receive().await;
+pub async fn ordered() -> Order {
     // Only where a turn ends matters, not every step on the way.
-    let mut last = first;
-    while let (Action::Volume(_), Ok(Action::Volume(_))) = (last, ASKED.try_peek()) {
-        last = ASKED.receive().await;
+    let mut last = ORDERS.receive().await;
+    while let (Order::Volume(_), Ok(Order::Volume(_))) = (last, ORDERS.try_peek()) {
+        last = ORDERS.receive().await;
     }
     last
 }
 
 /// What the interface wants of the network next.
-pub async fn wanted() -> Wanted {
-    WANTED.receive().await
+pub async fn sought() -> Seek {
+    SEEKS.receive().await
 }
 
 /// How they like it now.
@@ -115,83 +98,59 @@ impl Front {
             deliver(shell, news);
         }
         while let Some(action) = shell.services.take_action() {
+            // The network isn't keeping up if there's no room for more, and
+            // there's nothing better to do with it than drop it.
             match action {
                 Action::Haptic(h) => self.haptic = Some(h),
-                Action::Look(true) => _ = WANTED.try_send(Wanted::Look),
-                Action::Look(false) => _ = WANTED.try_send(Wanted::Leave),
-                Action::Join(i) => _ = WANTED.try_send(Wanted::Join(i as usize)),
-                _ if self.hands_off => {}
-                Action::Prefer(preferences) => PREFERRED.signal(preferences),
-                // The network isn't keeping up, and there's nothing better to
-                // do with it than drop it.
-                other => _ = ASKED.try_send(other),
+                Action::Network(seek) => _ = SEEKS.try_send(seek),
+                Action::Speakers(order) if !self.hands_off => _ = ORDERS.try_send(order),
+                Action::Prefer(preferences) if !self.hands_off => PREFERRED.signal(preferences),
+                Action::Speakers(_) | Action::Prefer(_) => {}
+                // Nobody here can do these yet.
+                Action::Assistant(_) | Action::Update => {}
             }
         }
         any
     }
 }
 
-fn listed<const N: usize>(all: &[(String, String)]) -> ([Listed<'_>; N], usize) {
-    let mut some = [Listed { title: "", about: "" }; N];
-    for (to, (title, about)) in some.iter_mut().zip(all) {
-        *to = Listed { title, about };
-    }
+/// As many as the shell takes.
+fn borrow<'a, T, U: Copy, const N: usize>(all: &'a [T], empty: U, as_is: impl Fn(&'a T) -> U) -> ([U; N], usize) {
+    let mut some = [empty; N];
+    some.iter_mut().zip(all).for_each(|(to, one)| *to = as_is(one));
     (some, all.len().min(N))
 }
 
+const NOTHING: Listed = Listed { title: "", about: "" };
+
+fn listed(line: &Line) -> Listed<'_> {
+    Listed { title: &line.title, about: &line.about }
+}
+
 fn deliver(shell: &mut Shell, news: News) {
-    shell.event(match &news {
-        News::Rooms(names, group) => {
-            let mut all = [""; shell::services::MAX_ROOMS];
-            let n = names.len().min(all.len());
-            all.iter_mut().zip(names).for_each(|(to, name)| *to = name);
-            return shell.event(Event::Rooms(&all[..n], *group));
-        }
-        News::Volume(v) => Event::Volume(*v),
-        News::State(s) => Event::State(*s),
+    match &news {
+        News::Plain(event) => shell.event(*event),
         News::Track { source, title, by, art, length, state } => {
-            Event::Track { source: *source, title, by, art: *art, length: *length, state: *state }
+            shell.event(Event::Track { source: *source, title, by, art: *art, length: *length, state: *state })
         }
-        News::Around(covers) => Event::Around(*covers),
-        News::Level(v) => Event::Level(*v),
-        News::Heard(text) => Event::Heard(text),
-        News::Reply(text) => Event::Reply(text),
-        News::Failed(text) => Event::Failed(text),
-        News::SetTimer(seconds) => Event::SetTimer(*seconds),
-        News::Unheard => Event::Unheard,
-        News::Wifi { name, bars } => Event::Wifi { name, bars: *bars },
-        News::Power(power) => Event::Power(*power),
-        News::Preferences(preferences) => Event::Preferences(*preferences),
-        News::UpdateReady(version) => Event::UpdateReady(version),
-        News::Updating(percent) => Event::Updating(*percent),
-        News::Welcome { code, name, key } => Event::Welcome(Own { code, name, key }),
+        News::Wifi { name, bars } => shell.event(Event::Wifi { name, bars: *bars }),
+        News::Welcome { code, name, key } => shell.event(Event::Welcome(Own { code, name, key })),
+        News::Rooms(names, group) => {
+            let (some, n) = borrow::<_, _, MAX_ROOMS>(names, "", |name| name.as_str());
+            shell.event(Event::Rooms(&some[..n], *group))
+        }
         News::Networks(all) => {
-            let mut some = [Network { name: "", bars: 0, access: Access::Locked }; MAX_NETWORKS];
-            let n = all.len().min(some.len());
-            for (to, a) in some.iter_mut().zip(all) {
-                *to = Network { name: &a.name, bars: a.bars, access: a.access };
-            }
-            return shell.event(Event::Networks(&some[..n]));
+            let none = Network { name: "", bars: 0, access: Access::Locked };
+            let (some, n) = borrow::<_, _, MAX_NETWORKS>(all, none, |a| Network { name: &a.name, bars: a.bars, access: a.access });
+            shell.event(Event::Networks(&some[..n]))
         }
         News::Playlists { who, lists } => {
-            let mut some = [(0, Listed { title: "", about: "" }); MAX_LISTS];
-            for (to, (id, title, about)) in some.iter_mut().zip(lists) {
-                *to = (*id, Listed { title, about });
-            }
-            return shell.event(Event::Playlists { who, lists: &some[..lists.len().min(MAX_LISTS)] });
+            let (some, n) = borrow::<_, _, MAX_LISTS>(lists, (0, NOTHING), |(id, line)| (*id, listed(line)));
+            shell.event(Event::Playlists { who, lists: &some[..n] })
         }
-        News::SongCover(i, cover) => Event::SongCover(*i, *cover),
-        News::Queue { at, of } => Event::Queue { at: *at, of: *of },
         News::Songs { first, of, songs } => {
-            let (some, n) = listed::<MAX_SONGS>(songs);
-            return shell.event(Event::Songs { first: *first, of: *of, songs: &some[..n] });
+            let (some, n) = borrow::<_, _, MAX_SONGS>(songs, NOTHING, listed);
+            shell.event(Event::Songs { first: *first, of: *of, songs: &some[..n] })
         }
-        News::SignIn(code) => Event::SignIn(code),
-        News::Account(a) => Event::Account(*a),
-        News::Cover(i, art) => Event::Cover(*i, *art),
-        News::Refused => Event::Refused,
-        News::Setup(p) => Event::Setup(*p),
-        News::Time(clock) => Event::Time(*clock),
-        News::Weather(w) => Event::Weather(*w),
-    });
+    }
 }

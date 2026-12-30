@@ -1,24 +1,68 @@
-use house::portal::{Addresses, Found, Portal, State, US, code, own, resolve};
+#[allow(dead_code)]
+mod common;
+
+use common::Notes;
+use embassy_futures::block_on;
+use embassy_futures::select::{Either, select};
+use house::memory::{Network, networks};
+use house::pages::{Reply, Request};
+use house::portal::{Addresses, Found, Portal, US, own, resolve};
+use house::{Key, Memory, qr};
 
 fn portal() -> Portal {
-    Portal {
-        networks: vec![
-            Found { name: "The \"den\"".into(), open: false, bars: 3 },
-            Found { name: "Café".into(), open: true, bars: 1 },
-        ],
-        state: State::Waiting,
-        chosen: Some("The \"den\"".into()),
-        zone: None,
+    let p = Portal::new();
+    let found = vec![
+        Found { name: "The \"den\"".into(), open: false, bars: 3 },
+        Found { name: "Café".into(), open: true, bars: 1 },
+    ];
+    p.open(found, "The \"den\"".into());
+    p
+}
+
+fn get(p: &Portal, path: &str) -> Reply {
+    p.answer(&Request { method: "GET", path, query: "", body: "" })
+}
+
+fn join(p: &Portal, body: &str) -> Reply {
+    p.answer(&Request { method: "POST", path: "/join", query: "", body })
+}
+
+fn typed(p: &Portal) -> Option<Network> {
+    match block_on(select(p.typed(), async {})) {
+        Either::First(network) => Some(network),
+        Either::Second(()) => None,
     }
 }
 
+fn state(p: &Portal) -> String {
+    let Reply::Json(text) = get(p, "/state") else { panic!() };
+    text.split('"').nth(3).unwrap().into()
+}
+
 #[test]
-fn the_phone_says_where_it_is() {
-    let mut p = portal();
-    p.answer("POST", "/join", "name=Cafe&password=&zone=America%2FNew_York");
-    assert_eq!(p.zone.as_deref(), Some("America/New_York"));
-    p.answer("POST", "/join", "name=Cafe&password=&zone=Moon");
-    assert_eq!(p.zone, None);
+fn a_typed_network_is_joined_and_learned() {
+    let (p, notes) = (portal(), Notes::default());
+    let body = "name=Caf%C3%A9+%26+bar&password=a%2Bb%3D%25+cd%C3%B8&zone=America%2FNew_York";
+    assert!(matches!(join(&p, body), Reply::Json(_)));
+    let network = typed(&p).unwrap();
+    assert_eq!(network, Network { name: "Café & bar".into(), password: "a+b=% cdø".into() });
+    assert_eq!(state(&p), "joining");
+    block_on(p.refused());
+    assert_eq!(state(&p), "refused");
+    block_on(p.joined(&notes, network.clone()));
+    assert_eq!((state(&p).as_str(), networks(&notes)), ("online", vec![network]));
+    assert_eq!(notes.get(Key::Zone).as_deref(), Some("America/New_York"));
+}
+
+#[test]
+fn nonsense_is_turned_away() {
+    let (p, notes) = (portal(), Notes::default());
+    for wrong in ["", "name=", "name=x&password=short", "name=%F&password=", "password=longenough"] {
+        assert!(matches!(join(&p, wrong), Reply::Bad(_)) && typed(&p).is_none(), "{wrong}");
+    }
+    assert!(matches!(join(&p, "name=Cafe&password=&zone=Moon"), Reply::Json(_)));
+    block_on(p.joined(&notes, typed(&p).unwrap()));
+    assert_eq!(notes.get(Key::Zone), None);
 }
 
 #[test]
@@ -30,7 +74,7 @@ fn the_code_says_name_and_password() {
     });
     assert_eq!(name, "Knob AB05");
     assert_eq!(key.len(), 14);
-    let code = code(&name, &key);
+    let code = qr::network(&name, &key);
     // The corner every code has.
     assert!(code.side >= 29);
     assert_eq!([0, 1, 2, 3].map(|y| code.rows[y] & 0x7f), [0x7f, 0x41, 0x5d, 0x5d]);
@@ -86,33 +130,18 @@ fn a_phone_gets_an_address() {
 
 #[test]
 fn phones_are_led_to_the_page() {
-    let mut p = portal();
+    let p = portal();
     for path in ["/hotspot-detect.html", "/generate_204", "/connecttest.txt"] {
-        let (answer, _) = p.answer("GET", path, "");
-        assert!(answer.head().contains("302 Found\r\n") && answer.head().contains("Location: http://192.168.4.1/\r\n"));
+        let head = get(&p, path).head();
+        assert!(head.contains("302 Found\r\n") && head.contains("Location: http://192.168.4.1/\r\n"));
     }
-    assert!(p.answer("GET", "/", "").0.body.contains("<title>"));
-    let state = p.answer("GET", "/state", "").0.body;
-    assert_eq!(
-        state,
-        r#"{"state":"waiting","chosen":"The \"den\"","networks":[{"name":"The \"den\"","open":false,"bars":3},{"name":"Café","open":true,"bars":1}]}"#
-    );
-}
-
-#[test]
-fn a_chosen_network_comes_back_whole() {
-    let mut p = portal();
-    let (answer, chosen) = p.answer("POST", "/join", "name=Caf%C3%A9+%26+bar&password=a%2Bb%3D%25+cd%C3%B8");
-    assert_eq!(answer.status, "200 OK");
-    assert_eq!(chosen, Some(("Café & bar".into(), "a+b=% cdø".into())));
-    assert_eq!(p.state, State::Joining);
-    for wrong in ["", "name=", "name=x&password=short", "name=%F&password=", "password=longenough"] {
-        assert_eq!(p.answer("POST", "/join", wrong).1, None, "{wrong}");
-    }
+    assert!(matches!(get(&p, "/"), Reply::Page(_)));
+    let state = r#"{"state":"waiting","chosen":"The \"den\"","networks":[{"name":"The \"den\"","open":false,"bars":3},{"name":"Café","open":true,"bars":1}]}"#;
+    assert_eq!(get(&p, "/state"), Reply::Json(state.into()));
 }
 
 #[test]
 fn the_demo_shows_a_real_code() {
-    let real = code("Knob 4F2A", "kobilamoduveta");
+    let real = qr::network("Knob 4F2A", "kobilamoduveta");
     assert_eq!((demo::CODE.side, demo::CODE.rows), (real.side, real.rows), "{:#010x?}", real.rows);
 }

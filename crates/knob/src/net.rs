@@ -2,7 +2,6 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
-use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, Either3, select, select3};
@@ -10,21 +9,20 @@ use embassy_net::{Config as NetConfig, Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::{Rng, Trng, TrngSource};
-use esp_hal::time::Duration as HalDuration;
 use esp_println::println;
-use esp_radio::wifi::scan::{AccessPointInfo, ScanConfig, ScanTypeConfig};
-use esp_radio::wifi::sta::StationConfig;
-use esp_radio::wifi::{AuthenticationMethodConfig, Config, ControllerConfig, Interface, Password, Ssid, WifiController};
-use house::link::{News, Wanted, tell, wanted};
+use esp_radio::wifi::{Config, ControllerConfig, Interface};
+use house::link::{News, sought, tell};
+use house::memory::networks;
+use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
-use shell::assets::STATIONS;
+use shell::Seek;
 use static_cell::StaticCell;
 
 use crate::power::{self, Gauge};
-use crate::store::{Network, Store};
 use crate::setup::{End, choose};
+use crate::store::Store;
 use crate::web::{Web, roots};
-use crate::serve::{chime_at, serve};
+use crate::wifi::{Wifi, bars, join, stations};
 
 /// How many connections and the like there can be at once.
 const SOCKETS: usize = 18;
@@ -40,7 +38,8 @@ pub fn run(wifi: WIFI<'static>, store: Store, gauge: Gauge) -> ! {
         .with_dynamic_tx_buf_num(16)
         .with_rx_queue_size(16)
         .with_tx_queue_size(16);
-    let controller = WifiController::new(wifi, config).expect("Wi-Fi starts");
+    static DESK: Desk = Desk::new();
+    let controller = Wifi::new(wifi, config).expect("Wi-Fi starts");
     // SAFETY: the radio is on from here, and its noise makes the numbers random.
     unsafe { TrngSource::increase_entropy_source_counter() };
     static RANDOM: StaticCell<Trng> = StaticCell::new();
@@ -60,13 +59,10 @@ pub fn run(wifi: WIFI<'static>, store: Store, gauge: Gauge) -> ! {
         let mac = crate::setup::start(spawner, seed ^ 1);
         spawner.spawn(connection(controller, stack, store, mac).unwrap());
         let web = Web { stack, tls, roots: ROOTS.init(roots()) };
-        spawner.spawn(speakers(web, store).unwrap());
+        spawner.spawn(speakers(web, store, &DESK).unwrap());
         spawner.spawn(outside(web, store).unwrap());
-        for _ in 0..3 {
-            spawner.spawn(serve(stack, 80).unwrap());
-        }
-        spawner.spawn(serve(stack, house::spotify::PORT).unwrap());
-        spawner.spawn(playlists(web, store).unwrap());
+        spawner.spawn(playlists(web, store, &DESK).unwrap());
+        crate::serve::start(spawner, stack, &DESK);
     })
 }
 
@@ -84,8 +80,8 @@ async fn preferences(store: &'static Store) {
 // byte of it would be one less for the stack.
 
 #[embassy_executor::task]
-async fn speakers(web: Web, store: &'static Store) {
-    Box::pin(house::sonos::run(&web, store, &STATIONS, chime_at)).await
+async fn speakers(web: Web, store: &'static Store, desk: &'static Desk) {
+    Box::pin(house::speakers::run(&web, store, desk)).await
 }
 
 #[embassy_executor::task]
@@ -94,16 +90,8 @@ async fn outside(web: Web, store: &'static Store) {
 }
 
 #[embassy_executor::task]
-async fn playlists(web: Web, store: &'static Store) {
-    Box::pin(house::spotify::run(&web, store, || Rng::new().random())).await
-}
-
-pub fn bars(rssi: i32) -> u8 {
-    match rssi {
-        -60.. => 3,
-        -72.. => 2,
-        _ => 1,
-    }
+async fn playlists(web: Web, store: &'static Store, desk: &'static Desk) {
+    Box::pin(house::spotify::run(&web, store, desk, || Rng::new().random())).await
 }
 
 fn wait_s(tries: u32) -> u64 {
@@ -112,107 +100,71 @@ fn wait_s(tries: u32) -> u64 {
 
 /// Finds a network it knows, and goes back to it whenever it's lost.
 #[embassy_executor::task]
-async fn connection(mut wifi: WifiController<'static>, stack: Stack<'static>, store: &'static Store, mac: [u8; 6]) {
-    println!("knows {} networks", store.networks().len());
+async fn connection(mut wifi: Wifi, stack: Stack<'static>, store: &'static Store, mac: [u8; 6]) {
+    println!("knows {} networks", networks(store).len());
     let mut tries = 0;
-    let mut here = None;
     loop {
-        let known = store.networks();
-        if here.is_none() && !known.is_empty() {
-            here = join(&mut wifi, &known).await;
-        }
-        let Some(name) = here.take() else {
-            if tries == 0 && !known.is_empty() {
+        let mut here = known(&mut wifi, stack, store).await;
+        if here.is_none() {
+            let new = networks(store).is_empty();
+            if tries == 0 && !new {
                 tell(News::Wifi { name: String::new(), bars: 0 }).await;
             }
             tries += 1;
-            let asked = known.is_empty()
-                || matches!(select(wanted(), Timer::after(Duration::from_secs(wait_s(tries - 1)))).await, Either::First(_));
-            if asked && let End::On(name) = choose(&mut wifi, stack, store, mac, None).await {
-                here = Some(name);
+            let later = Timer::after(Duration::from_secs(wait_s(tries - 1)));
+            if new || matches!(select(sought(), later).await, Either::First(_)) {
+                here = match choose(&mut wifi, stack, store, mac, None).await {
+                    End::On(name) => Some(name),
+                    End::Stayed | End::Off => None,
+                };
             }
-            continue;
-        };
-        if embassy_time::with_timeout(Duration::from_secs(20), stack.wait_config_up()).await.is_err() {
-            println!("no address");
-            _ = wifi.disconnect_async().await;
-            tries += 1;
-            continue;
         }
-        tries = 0;
-        println!("online");
-        crate::room::tell();
-        let mut shown = 0;
-        loop {
-            let now = wifi.rssi().map_or(1, bars);
-            if now != shown {
-                shown = now;
-                tell(News::Wifi { name: name.clone(), bars: now }).await;
-            }
-            match select3(wifi.wait_for_disconnect_async(), wanted(), Timer::after(Duration::from_secs(10))).await {
-                Either3::First(_) => {
-                    println!("lost the network");
-                    break tell(News::Wifi { name, bars: 0 }).await;
-                }
-                Either3::Second(Wanted::Look) => match choose(&mut wifi, stack, store, mac, Some(&name)).await {
-                    End::Stayed => {}
-                    End::On(name) => break here = Some(name),
-                    End::Off => break,
-                },
-                _ => {}
-            }
+        while let Some(name) = here {
+            tries = 0;
+            crate::room::tell();
+            here = stay(&mut wifi, stack, store, mac, name).await;
         }
     }
 }
 
-/// What's around, the strongest first.
-pub async fn stations(wifi: &mut WifiController<'static>, networks: &[Network]) -> Vec<AccessPointInfo> {
-    let look = |name: Option<Ssid>| {
-        let long = ScanTypeConfig::Active { min: HalDuration::from_millis(100), max: HalDuration::from_millis(300) };
-        let all = ScanConfig::default().with_scan_type(long).with_show_hidden(true);
-        if let Some(name) = name { all.with_ssid(name) } else { all }
-    };
-    let mut found = wifi.scan_async(&look(None)).await.unwrap_or_default();
-    // A hidden one only answers to its name.
-    for network in networks {
-        if !found.iter().any(|a| a.ssid.as_str() == network.name)
-            && let Ok(name) = Ssid::try_from(network.name.as_str())
-        {
-            found.extend(wifi.scan_async(&look(Some(name))).await.unwrap_or_default());
-        }
+/// Joins the one that was used last, of those that are here.
+async fn known(wifi: &mut Wifi, stack: Stack<'static>, store: &Store) -> Option<String> {
+    let all = networks(store);
+    if all.is_empty() {
+        return None;
     }
-    found.sort_unstable_by_key(|a| -a.signal_strength);
-    found
-}
-
-/// `None` if no network could have this password.
-pub fn authentication(password: &str) -> Option<AuthenticationMethodConfig> {
-    Some(match password {
-        "" => AuthenticationMethodConfig::Open,
-        password => AuthenticationMethodConfig::Wpa2Personal(Password::try_from(password).ok()?),
-    })
-}
-
-pub fn station(at: &AccessPointInfo, password: AuthenticationMethodConfig) -> StationConfig {
-    StationConfig::default()
-        .with_ssid(at.ssid.clone())
-        .with_bssid(at.bssid)
-        .with_channel(at.channel)
-        .with_authentication(password)
-}
-
-/// Joins the one that was used last, of those that are here, by its nearest
-/// station.
-async fn join(wifi: &mut WifiController<'static>, networks: &[Network]) -> Option<String> {
-    let found = stations(wifi, networks).await;
-    println!("{} stations around", found.len());
-    for network in networks {
-        let Some(at) = found.iter().find(|a| a.ssid.as_str() == network.name) else { continue };
-        let Some(password) = authentication(&network.password) else { continue };
-        if wifi.set_config(&Config::Station(station(at, password))).is_ok() && wifi.connect_async().await.is_ok() {
-            return Some(network.name.clone());
+    let around = stations(wifi, &all).await;
+    println!("{} stations around", around.len());
+    for network in all {
+        if join(wifi, stack, &network, &around, |station, _| Config::Station(station)).await {
+            return Some(network.name);
         }
-        println!("couldn't join");
     }
     None
+}
+
+/// Tells how it's doing until it's off this network, and which one it's on
+/// then, if any.
+async fn stay(wifi: &mut Wifi, stack: Stack<'static>, store: &Store, mac: [u8; 6], name: String) -> Option<String> {
+    let mut shown = 0;
+    loop {
+        let now = wifi.rssi().map_or(1, bars);
+        if now != shown {
+            shown = now;
+            tell(News::Wifi { name: name.clone(), bars: now }).await;
+        }
+        match select3(wifi.wait_for_disconnect_async(), sought(), Timer::after(Duration::from_secs(10))).await {
+            Either3::First(_) => {
+                println!("lost the network");
+                tell(News::Wifi { name, bars: 0 }).await;
+                return None;
+            }
+            Either3::Second(Seek::Look) => match choose(wifi, stack, store, mac, Some(&name)).await {
+                End::Stayed => {}
+                End::On(name) => return Some(name),
+                End::Off => return None,
+            },
+            _ => {}
+        }
+    }
 }

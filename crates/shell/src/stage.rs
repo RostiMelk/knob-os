@@ -8,17 +8,18 @@
 //!     250       title
 //!     279       a line about it
 //!     305       how far along: "4 / 12"
-//!     342       the bar to swipe up from
+//!     350       the bar to swipe up from
 //! ```
 //!
 //! It's the layout of the LVGL radio, so that the two feel like one product.
 
 use gfx::{Align, Arc, Code, Image, List, Rect, W, rgb};
 
-use crate::anim::{Spring, coast, lerp};
+use crate::anim::{Spring, Step, coast, lerp};
 use crate::app::Ability;
-use crate::assets::{self, THUMB, TILE, DIGITS_84, ICONS_18, ICONS_26, ICONS_38, TEXT_16, TEXT_18, TEXT_22, TITLE_28};
-use crate::services::{Action, Haptic, Playback, Services, Source, State};
+use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, ICONS_38, TEXT_16, TEXT_18, TEXT_22, THUMB, TILE, TITLE_28};
+use crate::host::{Haptic, Source, State};
+use crate::services::{Playback, Services};
 use crate::text::{Str, fit};
 use crate::{BLACK, FLICK, WHITE};
 
@@ -26,11 +27,10 @@ pub const TILE_Y: i32 = 162;
 const PILL_Y: i32 = 68;
 pub const PILL_TEXT: i32 = 172;
 const TITLE_Y: i32 = 250;
-const LINE_Y: i32 = 279;
-const DETAIL_Y: i32 = 305;
-const WAYS_Y: i32 = 314;
-/// In the gap at the bottom of the volume, and inside the sixty marks.
-/// How far out the bar at the bottom runs, along the edge of the glass.
+pub const LINE_Y: i32 = 279;
+pub const DETAIL_Y: i32 = 305;
+/// How far out the bar at the bottom runs, along the edge of the glass: in the
+/// gap of the volume, or inside the sixty marks.
 pub const BAR_R: i32 = 170;
 pub const BAR_IN_TICKS_R: i32 = 128;
 pub const CLOCK_Y: i32 = 172;
@@ -99,7 +99,7 @@ pub fn note(l: &mut List, y: i32, title: &str, lines: [&str; 2]) {
 
 /// A thin layer of white. Colors on this screen have one more bit of green, so
 /// the thinnest layers need less of it to come out white.
-fn veil(l: &mut List, rect: Rect, radius: i32, alpha: u32) {
+pub fn veil(l: &mut List, rect: Rect, radius: i32, alpha: u32) {
     l.round(rect, radius, if alpha < 6 { THIN } else { WHITE }, alpha);
 }
 
@@ -112,67 +112,6 @@ pub fn pill(l: &mut List, icon: &str, label: &str) {
     veil(l, Rect::sized(x - 11, y - 15, text + 23 + 23, 30), 15, 3);
     l.text_at(x, y - 9, Align::Left, ICONS_18, icon, WHITE, SOFT);
     l.text_at(x + 23, y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, label.as_str(), WHITE, SOFT);
-}
-
-/// Something to open from under what plays.
-pub struct Way {
-    pub icon: &'static str,
-    pub label: &'static str,
-}
-
-impl Way {
-    /// Its icon does while the timer needs room.
-    fn width(&self, s: &Services) -> i32 {
-        if s.timer.left > 0 { 40 } else { TEXT_16.measure(self.label) + 26 }
-    }
-}
-
-const BETWEEN: i32 = 8;
-const TIME_W: i32 = 48;
-
-fn ways_start(s: &Services, ways: &[Way]) -> i32 {
-    let time = if s.timer.left > 0 { TIME_W + BETWEEN } else { 0 };
-    MID - (ways.iter().map(|w| w.width(s) + BETWEEN).sum::<i32>() - BETWEEN - time) / 2
-}
-
-pub fn ways(l: &mut List, s: &Services, ways: &[Way]) {
-    if ways.is_empty() {
-        countdown(l, s);
-        return;
-    }
-    let mut x = ways_start(s, ways);
-    if s.timer.left > 0 {
-        l.offset = (x - BETWEEN - TIME_W / 2 - MID, WAYS_Y - DETAIL_Y);
-        countdown(l, s);
-        l.offset = (0, 0);
-    }
-    for way in ways {
-        let w = way.width(s);
-        veil(l, Rect::sized(x, WAYS_Y - 15, w, 30), 15, 3);
-        if s.timer.left > 0 {
-            icon(l, x + w / 2, WAYS_Y, ICONS_18, way.icon, WHITE, SOFT);
-        } else {
-            l.text_at(x + w / 2, WAYS_Y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, way.label, WHITE, SOFT);
-        }
-        x += w + BETWEEN;
-    }
-}
-
-/// Which of them a finger is on.
-pub fn on_way(x: i32, y: i32, s: &Services, ways: &[Way]) -> Option<usize> {
-    let mut left = ways_start(s, ways) - BETWEEN / 2;
-    // Fingers are wider than what they aim for, and there's nothing beside.
-    let (first, last) = (left - 20, ways.len().checked_sub(1)?);
-    if y <= LINE_Y + 6 || x < first {
-        return None;
-    }
-    for (i, way) in ways.iter().enumerate() {
-        left += way.width(s) + BETWEEN;
-        if x < left + if i == last { 20 } else { 0 } {
-            return Some(i);
-        }
-    }
-    None
 }
 
 /// The icon for a battery with so many percent left.
@@ -209,6 +148,13 @@ pub fn on_pill(x: i32, y: i32) -> bool {
 pub fn flicked(moved: f32, speed: f32) -> bool {
     moved.abs() > 16.0 && speed * moved.signum() > FLICK
 }
+
+/// Between covers while choosing one, and while the neighbors of what plays
+/// hide off screen.
+pub const NEAR: f32 = 160.0;
+pub const FAR: f32 = 290.0;
+/// Of its size, for a cover that isn't in the middle.
+pub const SMALL: f32 = 0.85;
 
 /// A row of tiles to turn through, or to slide with a finger.
 pub struct Carousel {
@@ -266,8 +212,8 @@ impl Carousel {
         if self.held() { floor(self.at.at + 0.5) } else { self.at.to as i32 }
     }
 
-    pub fn step(&mut self, dt: u32) -> bool {
-        !self.held() && self.at.step(dt)
+    pub fn step(&mut self, by: Step) -> bool {
+        !self.held() && self.at.step(by)
     }
 }
 
@@ -319,7 +265,6 @@ pub fn tiles<T: Into<Tile>>(l: &mut List, at: f32, gap: f32, small: f32, press: 
     }
 }
 
-/// Just the one.
 pub fn tile(l: &mut List, press: f32, image: Image) {
     tiles(l, 0.0, W as f32, 1.0, press, |i| (i == 0).then_some(image));
 }
@@ -373,14 +318,6 @@ pub fn code(l: &mut List, code: &'static Code, paper: Paper) {
 pub fn code_caption(l: &mut List, title: &str, about: &str) {
     line(l, 256, assets::TITLE_28, title, WHITE, 32);
     line(l, 284, assets::TEXT_16, about, WHITE, QUIET);
-}
-
-/// Beside what plays, `shown` of 1: a tap there goes to another song.
-pub fn skips(l: &mut List, shown: f32) {
-    let alpha = (SOFT as f32 * shown.clamp(0.0, 1.0)) as u32;
-    for (x, glyph) in [(MID - 108, assets::PREVIOUS), (MID + 108, assets::NEXT)] {
-        icon(l, x, TILE_Y, ICONS_26, glyph, WHITE, alpha);
-    }
 }
 
 /// On a tile that would play if it were tapped.
@@ -522,12 +459,12 @@ impl Rows {
         let to = (self.cursor.to + by as f32).clamp(0.0, count.max(1) as f32 - 1.0);
         if to != self.cursor.to {
             self.cursor.to = to;
-            s.act(Action::Haptic(Haptic::Tick));
+            s.act(Haptic::Tick);
         }
     }
 
-    pub fn tick(&mut self, dt: u32) -> bool {
-        self.cursor.step(dt)
+    pub fn tick(&mut self, by: Step) -> bool {
+        self.cursor.step(by)
     }
 
     /// There's more than fits on screen.
@@ -676,7 +613,14 @@ pub fn ticks(l: &mut List, lit: f32, color: u16, alpha: u32) {
     }
 }
 
-/// The big time in the middle.
+/// How long a timer is.
+pub fn minutes(l: &mut List, y: i32, ms: u32) {
+    let mut out = Str::<16>::new();
+    out.number(ms.div_ceil(60_000));
+    out.push(" MIN");
+    line(l, y, TEXT_16, out.as_str(), ORANGE, 32);
+}
+
 pub fn clock(l: &mut List, y: i32, seconds: u32) {
     let x = MID - time_width(DIGITS_84, seconds) / 2;
     time(l, x, y, DIGITS_84, seconds, 32);
@@ -696,10 +640,9 @@ fn time(l: &mut List, x: i32, y: i32, font: gfx::Font, seconds: u32, alpha: u32)
 }
 
 fn time_width(font: gfx::Font, seconds: u32) -> i32 {
-    let mut minutes = Str::<16>::new();
-    minutes.number(seconds / 60);
-    minutes.push(":");
-    font.measure(minutes.as_str()) + 2 * font.measure("0")
+    let mut text = Str::<16>::new();
+    text.clock(seconds);
+    font.measure(&text.as_str()[..text.as_str().len() - 2]) + 2 * font.measure("0")
 }
 
 /// Volume around the bezel, from lower left to lower right. Bold while it's being
@@ -736,7 +679,7 @@ impl Dial {
 
     /// `still` while the app fills the screen. The volume belongs to the edge of
     /// the glass, so it goes as the app leaves that and returns when it's back.
-    pub fn tick(&mut self, dt: u32, around: bool, still: bool, s: &Services) -> bool {
+    pub fn tick(&mut self, by: Step, around: bool, still: bool, s: &Services) -> bool {
         if !around {
             self.open.jump(0.0);
         }
@@ -753,7 +696,7 @@ impl Dial {
         // Ticks on while the timeout runs, or it would never end.
         self.seen.to = still as i32 as f32;
         self.seen.rate = if still { 24.0 } else { 160.0 };
-        self.seen.step(dt) | self.open.step(dt) | self.value.step(dt) | self.bold.step(dt) | self.turned
+        self.seen.step(by) | self.open.step(by) | self.value.step(by) | self.bold.step(by) | self.turned
     }
 
     pub fn draw(&self, l: &mut List) {

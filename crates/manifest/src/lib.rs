@@ -42,6 +42,13 @@ pub struct Manifest {
     /// What some other installed app has to give for this one to work.
     #[serde(default)]
     pub needs: Vec<Ability>,
+    /// Comes to the front when this starts playing, also when it wasn't started
+    /// here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows: Option<Shows>,
+    /// A shortcut to it, besides its place in the launcher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<Opens>,
     #[serde(default)]
     pub permissions: Vec<Permission>,
     /// What the installer page asks for.
@@ -61,6 +68,22 @@ pub enum Ability {
     Streams,
     /// Has a volume to turn.
     Volume,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Shows {
+    Stations,
+    Spotify,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Opens {
+    /// Pressing the screen for a moment, from anywhere.
+    Hold,
+    /// A swipe down. It lies over the app that was there.
+    PullDown,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
@@ -141,6 +164,11 @@ pub fn load(apps: &Path) -> Result<Vec<Manifest>, String> {
     for m in &all {
         if let Some(a) = m.needs.iter().find(|a| !all.iter().any(|o| o.gives.contains(a))) {
             return Err(format!("{} needs {a:?}, which no app gives", m.id));
+        }
+    }
+    for (i, m) in all.iter().enumerate() {
+        if all[..i].iter().any(|o| m.shows.is_some() && o.shows == m.shows || m.opens.is_some() && o.opens == m.opens) {
+            return Err(format!("{} wants what another app already has: {:?} {:?}", m.id, m.shows, m.opens));
         }
     }
     if !all.iter().any(|m| m.system && m.screen) {

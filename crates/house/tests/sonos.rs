@@ -1,21 +1,17 @@
 #[allow(dead_code)]
 mod common;
 
-use embassy_futures::block_on;
-
-use common::{Household, Notes, Try, speaker};
-use house::spotify::{Kind, LIKED, List};
-use house::Memory;
+use common::{ALBUM, Household, LIKED_SONGS, Notes, PLAYLIST, Try, speaker};
 use house::link::News;
 use house::sonos::{self, Now, station_uri};
 use house::xml::escape;
-use shell::Action;
+use house::{Key, Memory};
 use shell::assets::STATIONS;
-use shell::services::{Source, State};
+use shell::{Event, Order, Source, State};
 
 fn in_kitchen() -> Notes {
     let notes = Notes::default();
-    notes.set("room", "K1");
+    notes.set(Key::Room, "K1");
     notes
 }
 
@@ -25,7 +21,7 @@ fn rooms(news: &[News]) -> Option<(Vec<String>, u8)> {
 
 fn state(news: &[News]) -> Option<State> {
     news.iter().rev().find_map(|n| match n {
-        News::State(s) | News::Track { state: s, .. } => Some(*s),
+        News::Plain(Event::State(s)) | News::Track { state: s, .. } => Some(*s),
         _ => None,
     })
 }
@@ -38,7 +34,7 @@ fn track(news: &[News]) -> Option<(Source, String, String)> {
 }
 
 fn volume(news: &[News]) -> Option<u8> {
-    news.iter().rev().find_map(|n| if let News::Volume(v) = n { Some(*v) } else { None })
+    news.iter().rev().find_map(|n| if let News::Plain(Event::Volume(v)) = n { Some(*v) } else { None })
 }
 
 fn song(title: &str, by: &str) -> String {
@@ -63,9 +59,9 @@ fn finds_the_rooms_and_who_plays_together() {
 #[test]
 fn starts_with_the_radio_s_speaker() {
     let (home, notes) = (Household::usual(), Notes::default());
-    notes.set("speaker", "10.0.0.4");
+    notes.set(Key::Speaker, "10.0.0.4");
     assert_eq!(rooms(&Try::new(&home, &notes).wait(0)).unwrap().1, 0b100);
-    assert_eq!(notes.get("room").unwrap(), "O1");
+    assert_eq!(notes.get(Key::Room).unwrap(), "O1");
 }
 
 #[test]
@@ -73,9 +69,9 @@ fn doesn_t_pick_among_several_by_itself() {
     let (home, notes) = (Household::usual(), Notes::default());
     let mut t = Try::new(&home, &notes);
     assert_eq!(rooms(&t.wait(0)).unwrap().1, 0);
-    assert!(notes.get("room").is_none());
+    assert!(notes.get(Key::Room).is_none());
     // Until it's asked to play.
-    t.perform(Action::PlayStation(2));
+    t.perform(Order::PlayStation(2));
     assert_eq!(t.asked().last().unwrap(), "Kitchen Play");
 }
 
@@ -89,10 +85,10 @@ fn an_only_speaker_needs_no_choosing() {
 #[test]
 fn a_room_in_a_group_plays_through_its_lead() {
     let (home, notes) = (Household::usual(), Notes::default());
-    notes.set("room", "B1");
+    notes.set(Key::Room, "B1");
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::PlayStation(2));
+    t.perform(Order::PlayStation(2));
     let uri = station_uri(STATIONS[2].url);
     assert!(uri.starts_with("x-rincon-mp3radio://cdn"));
     assert_eq!(t.asked(), [format!("Kitchen SetAVTransportURI {uri}"), "Kitchen Play".into()]);
@@ -131,10 +127,10 @@ fn a_station_fades_out_and_keeps_its_volume() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::PlayStation(0));
+    t.perform(Order::PlayStation(0));
     t.wait(1_000);
     t.asked();
-    t.perform(Action::Pause);
+    t.perform(Order::Pause);
     let news = t.wait(1_600);
     let asked = t.asked();
     let levels: Vec<u8> =
@@ -152,12 +148,12 @@ fn playing_again_calls_the_fade_off() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::PlayStation(0));
+    t.perform(Order::PlayStation(0));
     t.wait(1_000);
-    t.perform(Action::Pause);
+    t.perform(Order::Pause);
     t.wait(500);
     t.asked();
-    t.perform(Action::Resume);
+    t.perform(Order::Resume);
     assert_eq!(t.asked(), ["Kitchen SetGroupVolume 20", "Kitchen Play"]);
     t.wait(3_000);
     assert!(!t.asked().iter().any(|a| a.contains("Stop")));
@@ -172,7 +168,7 @@ fn a_song_just_pauses() {
     }
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::Pause);
+    t.perform(Order::Pause);
     assert_eq!(t.asked(), ["Kitchen Pause"]);
     assert_eq!(state(&t.wait(1_000)), Some(State::Paused));
 }
@@ -182,8 +178,8 @@ fn turning_isn_t_undone_by_what_the_speaker_said_before() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
     assert_eq!(volume(&t.wait(0)), Some(20));
-    t.perform(Action::Volume(30));
-    t.perform(Action::Volume(32));
+    t.perform(Order::Volume(30));
+    t.perform(Order::Volume(32));
     assert_eq!(t.asked(), ["Kitchen SnapshotGroupVolume", "Kitchen SetGroupVolume 30", "Kitchen SetGroupVolume 32"]);
     home.speakers.borrow_mut()[0].volume = 25;
     assert!(volume(&t.wait(1_900)).is_none());
@@ -196,7 +192,7 @@ fn a_room_joins_what_s_playing() {
     home.speakers.borrow_mut()[0].player = "PLAYING";
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::Group(0b111));
+    t.perform(Order::Group(0b111));
     assert_eq!(t.asked(), ["Office SetAVTransportURI x-rincon:K1"]);
     assert_eq!(rooms(&t.wait(2_000)).unwrap().1, 0b111);
 }
@@ -210,22 +206,22 @@ fn the_lead_can_leave_and_the_music_stays() {
     }
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::Group(0b001));
+    t.perform(Order::Group(0b001));
     assert_eq!(t.asked(), ["Kitchen BecomeCoordinatorOfStandaloneGroup"]);
     let news = t.wait(2_000);
     assert_eq!(rooms(&news).unwrap().1, 0b001);
     assert_eq!((track(&news).unwrap().0, state(&news)), (Source::Station(1), Some(State::Playing)));
-    assert_eq!(notes.get("room").unwrap(), "B1");
+    assert_eq!(notes.get(Key::Room).unwrap(), "B1");
 }
 
 #[test]
 fn music_moves_to_another_room() {
     let (home, notes) = (Household::usual(), Notes::default());
-    notes.set("room", "O1");
+    notes.set(Key::Room, "O1");
     home.speakers.borrow_mut()[3].player = "PLAYING";
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::Group(0b001));
+    t.perform(Order::Group(0b001));
     assert_eq!(t.asked(), ["Bathroom SetAVTransportURI x-rincon:O1", "Office BecomeCoordinatorOfStandaloneGroup"]);
     assert_eq!(rooms(&t.wait(2_000)).unwrap().1, 0b001);
 }
@@ -236,7 +232,7 @@ fn going_to_another_room_in_silence_disturbs_nobody() {
     home.speakers.borrow_mut()[3].player = "PLAYING";
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::Group(0b100));
+    t.perform(Order::Group(0b100));
     assert!(t.asked().is_empty());
     assert_eq!(rooms(&t.wait(2_000)).unwrap().1, 0b100);
 }
@@ -246,12 +242,12 @@ fn the_timer_rings_on_every_speaker_in_a_group() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::Ring(0b011));
+    t.perform(Order::Ring(0b011));
     // Over the music, which nobody touches.
     assert_eq!(t.asked(), ["Bathroom clip", "Kitchen clip"]);
-    t.perform(Action::Hush);
+    t.perform(Order::Hush);
     assert_eq!(t.asked(), ["Bathroom hush", "Kitchen hush"]);
-    assert!(!t.wait(0).iter().any(|n| matches!(n, News::Unheard)));
+    assert!(!t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
 }
 
 #[test]
@@ -260,11 +256,11 @@ fn a_timer_nobody_plays_is_told() {
     home.speakers.borrow_mut().iter_mut().for_each(|s| s.takes_clips = false);
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Action::Ring(0b011));
-    assert!(t.wait(0).iter().any(|n| matches!(n, News::Unheard)));
+    t.perform(Order::Ring(0b011));
+    assert!(t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
     home.speakers.borrow_mut()[2].takes_clips = true;
-    t.perform(Action::Ring(0b011));
-    assert!(!t.wait(0).iter().any(|n| matches!(n, News::Unheard)));
+    t.perform(Order::Ring(0b011));
+    assert!(!t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
 }
 
 #[test]
@@ -272,7 +268,7 @@ fn asks_nothing_without_a_network_and_looks_again_after() {
     let (home, notes) = (Household::usual(), in_kitchen());
     *home.offline.borrow_mut() = true;
     let mut t = Try::new(&home, &notes);
-    t.perform(Action::PlayStation(0));
+    t.perform(Order::PlayStation(0));
     assert!(t.wait(5_000).is_empty() && t.asked().is_empty());
     *home.offline.borrow_mut() = false;
     assert_eq!(rooms(&t.wait(1_000)).unwrap().1, 0b011);
@@ -288,7 +284,7 @@ fn asks_nothing_without_a_network_and_looks_again_after() {
 fn a_speaker_that_goes_away_stops_being_shown_as_playing() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
-    t.perform(Action::PlayStation(0));
+    t.perform(Order::PlayStation(0));
     t.wait(2_000);
     home.speakers.borrow_mut().iter_mut().take(3).for_each(|s| s.off = true);
     let news = t.wait(20_000);
@@ -305,7 +301,7 @@ fn now(uri: &str, about: &str) -> Now {
         escape(about),
         escape(uri)
     );
-    Now::parse(&answer, "10.0.0.1:1400".parse().unwrap(), &STATIONS)
+    Now::parse(&answer, "10.0.0.1:1400".parse().unwrap())
 }
 
 #[test]
@@ -320,10 +316,10 @@ fn names_where_sound_comes_from() {
         ("x-rincon-mp3radio://somewhere/else", "Radio"),
         ("", ""),
     ] {
-        assert_eq!(now(uri, "NOT_IMPLEMENTED").from, from, "{uri}");
+        assert_eq!(now(uri, "NOT_IMPLEMENTED").title, from, "{uri}");
     }
-    assert!(now("x-sonos-htastream:R:spdif", "").known());
-    assert!(!now(SPOTIFY, "NOT_IMPLEMENTED").known());
+    assert!(now("x-sonos-htastream:R:spdif", "").known);
+    assert!(!now(SPOTIFY, "NOT_IMPLEMENTED").known);
     assert_eq!(now(SPOTIFY, &song("a", "b")).length, 3723);
 }
 
@@ -362,7 +358,7 @@ fn a_playlist_takes_the_place_of_what_was_queued() {
     let mut t = Try::new(&home, &notes);
     t.wait(100);
     home.asked.borrow_mut().clear();
-    block_on(t.sonos.play_list(&list(Kind::Playlist, "spotify:playlist:abc"), t.now));
+    t.perform(Order::PlayList(PLAYLIST));
     let add = "Kitchen AddURIToQueue x-rincon-cpcontainer:1006206cspotify%3aplaylist%3aabc";
     assert_eq!(
         *home.asked.borrow(),
@@ -376,9 +372,9 @@ fn liked_songs_and_albums_go_by_other_names() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
     t.wait(100);
-    for (list, wanted) in [(list(Kind::Liked, LIKED), "100e206cyour_songs"), (list(Kind::Album, "spotify:album:x"), "1004206cspotify%3aalbum%3ax")] {
+    for (list, wanted) in [(LIKED_SONGS, "100e206cyour_songs"), (ALBUM, "1004206cspotify%3aalbum%3ax")] {
         home.asked.borrow_mut().clear();
-        block_on(t.sonos.play_list(&list, t.now));
+        t.perform(Order::PlayList(list));
         assert_eq!(home.asked.borrow()[0], format!("Kitchen AddURIToQueue x-rincon-cpcontainer:{wanted}"));
     }
 }
@@ -391,14 +387,14 @@ fn the_songs_lined_up_can_be_looked_through_and_played() {
         (k.player, k.uri, k.about, k.queue) = ("PLAYING", "x-sonos-spotify:1?sid=9".into(), song("One", "Two"), (40, 3));
     }
     let mut t = Try::new(&home, &notes);
-    let queue = |news: &[News]| news.iter().rev().find_map(|n| if let News::Queue { at, of } = n { Some((*at, *of)) } else { None });
+    let queue = |news: &[News]| news.iter().rev().find_map(|n| if let News::Plain(Event::Queue { at, of }) = n { Some((*at, *of)) } else { None });
     assert_eq!(queue(&t.wait(100)), Some((2, 40)));
-    t.perform(Action::Songs(30));
+    t.perform(Order::Songs(30));
     let news = t.wait(0);
     let Some(News::Songs { first: 18, of: 40, songs }) = news.iter().find(|n| matches!(n, News::Songs { .. })) else { panic!() };
-    assert_eq!((songs.len(), songs[12].0.as_str(), songs[12].1.as_str()), (22, "Song & 30", "Band 30"));
+    assert_eq!((songs.len(), songs[12].title.as_str(), songs[12].about.as_str()), (22, "Song & 30", "Band 30"));
     t.asked();
-    t.perform(Action::PlaySong(30));
+    t.perform(Order::PlaySong(30));
     assert_eq!(t.asked(), ["Kitchen Seek 31", "Kitchen Play"]);
     assert_eq!(queue(&t.wait(1_000)), Some((30, 40)));
     // A phone takes over, and only that knows what comes next.
@@ -409,10 +405,6 @@ fn the_songs_lined_up_can_be_looked_through_and_played() {
     assert_eq!(queue(&t.wait(2_000)), Some((0, 0)));
 }
 
-fn list(kind: Kind, uri: &str) -> List {
-    List { kind, title: "Songs & such".into(), uri: uri.into(), about: String::new(), cover: String::new() }
-}
-
 #[test]
 fn a_household_without_spotify_keeps_its_queue_and_says_so() {
     let (home, notes) = (Household::usual(), Notes::default());
@@ -421,9 +413,9 @@ fn a_household_without_spotify_keeps_its_queue_and_says_so() {
     t.wait(100);
     t.sonos.news();
     home.asked.borrow_mut().clear();
-    block_on(t.sonos.play_list(&list(Kind::Playlist, "spotify:playlist:abc"), t.now));
+    t.perform(Order::PlayList(PLAYLIST));
     assert!(home.asked.borrow().iter().all(|a| a.contains("AddURIToQueue")));
-    assert!(t.sonos.news().iter().any(|n| matches!(n, News::Refused)));
+    assert!(t.sonos.news().iter().any(|n| matches!(n, News::Plain(Event::Refused))));
 }
 
 fn plays(home: &Household, i: usize, uri: &str) {
@@ -444,10 +436,10 @@ fn it_picks_up_what_plays_elsewhere_while_its_own_room_is_quiet() {
     assert_eq!(rooms(&news).unwrap().1, OFFICE);
     assert_eq!(track(&news).unwrap().1, "Vossabrygg");
     t.asked();
-    t.perform(Action::Skip(1));
+    t.perform(Order::Skip(1));
     assert_eq!(t.asked(), ["Office Next"]);
     // The kitchen is still the one it's for.
-    assert_eq!(notes.get("room").unwrap(), "K1");
+    assert_eq!(notes.get(Key::Room).unwrap(), "K1");
     t.wait(61_000);
     plays(&home, 0, SPOTIFY);
     assert_eq!(rooms(&t.wait(6_000)).unwrap().1, KITCHEN);
@@ -471,7 +463,7 @@ fn what_is_started_here_plays_at_home_and_the_other_room_keeps_its_music() {
     let mut t = Try::new(&home, &notes);
     t.wait(1_000);
     t.asked();
-    t.perform(Action::PlayStation(2));
+    t.perform(Order::PlayStation(2));
     assert!(t.asked().iter().all(|a| a.starts_with("Kitchen ")));
     let news = t.wait(5_000);
     assert_eq!((rooms(&news).unwrap().1, track(&news).unwrap().0), (KITCHEN, Source::Station(2)));
@@ -485,7 +477,7 @@ fn a_timer_rings_at_home_wherever_the_music_is() {
     let mut t = Try::new(&home, &notes);
     t.wait(1_000);
     t.asked();
-    t.perform(Action::Ring(OFFICE));
+    t.perform(Order::Ring(OFFICE));
     assert_eq!(t.asked(), ["Bathroom clip", "Kitchen clip"]);
 }
 
@@ -496,7 +488,7 @@ fn a_room_chosen_by_hand_stays_and_a_tv_is_nothing_to_go_to() {
     let mut t = Try::new(&home, &notes);
     assert_eq!(rooms(&t.wait(20_000)).unwrap().1, KITCHEN);
     plays(&home, 3, SPOTIFY);
-    t.perform(Action::Room(1));
+    t.perform(Order::Room(1));
     assert!(rooms(&t.wait(60_000)).is_none());
 }
 
@@ -507,8 +499,8 @@ fn rooms_joined_from_afar_do_not_become_its_own() {
     let mut t = Try::new(&home, &notes);
     t.wait(1_000);
     // The kitchen joins the office: that's home, with music.
-    t.perform(Action::Group(0b110));
+    t.perform(Order::Group(0b110));
     let news = t.wait(5_000);
     assert_eq!(rooms(&news).unwrap().1, 0b110);
-    assert_eq!((notes.get("room").unwrap(), track(&news).unwrap().1), ("K1".into(), "Vossabrygg".into()));
+    assert_eq!((notes.get(Key::Room).unwrap(), track(&news).unwrap().1), ("K1".into(), "Vossabrygg".into()));
 }

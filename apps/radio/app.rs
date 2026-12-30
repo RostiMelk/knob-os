@@ -1,16 +1,12 @@
 use gfx::List;
 
-use crate::anim::{Spring, lerp};
+use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Module};
 use crate::assets::STATIONS;
-use crate::services::{Action, Haptic, Preferences, Services, Source, State};
-use crate::stage::{self, Carousel};
+use crate::host::{Haptic, Preferences, Source, State};
+use crate::services::Services;
+use crate::stage::{self, Carousel, FAR, NEAR, SMALL};
 use crate::text::Str;
-
-/// Between logos while browsing, and while the neighbors hide off screen.
-const NEAR: f32 = 160.0;
-const FAR: f32 = 290.0;
-const SMALL: f32 = 0.85;
 
 /// A station list. While one plays, a tap stops it, and with nothing to turn up
 /// or down the knob goes through the others. Where the sound comes out is
@@ -74,7 +70,7 @@ impl App for AppMain {
         }
         self.turned = true;
         self.row.by(by);
-        s.act(Action::Haptic(Haptic::Tick));
+        s.act(Haptic::Tick);
         true
     }
 
@@ -117,7 +113,7 @@ impl App for AppMain {
         }
     }
 
-    fn tick(&mut self, dt: u32, s: &mut Services) -> bool {
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
         let listening = AppMain::listening(s);
         self.browse.to = !listening as i32 as f32;
         match AppMain::station(s) {
@@ -137,7 +133,7 @@ impl App for AppMain {
             let by = (i as i32 - self.center() as i32).rem_euclid(n);
             self.row.by(if by > n / 2 { by - n } else { by });
         }
-        self.row.step(dt) | self.browse.step(dt)
+        self.row.step(by) | self.browse.step(by)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -156,13 +152,8 @@ impl App for AppMain {
             stage::play_badge(l);
         }
         stage::caption(l, STATIONS[at].name, hint);
-        if stage::countdown(l, s) {
-            return;
+        if !stage::countdown(l, s) {
+            stage::detail(l, stage::place(at, n).as_str());
         }
-        let mut place = Str::<16>::new();
-        place.number(at as u32 + 1);
-        place.push(" / ");
-        place.number(n as u32);
-        stage::detail(l, place.as_str());
     }
 }

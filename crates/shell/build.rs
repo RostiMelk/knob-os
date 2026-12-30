@@ -35,8 +35,10 @@ fn main() {
         writeln!(
             o,
             "Manifest {{ id: {:?}, name: {:?}, tagline: {:?}, \
-             gives: &[{}], needs: &[{}], tools: &{tools:?} }},",
+             gives: &[{}], needs: &[{}], shows: {}, opens: {}, tools: &{tools:?} }},",
             m.id, m.name, m.tagline, list(&m.gives), list(&m.needs),
+            m.shows.map_or("None".into(), |s| format!("Some(Shows::{s:?})")),
+            m.opens.map_or("None".into(), |o| format!("Some(Opens::{o:?})")),
         )
         .unwrap();
     }
@@ -46,7 +48,9 @@ fn main() {
     shown().for_each(|m| writeln!(o, "{0}: {0}_app::AppMain::new(),", m.id).unwrap());
     writeln!(o, "}} }}\npub fn get(&mut self, m: Module) -> &mut dyn App {{ match m {{").unwrap();
     shown().for_each(|m| writeln!(o, "Module::{} => &mut self.{},", m.ident(), m.id).unwrap());
-    writeln!(o, "_ => unreachable!(\"it has no screen\") }} }} }}").unwrap();
+    writeln!(o, "_ => unreachable!(\"it has no screen\") }} }}\npub fn event(&mut self, e: &Event, s: &mut Services) {{").unwrap();
+    shown().for_each(|m| writeln!(o, "self.{}.event(e, s);", m.id).unwrap());
+    writeln!(o, "}} }}").unwrap();
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("registry.rs"), o).unwrap();
 
     // Icons are baked by a separate tool, in this order.

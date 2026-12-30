@@ -1,150 +1,13 @@
 //! What outlives an app's time on screen, shared by all of them.
 
-use gfx::{Code, Image};
+use gfx::Image;
 
+use crate::app::{Ability, Module, Modules, Shows};
 use crate::assets::{STATIONS, TEXT_16};
-use crate::app::{Ability, Module, Modules};
-use crate::setup::{Network, Own, Progress};
+use crate::color::{average, tint};
+use crate::host::*;
 use crate::stage::PLAIN;
 use crate::text::{Str, fit};
-
-/// Asks for something the shell can't do itself. The host (firmware or
-/// simulator) carries it out and reports back with an `Event`.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Action {
-    /// To whichever installed module plays streams.
-    PlayStation(usize),
-    Pause,
-    Resume,
-    Skip(i32),
-    Volume(u8),
-    /// Bit per room.
-    Group(u8),
-    /// The knob belongs to this room from now on.
-    Room(u8),
-    /// Look for networks, and keep at it; or leave it at that.
-    Look(bool),
-    /// Go on this one, by its place in `Event::Networks`. One past the last is
-    /// for a network that keeps its name to itself.
-    Join(u8),
-    /// By its number in `Event::Playlists`. If that can't be, send
-    /// `Event::Refused`.
-    PlayList(u32),
-    /// Someone looks at the songs around this place in the queue. Send them in
-    /// `Event::Songs`, and then their covers, the nearest first.
-    Songs(usize),
-    /// By its place in the queue.
-    PlaySong(usize),
-    Listen(bool),
-    /// Never mind: whatever was asked, or is being worked out, must not happen.
-    Forget,
-    Update,
-    /// Remember these.
-    Prefer(Preferences),
-    /// Sound the timer in these rooms, a bit for each, on every speaker by
-    /// itself: a speaker in a group can't be left to its group. If that fails,
-    /// send `Event::Unheard`.
-    Ring(u8),
-    /// Stop that, and let what was playing go on.
-    Hush,
-    Haptic(Haptic),
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Haptic {
-    Tick,
-    Click,
-    Bump,
-    Alarm,
-}
-
-#[derive(Clone, Copy)]
-pub enum Event<'a> {
-    Rooms(&'a [&'a str], u8),
-    Volume(u8),
-    State(State),
-    /// What's on. Saying it again changes nothing.
-    Track { source: Source, title: &'a str, by: &'a str, art: Option<Image>, length: u32, state: State },
-    /// The covers of the songs before and after, where known. Send it after
-    /// `Track`, which forgets them.
-    Around([Option<Image>; 2]),
-    /// Loudness from the microphone, 0..=255.
-    Level(u8),
-    /// Everything heard so far.
-    Heard(&'a str),
-    /// The assistant's answer; it's done.
-    Reply(&'a str),
-    /// The assistant didn't get it, or gave up.
-    Failed(&'a str),
-    SetTimer(u32),
-    /// No speaker took the timer's sound.
-    Unheard,
-    Wifi { name: &'a str, bars: u8 },
-    Power(Power),
-    /// What was remembered.
-    Preferences(Preferences),
-    UpdateReady(&'a str),
-    /// Percent written.
-    Updating(u8),
-    /// What's around. The order stays while someone is looking; new ones come
-    /// last.
-    Networks(&'a [Network<'a>]),
-    /// The network they chose has a password, and a phone can join this one to
-    /// type it.
-    Welcome(Own<'a>),
-    Setup(Progress),
-    /// What time it is here. Say it again now and then, and when the day ends.
-    Time(Clock),
-    /// Outside, or that nobody knows anymore.
-    Weather(Option<Weather>),
-    /// Leads a phone to where people sign in to Spotify.
-    SignIn(&'static Code),
-    Account(Account),
-    /// Who's signed in, and what they have, each with a number that stays with
-    /// it wherever it goes. Their covers come after them.
-    Playlists { who: &'a str, lists: &'a [(u32, Listed<'a>)] },
-    /// Of the playlist in that place.
-    Cover(u8, Image),
-    /// The speakers don't do Spotify.
-    Refused,
-    /// What the speakers play is number `at` of the `of` they have lined up.
-    /// With `of` 0 they only play what a phone sends.
-    Queue { at: usize, of: usize },
-    /// Some of those, `first` being the place of the first.
-    Songs { first: usize, of: usize, songs: &'a [Listed<'a>] },
-    /// Of the song in that place in the queue.
-    SongCover(usize, Cover),
-}
-
-/// How far they are with signing in to Spotify.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Account {
-    Unknown,
-    Nobody,
-    Busy,
-    Failed,
-    /// Spotify doesn't let them, until the app's owner adds them.
-    Uninvited,
-    Someone,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Listed<'a> {
-    pub title: &'a str,
-    pub about: &'a str,
-}
-
-pub const MAX_LISTS: usize = 24;
-
-pub const MAX_SONGS: usize = 24;
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct Cover {
-    /// As in a list.
-    pub small: Image,
-    /// As a tile, once it's here.
-    pub large: Option<Image>,
-}
 
 #[derive(Clone, Copy)]
 pub struct Song {
@@ -165,11 +28,6 @@ pub struct Queue {
     asked: Option<usize>,
 }
 
-/// Where to start when `around` is what someone looks at.
-pub fn first_song(around: usize) -> usize {
-    around.saturating_sub(MAX_SONGS / 2)
-}
-
 impl Queue {
     const EMPTY: Queue = Queue {
         at: 0,
@@ -185,96 +43,6 @@ impl Queue {
         self.songs[..self.count].get(i.checked_sub(self.first)?)
     }
 }
-
-#[derive(Clone, Copy)]
-pub struct Playlist {
-    pub id: u32,
-    pub title: Str<48>,
-    pub about: Str<48>,
-    pub art: Option<Image>,
-}
-
-pub struct Music {
-    pub code: Option<&'static Code>,
-    pub account: Account,
-    /// Who's signed in.
-    pub who: Str<48>,
-    pub lists: [Playlist; MAX_LISTS],
-    pub count: usize,
-    /// The last one didn't play.
-    pub refused: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum State {
-    Stopped,
-    Loading,
-    Playing,
-    Paused,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Source {
-    Nothing,
-    Station(usize),
-    Spotify,
-    /// Something else is using the speaker: TV, AirPlay, another app.
-    Other,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Clock {
-    /// Since midnight, when it was told.
-    pub since_midnight: u32,
-    /// 0 is Monday.
-    pub weekday: u8,
-    pub day: u8,
-    /// When that was; the shell fills it in.
-    pub told: u32,
-}
-
-impl Clock {
-    pub(crate) fn ms(&self, now: u32) -> u32 {
-        (self.since_midnight + now.wrapping_sub(self.told)) % (24 * 3_600_000)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Sky {
-    Clear,
-    Fair,
-    Partly,
-    Cloudy,
-    Fog,
-    Drizzle,
-    Rain,
-    Showers,
-    Thunder,
-    Snow,
-    SnowShowers,
-    Sleet,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct Weather {
-    pub sky: Sky,
-    pub night: bool,
-    pub degrees: i8,
-    pub high: i8,
-    pub low: i8,
-    /// Meters per second.
-    pub wind: u8,
-    /// Percent.
-    pub damp: u8,
-    /// When it rises and sets, in minutes since midnight. Not every day has both.
-    pub sun: Option<(u16, u16)>,
-    /// As large as the screen.
-    pub image: Option<Image>,
-    /// What the picture looks like from afar; the shell works it out.
-    pub shade: u16,
-}
-
-pub const MAX_ROOMS: usize = 8;
 
 pub struct Playback {
     pub state: State,
@@ -394,46 +162,11 @@ pub struct System {
     pub power: Power,
 }
 
-/// What it runs on.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Power {
-    Unknown,
-    Cable,
-    /// Percent left.
-    Battery(u8),
-}
-
-impl Power {
-    /// The battery is about to run out, at so many percent.
-    pub fn low(&self) -> Option<u8> {
-        match self {
-            Power::Battery(left @ 0..=15) => Some(*left),
-            _ => None,
-        }
-    }
-}
-
-/// How they like it, and what they used last.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Preferences {
-    /// How bright the screen is with someone there, in percent.
-    pub light: u8,
-    /// Things change place at once instead of moving there.
-    pub calm: bool,
-    /// Whose music was on.
-    pub app: Option<Module>,
-    pub station: u8,
-    /// How long the timer was.
-    pub minutes: u8,
-}
-
-impl Preferences {
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, app: None, station: 0, minutes: 5 };
-}
-
 /// Something of the shell's that an app has a way to.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Place {
+    /// The app they came from, if there is one.
+    Back,
     Networks,
     Speakers,
     Songs,
@@ -454,8 +187,10 @@ pub struct Services {
     pub preferences: Preferences,
     /// Until someone has told it, there's no clock.
     pub clock: Option<Clock>,
+    told_at: u32,
     pub weather: Option<Weather>,
-    pub music: Music,
+    /// What its picture looks like from afar.
+    pub shade: u16,
     pub queue: Queue,
     /// Where the app in front wants to go.
     pub go: Option<Place>,
@@ -492,15 +227,9 @@ impl Services {
             system: System { wifi: Str::new(), bars: 0, update: Str::new(), progress: None, power: Power::Unknown },
             preferences: Preferences::DEFAULT,
             clock: None,
+            told_at: 0,
             weather: None,
-            music: Music {
-                code: None,
-                account: Account::Unknown,
-                who: Str::new(),
-                lists: [Playlist { id: 0, title: Str::new(), about: Str::new(), art: None }; MAX_LISTS],
-                count: 0,
-                refused: false,
-            },
+            shade: PLAIN,
             queue: Queue::EMPTY,
             go: None,
             press: 0.0,
@@ -513,10 +242,16 @@ impl Services {
         self.now
     }
 
-    pub fn act(&mut self, a: Action) {
+    /// Milliseconds since midnight.
+    pub fn time(&self) -> Option<u32> {
+        self.clock.map(|c| (c.since_midnight + self.now.wrapping_sub(self.told_at)) % (24 * 3_600_000))
+    }
+
+    pub fn act(&mut self, a: impl Into<Action>) {
+        let a = a.into();
         // Only the last of these matters, so a fast spin can't fill the queue.
         let slot = self.actions.iter().position(|q| match (q, a) {
-            (Some(Action::Volume(_)), Action::Volume(_)) | (Some(Action::Prefer(_)), Action::Prefer(_)) => true,
+            (Some(Action::Speakers(Order::Volume(_))), Action::Speakers(Order::Volume(_))) | (Some(Action::Prefer(_)), Action::Prefer(_)) => true,
             (Some(q), a) => *q == a,
             (None, _) => true,
         });
@@ -534,21 +269,21 @@ impl Services {
 
     /// The app for what's on, or paused.
     pub fn music_app(&self) -> Option<Module> {
-        self.modules.find(match self.playback.source {
-            Source::Station(_) => "radio",
-            Source::Spotify => "spotify",
+        self.modules.showing(match self.playback.source {
+            Source::Station(_) => Shows::Stations,
+            Source::Spotify => Shows::Spotify,
             Source::Nothing | Source::Other => return None,
         })
     }
 
-    /// The next thing for the host to do.
     pub fn take_action(&mut self) -> Option<Action> {
         let first = self.actions[0].take();
         self.actions.rotate_left(1);
         first
     }
 
-    pub(crate) fn event(&mut self, e: Event, now: u32) {
+    pub(crate) fn event(&mut self, e: Event) {
+        let now = self.now;
         let p = &mut self.playback;
         match e {
             Event::Rooms(names, group) => {
@@ -581,8 +316,9 @@ impl Services {
             Event::Around(covers) => p.around = covers,
             Event::Level(v) => self.assistant.level = v,
             Event::Heard(text) => self.assistant.text = Str::from(text),
-            Event::Reply(text) => self.talk(Talk::Done, text, now),
-            Event::Failed(text) => self.talk(Talk::Failed, text, now),
+            Event::Listened => (self.assistant.talk, self.assistant.since) = (Talk::Thinking, now),
+            Event::Reply(text) => self.talk(Talk::Done, text),
+            Event::Failed(text) => self.talk(Talk::Failed, text),
             Event::SetTimer(seconds) => self.timer.start(seconds * 1000),
             Event::Unheard => self.timer.unheard = self.timer.ringing,
             Event::Wifi { name, bars } => {
@@ -593,30 +329,8 @@ impl Services {
             Event::Preferences(preferences) => self.preferences = preferences,
             Event::UpdateReady(version) => self.system.update = Str::from(version),
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
-            Event::Time(clock) => self.clock = Some(Clock { told: now, ..clock }),
+            Event::Time(clock) => (self.clock, self.told_at) = (Some(clock), now),
             Event::Weather(None) => self.weather = None,
-            Event::SignIn(code) => self.music.code = Some(code),
-            Event::Account(account) => {
-                self.music.account = account;
-                if account == Account::Nobody {
-                    self.music.count = 0;
-                }
-            }
-            Event::Playlists { who, lists: all } => {
-                self.music.who = Str::from(who);
-                self.music.count = all.len().min(MAX_LISTS);
-                for (to, (id, list)) in self.music.lists.iter_mut().zip(all) {
-                    let title = Str::from(list.title);
-                    // Asked again, it's mostly the same.
-                    let art = to.art.filter(|_| to.title.as_str() == title.as_str());
-                    *to = Playlist { id: *id, title, about: Str::from(list.about), art };
-                }
-            }
-            Event::Cover(i, art) => {
-                if let Some(list) = self.music.lists.get_mut(i as usize) {
-                    list.art = Some(art);
-                }
-            }
             Event::Queue { at, of } => {
                 if of != self.queue.of {
                     self.queue.count = 0;
@@ -643,27 +357,27 @@ impl Services {
                     song.cover = Some(cover);
                 }
             }
-            Event::Refused => {
-                self.music.refused = true;
-                p.turn(State::Stopped, now);
-            }
+            Event::Refused => p.turn(State::Stopped, now),
             Event::Weather(Some(w)) => {
-                let shade = match (w.image, &self.weather) {
-                    (Some(image), Some(old)) if old.image == w.image && image.w > 0 => old.shade,
-                    (Some(image), _) => average(&image),
-                    (None, _) if w.night => gfx::rgb(0x1a2440),
-                    (None, _) => gfx::rgb(0x3a76b6),
-                };
-                self.weather = Some(Weather { shade, ..w });
+                match w.image {
+                    // It would come out the same.
+                    Some(image) if self.weather.is_some_and(|old| old.image == Some(image)) => {}
+                    Some(image) => self.shade = average(&image),
+                    None if w.night => self.shade = gfx::rgb(0x1a2440),
+                    None => self.shade = gfx::rgb(0x3a76b6),
+                }
+                self.weather = Some(w);
             }
+            // These are for setup, and for whichever app shows music.
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
+            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) => {}
         }
     }
 
-    pub(crate) fn talk(&mut self, talk: Talk, text: &str, now: u32) {
+    pub(crate) fn talk(&mut self, talk: Talk, text: &str) {
         self.assistant.talk = talk;
         self.assistant.text = Str::from(text);
-        self.assistant.since = now;
+        self.assistant.since = self.now;
         self.assistant.level = 0;
     }
 
@@ -684,14 +398,14 @@ impl Services {
                 t.buzzed_at = now;
                 let rooms = if self.modules.offers(Ability::Streams) { self.playback.group } else { 0 };
                 self.timer.unheard = rooms == 0;
-                self.act(Action::Haptic(Haptic::Alarm));
+                self.act(Haptic::Alarm);
                 if rooms != 0 {
-                    self.act(Action::Ring(rooms));
+                    self.act(Order::Ring(rooms));
                 }
             }
         } else if t.ringing && now.wrapping_sub(t.buzzed_at) >= BUZZ_MS {
             t.buzzed_at = now;
-            self.act(Action::Haptic(Haptic::Alarm));
+            self.act(Haptic::Alarm);
         }
         let p = &mut self.playback;
         if !p.on() && now.wrapping_sub(p.quiet_since) > LINGER_MS {
@@ -702,7 +416,7 @@ impl Services {
     /// Someone answered the alarm.
     pub fn hush(&mut self) {
         self.timer.dismiss();
-        self.act(Action::Hush);
+        self.act(Order::Hush);
     }
 
     pub fn volume_by(&mut self, by: i32) {
@@ -710,27 +424,20 @@ impl Services {
             let v = (self.playback.volume as i32 + by * 2).clamp(0, 100) as u8;
             if v != self.playback.volume {
                 self.playback.volume = v;
-                self.act(Action::Volume(v));
-                self.act(Action::Haptic(Haptic::Tick));
+                self.act(Order::Volume(v));
+                self.act(Haptic::Tick);
             }
         }
     }
 
-    pub fn play_station(&mut self, i: usize) {
-        let s = &STATIONS[i];
-        self.event(
-            Event::Track { source: Source::Station(i), title: s.name, by: "", art: None, length: 0, state: State::Loading },
-            self.now,
-        );
-        self.act(Action::PlayStation(i));
+    /// Shows what was asked for, before the speakers have it.
+    pub fn expect(&mut self, source: Source, title: &str, by: &str, art: Option<Image>) {
+        self.event(Event::Track { source, title, by, art, length: 0, state: State::Loading });
     }
 
-    pub fn play_list(&mut self, i: usize) {
-        let Playlist { id, title, art, .. } = self.music.lists[i];
-        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: "", art, length: 0, state: State::Loading }, self.now);
-        self.music.refused = false;
-        self.queue.of = 0;
-        self.act(Action::PlayList(id));
+    pub fn play_station(&mut self, i: usize) {
+        self.expect(Source::Station(i), STATIONS[i].name, "", None);
+        self.act(Order::PlayStation(i));
     }
 
     /// Has the songs around one ready to be shown. `anew` if they could be
@@ -741,27 +448,27 @@ impl Services {
         let here = q.song(around.saturating_sub(NEAR)).is_some() && q.song((around + NEAR).min(q.of.max(1) - 1)).is_some();
         if anew || !here && q.asked.is_none_or(|asked| asked.abs_diff(around) > MAX_SONGS / 2 - NEAR) {
             q.asked = Some(around);
-            self.act(Action::Songs(around));
+            self.act(Order::Songs(around));
         }
     }
 
     pub fn play_song(&mut self, i: usize) {
         let Some(&Song { title, by, cover }) = self.queue.song(i) else { return };
         let art = cover.and_then(|c| c.large);
-        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: by.as_str(), art, length: 0, state: State::Loading }, self.now);
+        self.expect(Source::Spotify, title.as_str(), by.as_str(), art);
         self.queue.at = i;
-        self.act(Action::PlaySong(i));
+        self.act(Order::PlaySong(i));
     }
 
     pub fn toggle(&mut self) {
         match self.playback.state {
             State::Playing | State::Loading => {
                 self.playback.turn(State::Paused, self.now);
-                self.act(Action::Pause);
+                self.act(Order::Pause);
             }
             State::Paused => {
                 self.playback.turn(State::Playing, self.now);
-                self.act(Action::Resume);
+                self.act(Order::Resume);
             }
             State::Stopped => {}
         }
@@ -788,41 +495,4 @@ impl Services {
         out.push(more.as_str());
         out
     }
-}
-
-/// Of a picture of the sky, which is mostly one color.
-fn average(image: &Image) -> u16 {
-    let (mut sum, mut n) = ([0u32; 3], 0);
-    for px in image.px.as_chunks::<2>().0.iter().step_by(61) {
-        let c = u16::from_ne_bytes(*px) as u32;
-        (0..3).for_each(|i| sum[i] += [c >> 11, c >> 5 & 63, c & 31][i]);
-        n += 1;
-    }
-    let [r, g, b] = sum.map(|v| (v / n.max(1)) as u16);
-    r << 11 | g << 5 | b
-}
-
-/// The most vivid color there's a good amount of, as dark as the stations'.
-fn tint(art: &Image) -> u16 {
-    let colors = || {
-        art.px.as_chunks::<2>().0.iter().step_by(3).filter_map(|px| {
-            let c = u16::from_ne_bytes(*px) as u32;
-            let rgb = [c >> 11, c >> 6 & 31, c & 31];
-            let (most, least) = (*rgb.iter().max()?, *rgb.iter().min()?);
-            // Nearly black says nothing. A red logo on a white sleeve is red.
-            let kind = rgb.iter().fold(0, |k, v| k << 3 | v >> 2) as usize;
-            (most >= 3).then_some((kind, rgb, 1 + (most - least) * 8))
-        })
-    };
-    let mut weights = [0u32; 512];
-    colors().for_each(|(kind, _, weight)| weights[kind] += weight);
-    let best = (0..512).max_by_key(|k| weights[*k]).unwrap_or(0);
-    let mut sum = [0; 3];
-    colors().filter(|c| c.0 == best).for_each(|(_, rgb, weight)| (0..3).for_each(|i| sum[i] += rgb[i] * weight));
-    let most = sum.into_iter().max().unwrap_or(0) / 0x28;
-    if most == 0 {
-        return PLAIN;
-    }
-    let [r, g, b] = sum.map(|v| (v / most).min(0x28));
-    gfx::rgb(r << 16 | g << 8 | b)
 }

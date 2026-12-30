@@ -14,6 +14,7 @@
     ],
     "screen": true,
     "settings": [],
+    "shows": "stations",
     "system": false,
     "tagline": "Live stations",
     "tools": [
@@ -98,6 +99,7 @@
         ]
       }
     ],
+    "shows": "spotify",
     "system": false,
     "tagline": "Your music",
     "tools": [
@@ -123,6 +125,7 @@
     "id": "timer",
     "name": "Timer",
     "needs": [],
+    "opens": "pull-down",
     "order": 40,
     "permissions": [],
     "screen": true,
@@ -152,6 +155,7 @@
     "id": "assistant",
     "name": "Assistant",
     "needs": [],
+    "opens": "hold",
     "order": 50,
     "permissions": [
       "network",

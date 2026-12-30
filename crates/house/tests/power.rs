@@ -1,5 +1,5 @@
 use house::power::Meter;
-use shell::services::Power;
+use shell::Power;
 
 fn after(all: impl IntoIterator<Item = u32>) -> Power {
     let mut meter = Meter::default();

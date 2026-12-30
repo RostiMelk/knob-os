@@ -1,6 +1,6 @@
 use house::outside::{clock, kind, sun, time, weather, picture};
 use house::zone::{self, Date, days};
-use shell::services::Sky;
+use shell::Sky;
 
 fn at(year: i32, month: u8, day: u8, hour: i64, minute: i64) -> i64 {
     days(year, month, day) * 86_400 + hour * 3600 + minute * 60
@@ -38,9 +38,9 @@ fn clocks_change_when_they_do() {
 
 #[test]
 fn only_real_places_are_known() {
-    assert_eq!(zone::known("Europe/Oslo").as_deref(), Some("Europe/Oslo"));
+    assert!(zone::find("Europe/Oslo").is_some());
     for name in ["", "Europe", "Europe/Osl", "Nowhere", "Europe/Oslo 59.92", "\n"] {
-        assert_eq!(zone::known(name), None, "{name:?}");
+        assert_eq!(zone::find(name), None, "{name:?}");
     }
 }
 

@@ -15,9 +15,10 @@ use esp_hal::peripherals::FLASH;
 use esp_hal::{Blocking, rom};
 use esp_nvs::mem_flash::MemFlash;
 use esp_nvs::platform::Crc;
-use esp_nvs::{Get, Key, Nvs};
+use esp_nvs::{Get, Nvs};
 use esp_println::println;
-use house::Memory;
+use house::memory::{Network, learn};
+use house::{Key, Memory};
 use shell::Modules;
 
 const RADIO: (usize, usize) = (0x9000, 0x6000);
@@ -28,7 +29,11 @@ const OURS: (usize, usize) = (0xff_0000, 0x1_0000);
 const CHOSEN: u32 = 0xfe_f000;
 /// All that work so far.
 const APPS: &str = "radio,sonos,spotify,timer";
-const SPACE: Key = Key::from_str("knob");
+const SPACE: esp_nvs::Key = named("knob");
+
+const fn named(name: &str) -> esp_nvs::Key {
+    esp_nvs::Key::from_str(name)
+}
 
 struct Chosen(String);
 
@@ -120,11 +125,6 @@ impl Crc for Chip {
     }
 }
 
-pub struct Network {
-    pub name: String,
-    pub password: String,
-}
-
 /// Saving stops both cores for as long as the flash is busy, up to 50 ms when
 /// it has to clean up. So it's for things that rarely change.
 pub struct Store(Option<RefCell<Nvs<Chip>>>);
@@ -139,12 +139,12 @@ impl Store {
         let nvs = Nvs::new(OURS.0, OURS.1, chip).inspect_err(|e| println!("no settings: {e:?}")).ok();
         let store = Store(nvs.map(RefCell::new));
         if let Some(radio) = radio
-            && store.get("moved").is_none()
+            && store.get(Key::Moved).is_none()
         {
             store.move_in(radio);
         }
         if let Some(id) = chosen.get("spotify.client_id") {
-            store.set("spotify_app", id);
+            store.set(Key::SpotifyApp, id);
         }
         (store, chosen.modules())
     }
@@ -152,57 +152,37 @@ impl Store {
     /// Starts out with what the radio knew.
     fn move_in(&self, radio: Vec<u8>) {
         let Ok(mut nvs) = Nvs::new(0, RADIO.1, MemFlash::from_bytes(radio)) else { return };
-        let mut text = |key: &str| Get::<String>::get(&mut nvs, &Key::from_str("radio"), &Key::from_str(key)).ok();
+        let mut text = |key: &str| Get::<String>::get(&mut nvs, &named("radio"), &named(key)).ok();
         let numbered = (0..10).map(|i| (format!("ws{i}"), format!("wp{i}")));
         let all = numbered.chain([("wifi_ssid".into(), "wifi_pass".into())]);
         for (name, password) in all.collect::<Vec<_>>().into_iter().rev() {
             if let (Some(name), Some(password)) = (text(&name), text(&password)) {
-                self.learn(&name, &password);
+                learn(self, Network { name, password });
             }
         }
-        for (theirs, ours) in [("speaker_ip", "speaker"), ("openai_key", "openai")] {
+        for (theirs, ours) in [("speaker_ip", Key::Speaker), ("openai_key", Key::Openai)] {
             if let Some(value) = text(theirs) {
                 self.set(ours, &value);
             }
         }
-        self.set("moved", "1");
+        self.set(Key::Moved, "1");
     }
 
-    /// The one that worked last comes first.
-    pub fn networks(&self) -> Vec<Network> {
-        let known = self.get("networks").unwrap_or_default();
-        let mut parts = known.split('\0');
-        let mut out = Vec::new();
-        while let (Some(name), Some(password)) = (parts.next(), parts.next()) {
-            out.push(Network { name: name.into(), password: password.into() });
-        }
-        out
-    }
-
-    pub fn learn(&self, name: &str, password: &str) {
-        let mut all = format!("{name}\0{password}");
-        for n in self.networks().iter().filter(|n| n.name != name).take(7) {
-            all += &format!("\0{}\0{}", n.name, n.password);
-        }
-        if !name.is_empty() {
-            self.set("networks", &all);
-        }
-    }
 }
 
 impl Memory for Store {
-    fn get(&self, key: &str) -> Option<String> {
-        let bytes: Vec<u8> = self.0.as_ref()?.borrow_mut().get(&SPACE, &Key::from_str(key)).ok()?;
+    fn get(&self, key: Key) -> Option<String> {
+        let bytes: Vec<u8> = self.0.as_ref()?.borrow_mut().get(&SPACE, &named(key.name())).ok()?;
         String::from_utf8(bytes).ok()
     }
 
-    fn set(&self, key: &str, value: &str) {
+    fn set(&self, key: Key, value: &str) {
         if self.get(key).as_deref() == Some(value) {
             return;
         }
         let Some(nvs) = &self.0 else { return };
-        if let Err(e) = nvs.borrow_mut().set(&SPACE, &Key::from_str(key), value.as_bytes()) {
-            println!("couldn't save {key}: {e:?}");
+        if let Err(e) = nvs.borrow_mut().set(&SPACE, &named(key.name()), value.as_bytes()) {
+            println!("couldn't save {key:?}: {e:?}");
         }
     }
 }

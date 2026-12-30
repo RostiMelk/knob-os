@@ -1,4 +1,4 @@
-use house::art::{SIZE, Size, Sleeves, lighter};
+use house::art::{SIZE, Size, Sleeves};
 
 /// Left half red, right half blue. 300x200.
 const TWO_COLORS: &[u8] = include_bytes!("two-colors.jpg");
@@ -38,15 +38,4 @@ fn what_plays_stays_however_many_others_come_by() {
     // Something that isn't a picture takes nobody's place.
     assert!(all.put("no", b"not a picture").is_none() && all.find("no", Size::Small).is_none());
     assert!(all.put("half", &TWO_COLORS[..200]).is_none());
-}
-
-#[test]
-fn asks_for_no_more_than_it_draws() {
-    let album = "https://i.scdn.co/image/ab67616d0000b273abc";
-    assert_eq!(lighter(album, Size::Large), "http://i.scdn.co/image/ab67616d00001e02abc");
-    assert_eq!(lighter(album, Size::Small), "http://i.scdn.co/image/ab67616d00004851abc");
-    assert_eq!(lighter("https://mosaic.scdn.co/300/ab", Size::Large), "http://mosaic.scdn.co/300/ab");
-    for other in ["http://10.0.0.1:1400/getaa?x", "https://example.com/image/ab67616d0000b273abc", "no address"] {
-        assert_eq!(lighter(other, Size::Small), other);
-    }
 }

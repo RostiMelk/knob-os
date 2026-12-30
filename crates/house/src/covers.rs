@@ -11,12 +11,13 @@ use embassy_futures::join::join_array;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::mutex::Mutex;
 use shell::gfx::Image;
-use shell::services::Cover;
+use shell::{Cover, Event};
 
-use crate::art::{Size, Sleeves, lighter};
-use crate::link::{News, tell};
-use crate::net::{Ask, Net};
-use crate::spotify;
+use crate::art::{Size, Sleeves};
+use crate::link::tell;
+use crate::net::Net;
+use crate::sonos::Leafed;
+use crate::spotify::{Desk, load};
 
 /// How many song's pictures to remember the address of.
 const KNOWN: usize = 300;
@@ -25,16 +26,9 @@ const AT_ONCE: usize = 4;
 /// Songs someone could go to next, and so should find in large.
 const NEAR: usize = 4;
 
-/// Songs that are lined up, by where the speaker has their covers.
-pub struct Leafed {
-    /// Places in the queue: of the first one, and of what they look at.
-    pub first: usize,
-    pub around: usize,
-    pub covers: Vec<String>,
-}
-
 pub struct Covers<'a, N> {
     net: &'a N,
+    spotify: &'a Desk,
     all: RefCell<Sleeves>,
     /// Of a track, where its picture is.
     known: RefCell<Vec<(String, String)>>,
@@ -43,8 +37,8 @@ pub struct Covers<'a, N> {
 }
 
 impl<'a, N: Net> Covers<'a, N> {
-    pub fn new(net: &'a N) -> Self {
-        Covers { net, all: Default::default(), known: Default::default(), asking: Mutex::new(()) }
+    pub fn new(net: &'a N, spotify: &'a Desk) -> Self {
+        Covers { net, spotify, all: Default::default(), known: Default::default(), asking: Mutex::new(()) }
     }
 
     /// The cover of what plays.
@@ -61,8 +55,7 @@ impl<'a, N: Net> Covers<'a, N> {
         let Leafed { first, around, covers } = songs;
         let mut order: Vec<_> = (0..covers.len()).filter(|&i| !covers[i].is_empty()).collect();
         order.sort_by_key(|i| (first + i).abs_diff(*around));
-        // Signed in, it's one question for all of them.
-        let together = if spotify::signed_in() { order.len() } else { 1 };
+        let together = if self.spotify.knows_many() { order.len() } else { 1 };
         for some in order.chunks(together.max(1)) {
             if moved_on() {
                 return;
@@ -98,7 +91,7 @@ impl<'a, N: Net> Covers<'a, N> {
         let Some(small) = find(Size::Small) else { return };
         let cover = Cover { small, large: find(Size::Large) };
         for (i, _) in songs.covers.iter().enumerate().filter(|(_, url)| self.address(url) == address) {
-            tell(News::SongCover(songs.first + i, cover)).await;
+            tell(Event::SongCover(songs.first + i, cover)).await;
         }
     }
 
@@ -125,7 +118,7 @@ impl<'a, N: Net> Covers<'a, N> {
         if new.is_empty() {
             return;
         }
-        let found = spotify::pictures(self.net, &new).await;
+        let found = self.spotify.pictures(self.net, &new).await;
         let mut known = self.known.borrow_mut();
         known.extend(found);
         let over = known.len().saturating_sub(KNOWN);
@@ -136,10 +129,9 @@ impl<'a, N: Net> Covers<'a, N> {
         if let Some(image) = self.all.borrow_mut().find(address, size) {
             return Some(image);
         }
-        let light = lighter(address, size);
-        let answer = self.net.fetch(&Ask { limit: 1024 * 1024, ..Ask::get(&light) }).await.ok().filter(|a| a.ok())?;
+        let jpeg = load(self.net, address, size).await?;
         let mut all = self.all.borrow_mut();
-        all.put(address, &answer.body)?;
+        all.put(address, &jpeg)?;
         all.find(address, size)
     }
 }

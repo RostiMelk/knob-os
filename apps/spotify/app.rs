@@ -1,26 +1,30 @@
-use gfx::List;
+use gfx::{Align, Code, Image, List, Rect, W, rgb};
 
-use crate::anim::{Spring, lerp};
-use crate::app::{App, Module};
-use crate::assets;
-use crate::services::{Account, Action, Haptic, Place, Services, Source, State};
-use crate::stage::{self, Carousel, Tile, Way};
+use crate::WHITE;
+use crate::anim::{Spring, Step, lerp};
+use crate::app::{App, Module, Stays};
+use crate::assets::{self, ICONS_18, ICONS_26, TEXT_16};
+use crate::host::{Account, Event, Haptic, MAX_LISTS, Order, Source, State};
+use crate::services::{Place, Services};
+use crate::stage::{self, Carousel, FAR, NEAR, SMALL, Tile};
 use crate::text::Str;
 
-/// How far the cover travels between songs, as far as stations do, and between
-/// playlists while choosing one.
-const GAP: f32 = 290.0;
-const NEAR: f32 = 160.0;
-const SMALL: f32 = 0.85;
 /// How long the playlists stay over what plays, untouched.
 const LOOKING_MS: u32 = 8000;
 /// How long the next song can take. After that it probably isn't coming.
 const PATIENCE_MS: u32 = 4000;
 
-const PAPER: stage::Paper =
-    stage::Paper { card: gfx::rgb(0xD9F7E2), ink: gfx::rgb(0x0A3D1F), around: gfx::rgb(0x0A1A10) };
-const SONGS: Way = Way { icon: assets::MUSIC, label: "Songs" };
-const LISTS: Way = Way { icon: assets::LIST, label: "Playlists" };
+const PAPER: stage::Paper = stage::Paper { card: rgb(0xD9F7E2), ink: rgb(0x0A3D1F), around: rgb(0x0A1A10) };
+
+#[derive(Clone, Copy)]
+struct Playlist {
+    id: u32,
+    title: Str<48>,
+    about: Str<48>,
+    art: Option<Image>,
+}
+
+const NO_LIST: Playlist = Playlist { id: 0, title: Str::new(), about: Str::new(), art: None };
 
 /// Laid out like the radio: one cover while it plays, with the songs around it
 /// a swipe away, and otherwise playlists to turn through. Those are a tap away
@@ -32,21 +36,28 @@ pub struct AppMain {
     asked: (i32, u32),
     /// Which of `Playback::songs` the row was last lined up with.
     song: u32,
-    /// What there is to choose.
-    lists: Carousel,
+    /// Leads a phone to where people sign in.
+    code: Option<&'static Code>,
+    account: Account,
+    /// Who's signed in.
+    who: Str<48>,
+    lists: [Playlist; MAX_LISTS],
+    count: usize,
+    /// The speakers didn't take the last one.
+    refused: bool,
+    /// What there is to choose: the playlists, and a little more.
+    choice: Carousel,
     /// 1 while choosing, 0 while listening.
     browse: Spring,
-    /// Whether the first of `lists` was a paused song.
+    /// Whether the first choice was a paused song.
     led: bool,
     /// Choosing while something plays, and when that was last touched.
     looking: Option<u32>,
     /// Someone else wants to sign in.
     adding: bool,
-    /// And is about to be.
-    busy: bool,
 }
 
-/// What one of `lists` is.
+/// What one of the choices is.
 #[derive(Clone, Copy, PartialEq)]
 enum Item {
     /// Paused, and it could go on.
@@ -61,12 +72,17 @@ impl AppMain {
             row: Carousel::new(),
             asked: (0, 0),
             song: 0,
-            lists: Carousel::new(),
+            code: None,
+            account: Account::Unknown,
+            who: Str::new(),
+            lists: [NO_LIST; MAX_LISTS],
+            count: 0,
+            refused: false,
+            choice: Carousel::new(),
             browse: Spring::new(1.0, 24.0),
             led: false,
             looking: None,
             adding: false,
-            busy: false,
         }
     }
 
@@ -79,27 +95,35 @@ impl AppMain {
     }
 
     fn choosing(&self, s: &Services) -> bool {
-        s.music.count > 0 && (!AppMain::listening(s) || self.looking.is_some())
+        self.count > 0 && (!AppMain::listening(s) || self.looking.is_some())
     }
 
     /// Where to go from what's playing. Songs only if the speakers have them:
     /// what a phone plays on them, only the phone knows.
-    fn ways(s: &Services) -> &'static [Way] {
+    fn ways(&self, s: &Services) -> &'static [Way] {
         if !AppMain::has_song(s) {
             return &[];
         }
-        match (s.queue.of > 1, s.music.count > 0) {
-            (true, true) => &[SONGS, LISTS],
-            (true, false) => &[SONGS],
-            (false, true) => &[LISTS],
+        match (s.queue.of > 1, self.count > 0) {
+            (true, true) => &[Way::Songs, Way::Lists],
+            (true, false) => &[Way::Songs],
+            (false, true) => &[Way::Lists],
             (false, false) => &[],
         }
     }
 
     /// The song is on its way: the row has moved there already.
     fn skipped(&mut self, by: i32, s: &mut Services) {
-        s.act(Action::Skip(by));
+        s.act(Order::Skip(by));
         self.asked = (self.asked.0 + by, s.now());
+    }
+
+    fn play(&mut self, i: usize, s: &mut Services) {
+        let Playlist { id, title, art, .. } = self.lists[i];
+        self.refused = false;
+        s.queue.of = 0;
+        s.expect(Source::Spotify, title.as_str(), "", art);
+        s.act(Order::PlayList(id));
     }
 
     fn touch(&mut self, s: &Services) {
@@ -108,28 +132,28 @@ impl AppMain {
 
     /// Whether it has a code to scan on screen.
     fn signs_in(&self, s: &Services) -> bool {
-        s.music.code.is_some()
-            && s.music.account != Account::Busy
-            && (self.adding || !AppMain::has_song(s) && s.music.count == 0 && matches!(s.music.account, Account::Nobody | Account::Failed | Account::Uninvited))
+        self.code.is_some()
+            && self.account != Account::Busy
+            && (self.adding || !AppMain::has_song(s) && self.count == 0 && matches!(self.account, Account::Nobody | Account::Failed | Account::Uninvited))
     }
 
-    fn item(i: i32, s: &Services) -> Item {
+    fn item(&self, i: i32, s: &Services) -> Item {
         let led = AppMain::has_song(s) as i32;
-        let n = led + s.music.count as i32 + s.music.code.is_some() as i32;
+        let n = led + self.count as i32 + self.code.is_some() as i32;
         match i.rem_euclid(n.max(1)) - led {
             -1 => Item::Song,
-            i if (i as usize) < s.music.count => Item::List(i as usize),
+            i if (i as usize) < self.count => Item::List(i as usize),
             _ => Item::Someone,
         }
     }
 
     fn chosen(&self, s: &Services) -> Item {
-        AppMain::item(self.lists.points_at(), s)
+        self.item(self.choice.points_at(), s)
     }
 
     /// Once the row has come to rest: a tap plays what's in the middle.
     fn offer(&self, l: &mut List) {
-        if !self.lists.held() && self.lists.at.at == self.lists.at.to {
+        if !self.choice.held() && self.choice.at.at == self.choice.at.to {
             stage::play_badge(l);
         }
     }
@@ -143,17 +167,17 @@ impl AppMain {
                 stage::playing(l, &s.playback);
             }
             Item::List(i) => {
-                let list = &s.music.lists[i];
+                let list = &self.lists[i];
                 self.offer(l);
-                let about = if s.music.refused { "Add Spotify in the Sonos app" } else { list.about.as_str() };
+                let about = if self.refused { "Add Spotify in the Sonos app" } else { list.about.as_str() };
                 stage::caption(l, list.title.as_str(), about);
                 if !stage::countdown(l, s) {
-                    stage::detail(l, stage::place(i, s.music.count).as_str());
+                    stage::detail(l, stage::place(i, self.count).as_str());
                 }
                 return;
             }
             Item::Someone => {
-                stage::caption(l, s.music.who.as_str(), "Signed in");
+                stage::caption(l, self.who.as_str(), "Signed in");
                 if !stage::countdown(l, s) {
                     stage::detail(l, "Tap to add someone");
                 }
@@ -165,12 +189,43 @@ impl AppMain {
 }
 
 impl App for AppMain {
+    fn event(&mut self, e: &Event, _s: &mut Services) {
+        match *e {
+            Event::SignIn(code) => self.code = Some(code),
+            Event::Account(account) => {
+                if self.account == Account::Busy {
+                    self.adding = matches!(account, Account::Failed | Account::Uninvited);
+                }
+                if account == Account::Nobody {
+                    self.count = 0;
+                }
+                self.account = account;
+            }
+            Event::Playlists { who, lists } => {
+                self.who = Str::from(who);
+                self.count = lists.len().min(MAX_LISTS);
+                for (to, (id, list)) in self.lists.iter_mut().zip(lists) {
+                    // Asked again, it's mostly the same.
+                    let art = to.art.filter(|_| to.id == *id);
+                    *to = Playlist { id: *id, title: Str::from(list.title), about: Str::from(list.about), art };
+                }
+            }
+            Event::Cover(i, art) => {
+                if let Some(list) = self.lists.get_mut(i as usize) {
+                    list.art = Some(art);
+                }
+            }
+            Event::Refused => self.refused = true,
+            _ => {}
+        }
+    }
+
     fn enter(&mut self, _asked: bool, s: &mut Services) {
         self.row.jump(0);
         self.asked.0 = 0;
         self.song = s.playback.songs;
         self.led = AppMain::has_song(s);
-        self.lists.jump(0);
+        self.choice.jump(0);
         self.looking = None;
         self.browse.jump(self.choosing(s) as i32 as f32);
         self.adding = false;
@@ -184,9 +239,9 @@ impl App for AppMain {
             return false;
         }
         self.touch(s);
-        self.lists.by(by);
-        s.music.refused = false;
-        s.act(Action::Haptic(Haptic::Tick));
+        self.choice.by(by);
+        self.refused = false;
+        s.act(Haptic::Tick);
         true
     }
 
@@ -194,13 +249,14 @@ impl App for AppMain {
         self.touch(s);
         if core::mem::take(&mut self.adding) {
         } else if !self.choosing(s) {
-            let ways = AppMain::ways(s);
-            if let Some(i) = stage::on_way(x, y, s, ways) {
-                if ways[i].label == SONGS.label {
-                    s.go = Some(Place::Songs);
-                } else {
-                    self.lists.jump(0);
-                    self.looking = Some(s.now());
+            let ways = self.ways(s);
+            if let Some(way) = on_way(x, y, s, ways) {
+                match way {
+                    Way::Songs => s.go = Some(Place::Songs),
+                    Way::Lists => {
+                        self.choice.jump(0);
+                        self.looking = Some(s.now());
+                    }
                 }
             } else if let Some(side) = stage::beside(x).filter(|_| AppMain::has_song(s)) {
                 self.row.by(side);
@@ -216,11 +272,11 @@ impl App for AppMain {
                 Item::Song => s.toggle(),
                 Item::List(i) => {
                     self.looking = None;
-                    s.play_list(i);
+                    self.play(i, s);
                 }
                 Item::Someone => {
                     self.adding = true;
-                    s.music.account = Account::Someone;
+                    self.account = Account::Someone;
                 }
             }
         }
@@ -236,22 +292,22 @@ impl App for AppMain {
         }
         self.touch(s);
         if self.choosing(s) {
-            self.lists.drag(dx, NEAR);
+            self.choice.drag(dx, NEAR);
             return true;
         }
         if AppMain::has_song(s) {
-            self.row.drag(dx, GAP);
+            self.row.drag(dx, FAR);
         }
         AppMain::has_song(s)
     }
 
     fn drop(&mut self, speed: f32, s: &mut Services) {
         // Whichever was dragged: it could have started playing meanwhile.
-        self.lists.drop(speed, NEAR, 6.0);
+        self.choice.drop(speed, NEAR, 6.0);
         if !self.row.held() {
             return;
         }
-        self.row.drop(speed, GAP, 1.0);
+        self.row.drop(speed, FAR, 1.0);
         let by = self.row.points_at() - self.asked.0;
         if by != 0 {
             self.skipped(by, s);
@@ -263,44 +319,38 @@ impl App for AppMain {
         if on { Str::from(s.playback.title.as_str()) } else { Str::new() }
     }
 
-    fn waits(&self, s: &Services) -> bool {
-        self.signs_in(s) || s.music.account == Account::Busy
+    fn stays(&self, s: &Services) -> Stays {
+        if self.signs_in(s) || self.account == Account::Busy { Stays::Long } else { Stays::Briefly }
     }
 
-    fn tick(&mut self, dt: u32, s: &mut Services) -> bool {
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
         if self.song != s.playback.songs {
             self.song = s.playback.songs;
             self.row.shift(-self.asked.0);
             self.asked.0 = 0;
         }
-        match s.music.account {
-            Account::Busy => self.busy = true,
-            Account::Failed | Account::Uninvited if self.busy => (self.busy, self.adding) = (false, true),
-            Account::Someone if self.busy => (self.busy, self.adding) = (false, false),
-            _ => {}
-        }
         let led = AppMain::has_song(s);
         if led != self.led {
             self.led = led;
             // It joined or left the row, in front of the others.
-            self.lists.shift(if led { 1 } else { -1 });
+            self.choice.shift(if led { 1 } else { -1 });
         }
         if self.looking.is_some_and(|since| {
-            !AppMain::listening(s) || !self.adding && !self.lists.held() && s.now().wrapping_sub(since) > LOOKING_MS
+            !AppMain::listening(s) || !self.adding && !self.choice.held() && s.now().wrapping_sub(since) > LOOKING_MS
         }) {
             self.looking = None;
         }
         self.browse.to = self.choosing(s) as i32 as f32;
-        if AppMain::listening(s) && self.browse.at <= 0.0 && !self.lists.held() {
+        if AppMain::listening(s) && self.browse.at <= 0.0 && !self.choice.held() {
             // Next time it's this song that's in the middle.
-            self.lists.jump(0);
+            self.choice.jump(0);
         }
         let waits = self.asked.0 != 0;
         if waits && !self.row.held() && s.now().wrapping_sub(self.asked.1) > PATIENCE_MS {
             self.row.at.to = 0.0;
             self.asked.0 = 0;
         }
-        self.row.step(dt) | self.lists.step(dt) | self.browse.step(dt) | waits | self.looking.is_some()
+        self.row.step(by) | self.choice.step(by) | self.browse.step(by) | waits | self.looking.is_some()
     }
 
     fn ground(&self, s: &Services) -> Option<u16> {
@@ -311,30 +361,30 @@ impl App for AppMain {
         let p = &s.playback;
         let stand_in = Module::Spotify.icon();
         if self.signs_in(s)
-            && let Some(code) = s.music.code
+            && let Some(code) = self.code
         {
             stage::code(l, code, PAPER);
-            let (title, about) = match s.music.account {
+            let (title, about) = match self.account {
                 Account::Failed => ("That didn\u{2019}t work", "Scan to try again"),
                 Account::Uninvited => ("Not invited yet", "Add them to your Spotify app"),
                 _ => ("Scan to sign in", "for your playlists"),
             };
             return stage::code_caption(l, title, about);
         }
-        if s.music.account == Account::Busy && !AppMain::listening(s) {
+        if self.account == Account::Busy && !AppMain::listening(s) {
             stage::countdown(l, s);
             stage::tile(l, s.press, stand_in);
             return stage::caption(l, "Signing in", "Getting your playlists");
         }
         let choosing = self.choosing(s);
         let browse = self.browse.at.clamp(0.0, 1.0);
-        if s.music.count > 0 && (choosing || browse > 0.02) {
-            let on = self.lists.points_at();
-            stage::tiles(l, self.lists.at.at, lerp(GAP, NEAR, browse), SMALL, s.press, |i| {
-                let art = match AppMain::item(i, s) {
+        if self.count > 0 && (choosing || browse > 0.02) {
+            let on = self.choice.points_at();
+            stage::tiles(l, self.choice.at.at, lerp(FAR, NEAR, browse), SMALL, s.press, |i| {
+                let art = match self.item(i, s) {
                     _ if !choosing && i == on => p.art,
                     Item::Song => p.art,
-                    Item::List(i) => s.music.lists[i].art,
+                    Item::List(i) => self.lists[i].art,
                     Item::Someone => return Some(Tile::Person),
                 };
                 Some(Tile::Picture(art.unwrap_or(stand_in)))
@@ -342,15 +392,15 @@ impl App for AppMain {
             if choosing {
                 return self.draw_choice(l, s);
             }
-            stage::ways(l, s, AppMain::ways(s));
+            draw_ways(l, s, self.ways(s));
             return stage::playing(l, p);
         }
-        stage::ways(l, s, AppMain::ways(s));
+        draw_ways(l, s, self.ways(s));
         if !AppMain::has_song(s) {
             stage::tile(l, s.press, stand_in);
             return stage::caption(l, "Nothing playing", "Start something on your phone");
         }
-        stage::tiles(l, self.row.at.at, GAP, SMALL, s.press, |i| {
+        stage::tiles(l, self.row.at.at, FAR, SMALL, s.press, |i| {
             let cover = match i {
                 -1 => p.around[0],
                 0 => p.art,
@@ -360,11 +410,98 @@ impl App for AppMain {
             Some(cover.unwrap_or(stand_in))
         });
         if !self.row.held() {
-            stage::skips(l, 1.0 - (self.row.at.at - self.row.at.to).abs() * 8.0);
+            draw_skips(l, 1.0 - (self.row.at.at - self.row.at.to).abs() * 8.0);
         }
         if p.state == State::Paused && !self.row.held() && self.row.at.at == 0.0 {
             stage::play_badge(l);
         }
         stage::playing(l, p);
+    }
+}
+
+const MID: i32 = W / 2;
+const WAYS_Y: i32 = 314;
+
+/// Something to open from under what plays.
+#[derive(Clone, Copy)]
+enum Way {
+    Songs,
+    Lists,
+}
+
+impl Way {
+    fn label(self) -> &'static str {
+        match self {
+            Way::Songs => "Songs",
+            Way::Lists => "Playlists",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Way::Songs => assets::MUSIC,
+            Way::Lists => assets::LIST,
+        }
+    }
+
+    /// Its icon does while the timer needs room.
+    fn width(self, s: &Services) -> i32 {
+        if s.timer.left > 0 { 40 } else { TEXT_16.measure(self.label()) + 26 }
+    }
+}
+
+const BETWEEN: i32 = 8;
+const TIME_W: i32 = 48;
+
+fn ways_start(s: &Services, ways: &[Way]) -> i32 {
+    let time = if s.timer.left > 0 { TIME_W + BETWEEN } else { 0 };
+    MID - (ways.iter().map(|w| w.width(s) + BETWEEN).sum::<i32>() - BETWEEN - time) / 2
+}
+
+fn draw_ways(l: &mut List, s: &Services, ways: &[Way]) {
+    if ways.is_empty() {
+        stage::countdown(l, s);
+        return;
+    }
+    let mut x = ways_start(s, ways);
+    if s.timer.left > 0 {
+        l.offset = (x - BETWEEN - TIME_W / 2 - MID, WAYS_Y - stage::DETAIL_Y);
+        stage::countdown(l, s);
+        l.offset = (0, 0);
+    }
+    for way in ways {
+        let w = way.width(s);
+        stage::veil(l, Rect::sized(x, WAYS_Y - 15, w, 30), 15, 3);
+        if s.timer.left > 0 {
+            stage::icon(l, x + w / 2, WAYS_Y, ICONS_18, way.icon(), WHITE, stage::SOFT);
+        } else {
+            l.text_at(x + w / 2, WAYS_Y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, way.label(), WHITE, stage::SOFT);
+        }
+        x += w + BETWEEN;
+    }
+}
+
+/// Which of them a finger is on.
+fn on_way(x: i32, y: i32, s: &Services, ways: &[Way]) -> Option<Way> {
+    let mut left = ways_start(s, ways) - BETWEEN / 2;
+    // Fingers are wider than what they aim for, and there's nothing beside.
+    let (first, last) = (left - 20, ways.len().checked_sub(1)?);
+    if y <= stage::LINE_Y + 6 || x < first {
+        return None;
+    }
+    for (i, way) in ways.iter().enumerate() {
+        left += way.width(s) + BETWEEN;
+        if x < left + if i == last { 20 } else { 0 } {
+            return Some(*way);
+        }
+    }
+    None
+}
+
+/// Beside what plays, `shown` of 1: a tap there goes to another song.
+fn draw_skips(l: &mut List, shown: f32) {
+    let alpha = (stage::SOFT as f32 * shown.clamp(0.0, 1.0)) as u32;
+    for (x, glyph) in [(MID - 108, assets::PREVIOUS), (MID + 108, assets::NEXT)] {
+        stage::icon(l, x, stage::TILE_Y, ICONS_26, glyph, WHITE, alpha);
     }
 }

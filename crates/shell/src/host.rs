@@ -1,0 +1,334 @@
+//! What the shell and its host (firmware, simulator or browser) tell each
+//! other. The host carries out each `Action`, and says how things are with an
+//! `Event`.
+
+use gfx::{Code, Image};
+
+use crate::app::Module;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Action {
+    Speakers(Order),
+    Network(Seek),
+    Assistant(Ask),
+    Haptic(Haptic),
+    /// Remember these.
+    Prefer(Preferences),
+    /// Install the newer version.
+    Update,
+}
+
+/// For whichever installed module plays streams.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Order {
+    PlayStation(usize),
+    /// By its number in `Event::Playlists`. If that can't be, send
+    /// `Event::Refused`.
+    PlayList(u32),
+    /// By its place in the queue.
+    PlaySong(usize),
+    /// Someone looks at the songs around this place in the queue. Send them in
+    /// `Event::Songs`, and then their covers, the nearest first.
+    Songs(usize),
+    Pause,
+    Resume,
+    Skip(i32),
+    Volume(u8),
+    /// Bit per room.
+    Group(u8),
+    /// The knob belongs to this room from now on.
+    Room(u8),
+    /// Sound the timer in these rooms, a bit for each, on every speaker by
+    /// itself: a speaker in a group can't be left to its group. If that fails,
+    /// send `Event::Unheard`.
+    Ring(u8),
+    /// Stop that, and let what was playing go on.
+    Hush,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Seek {
+    /// Look for networks, and keep at it.
+    Look,
+    /// Leave it at that.
+    Leave,
+    /// Go on this one, by its place in `Event::Networks`, or on one that keeps
+    /// its name to itself.
+    Join(Option<u8>),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ask {
+    Listen,
+    /// That was all.
+    Answer,
+    /// Never mind: whatever was asked, or is being worked out, must not happen.
+    Forget,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Haptic {
+    Tick,
+    Click,
+    Bump,
+    Alarm,
+}
+
+impl From<Order> for Action {
+    fn from(order: Order) -> Action {
+        Action::Speakers(order)
+    }
+}
+
+impl From<Seek> for Action {
+    fn from(seek: Seek) -> Action {
+        Action::Network(seek)
+    }
+}
+
+impl From<Ask> for Action {
+    fn from(ask: Ask) -> Action {
+        Action::Assistant(ask)
+    }
+}
+
+impl From<Haptic> for Action {
+    fn from(haptic: Haptic) -> Action {
+        Action::Haptic(haptic)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Event<'a> {
+    Rooms(&'a [&'a str], u8),
+    Volume(u8),
+    State(State),
+    /// What's on. Saying it again changes nothing.
+    Track { source: Source, title: &'a str, by: &'a str, art: Option<Image>, length: u32, state: State },
+    /// The covers of the songs before and after, where known. Send it after
+    /// `Track`, which forgets them.
+    Around([Option<Image>; 2]),
+    /// Loudness from the microphone, 0..=255.
+    Level(u8),
+    /// Everything heard so far.
+    Heard(&'a str),
+    /// They've stopped talking.
+    Listened,
+    /// The assistant's answer; it's done.
+    Reply(&'a str),
+    /// The assistant didn't get it, or gave up.
+    Failed(&'a str),
+    SetTimer(u32),
+    /// No speaker took the timer's sound.
+    Unheard,
+    Wifi { name: &'a str, bars: u8 },
+    Power(Power),
+    /// What was remembered.
+    Preferences(Preferences),
+    UpdateReady(&'a str),
+    /// Percent written.
+    Updating(u8),
+    /// What's around. The order stays while someone is looking; new ones come
+    /// last.
+    Networks(&'a [Network<'a>]),
+    /// The network they chose has a password, and a phone can join this one to
+    /// type it.
+    Welcome(Own<'a>),
+    Setup(Progress),
+    /// What time it is here. Say it again now and then, and when the day ends.
+    Time(Clock),
+    /// Outside, or that nobody knows anymore.
+    Weather(Option<Weather>),
+    /// Leads a phone to where people sign in to Spotify.
+    SignIn(&'static Code),
+    Account(Account),
+    /// Who's signed in, and what they have, each with a number that stays with
+    /// it wherever it goes. Their covers come after them.
+    Playlists { who: &'a str, lists: &'a [(u32, Listed<'a>)] },
+    /// Of the playlist in that place.
+    Cover(u8, Image),
+    /// The speakers don't do Spotify.
+    Refused,
+    /// What the speakers play is number `at` of the `of` they have lined up.
+    /// With `of` 0 they only play what a phone sends.
+    Queue { at: usize, of: usize },
+    /// Some of those, `first` being the place of the first.
+    Songs { first: usize, of: usize, songs: &'a [Listed<'a>] },
+    /// Of the song in that place in the queue.
+    SongCover(usize, Cover),
+}
+
+/// How far they are with signing in to Spotify.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Account {
+    Unknown,
+    Nobody,
+    Busy,
+    Failed,
+    /// Spotify doesn't let them, until the app's owner adds them.
+    Uninvited,
+    Someone,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Listed<'a> {
+    pub title: &'a str,
+    pub about: &'a str,
+}
+
+pub const MAX_LISTS: usize = 24;
+
+pub const MAX_SONGS: usize = 24;
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Cover {
+    /// As in a list.
+    pub small: Image,
+    /// As a tile, once it's here.
+    pub large: Option<Image>,
+}
+
+/// How far the host is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Progress {
+    /// The knob knows no network at all.
+    New,
+    /// A phone joined; it has the page now.
+    Phone,
+    Joining,
+    /// The network didn't take it.
+    Refused,
+}
+
+/// What it takes to get on a network.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Access {
+    /// It's the one the knob is on.
+    Here,
+    /// The knob knows its password.
+    Saved,
+    Open,
+    Locked,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Network<'a> {
+    pub name: &'a str,
+    /// 1..=3.
+    pub bars: u8,
+    pub access: Access,
+}
+
+pub const MAX_NETWORKS: usize = 12;
+
+/// The knob's own network, for a phone to join.
+#[derive(Clone, Copy)]
+pub struct Own<'a> {
+    /// Says the other two to a phone's camera.
+    pub code: &'static Code,
+    pub name: &'a str,
+    pub key: &'a str,
+}
+
+/// Where to start when `around` is what someone looks at.
+pub fn first_song(around: usize) -> usize {
+    around.saturating_sub(MAX_SONGS / 2)
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State {
+    Stopped,
+    Loading,
+    Playing,
+    Paused,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Source {
+    Nothing,
+    Station(usize),
+    Spotify,
+    /// Something else is using the speaker: TV, AirPlay, another app.
+    Other,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Clock {
+    /// Since midnight, when it was told.
+    pub since_midnight: u32,
+    /// 0 is Monday.
+    pub weekday: u8,
+    pub day: u8,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sky {
+    Clear,
+    Fair,
+    Partly,
+    Cloudy,
+    Fog,
+    Drizzle,
+    Rain,
+    Showers,
+    Thunder,
+    Snow,
+    SnowShowers,
+    Sleet,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Weather {
+    pub sky: Sky,
+    pub night: bool,
+    pub degrees: i8,
+    pub high: i8,
+    pub low: i8,
+    /// Meters per second.
+    pub wind: u8,
+    /// Percent.
+    pub damp: u8,
+    /// When it rises and sets, in minutes since midnight. Not every day has both.
+    pub sun: Option<(u16, u16)>,
+    /// As large as the screen.
+    pub image: Option<Image>,
+}
+
+pub const MAX_ROOMS: usize = 8;
+
+/// What it runs on.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Power {
+    Unknown,
+    Cable,
+    /// Percent left.
+    Battery(u8),
+}
+
+impl Power {
+    /// The battery is about to run out, at so many percent.
+    pub fn low(&self) -> Option<u8> {
+        match self {
+            Power::Battery(left @ 0..=15) => Some(*left),
+            _ => None,
+        }
+    }
+}
+
+/// How they like it, and what they used last.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Preferences {
+    /// How bright the screen is with someone there, in percent.
+    pub light: u8,
+    /// Things change place at once instead of moving there.
+    pub calm: bool,
+    /// Whose music was on.
+    pub app: Option<Module>,
+    pub station: u8,
+    /// How long the timer was.
+    pub minutes: u8,
+}
+
+impl Preferences {
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, app: None, station: 0, minutes: 5 };
+}

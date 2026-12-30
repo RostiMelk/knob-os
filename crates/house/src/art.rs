@@ -23,27 +23,50 @@ pub enum Size {
     Small,
 }
 
+/// Pixels the interface can look at for as long as it likes: they're never
+/// given back, though they can be drawn over.
+pub struct Frame {
+    px: &'static mut [u16],
+    side: usize,
+}
+
+impl Frame {
+    pub fn new(side: usize) -> Frame {
+        Frame { px: Box::leak(vec![0; side * side].into_boxed_slice()), side }
+    }
+
+    pub fn px(&mut self) -> &mut [u16] {
+        self.px
+    }
+
+    pub fn image(&self) -> Image {
+        // SAFETY: the same memory, which stays.
+        let px = unsafe { core::slice::from_raw_parts(self.px.as_ptr().cast::<u8>(), self.px.len() * 2) };
+        Image::new(self.side as u16, self.side as u16, px)
+    }
+}
+
 /// The covers of everything there is to choose from.
 #[derive(Default)]
-pub struct Shelf(Vec<(String, &'static mut [u16])>);
+pub struct Shelf(Vec<(String, Frame)>);
 
 impl Shelf {
     /// Keeps the cover in a JPEG, in place of one that isn't `wanted`.
     pub fn put(&mut self, name: &str, jpeg: &[u8], wanted: &[&str]) -> Option<Image> {
+        let picture = decode(jpeg)?;
         let free = self.0.iter().position(|(n, _)| !wanted.contains(&n.as_str()));
         let i = free.unwrap_or_else(|| {
-            self.0.push((String::new(), Box::leak(vec![0; SIZE * SIZE].into_boxed_slice())));
+            self.0.push((String::new(), Frame::new(SIZE)));
             self.0.len() - 1
         });
-        let (n, px) = &mut self.0[i];
-        n.clear();
-        shrink(jpeg, px)?;
-        n.push_str(name);
-        self.find(name)
+        let (n, frame) = &mut self.0[i];
+        *n = name.into();
+        picture.shrink(frame);
+        Some(frame.image())
     }
 
     pub fn find(&self, name: &str) -> Option<Image> {
-        self.0.iter().find(|(n, _)| n == name).map(|(_, px)| image(px, SIZE))
+        self.0.iter().find(|(n, _)| n == name).map(|(_, frame)| frame.image())
     }
 }
 
@@ -68,14 +91,13 @@ struct Sleeve {
 
 #[derive(Default)]
 struct Pixels {
-    px: Option<&'static mut [u16]>,
+    frame: Option<Frame>,
     filled: bool,
 }
 
 impl Pixels {
     fn draw(&mut self, picture: &Picture, side: usize) {
-        let px = self.px.get_or_insert_with(|| Box::leak(vec![0; side * side].into_boxed_slice()));
-        picture.shrink(side, px);
+        picture.shrink(self.frame.get_or_insert_with(|| Frame::new(side)));
         self.filled = true;
     }
 }
@@ -90,14 +112,14 @@ impl Sleeves {
 
     pub fn find(&mut self, name: &str, size: Size) -> Option<Image> {
         let s = self.all.iter_mut().find(|s| s.name == name)?;
-        let (pixels, side) = match size {
-            Size::Large => (&s.large, SIZE),
-            Size::Small => (&s.small, THUMB),
+        let pixels = match size {
+            Size::Large => &s.large,
+            Size::Small => &s.small,
         };
-        let px = pixels.px.as_deref().filter(|_| pixels.filled)?;
+        let image = pixels.frame.as_ref().filter(|_| pixels.filled)?.image();
         self.clock += 1;
         s.used = self.clock;
-        Some(image(px, side))
+        Some(image)
     }
 
     /// Keeps the cover in a JPEG, in as many sizes as it's good for.
@@ -130,18 +152,6 @@ impl Sleeves {
     }
 }
 
-/// `px` is never given back, though it can be drawn over.
-fn image(px: &[u16], side: usize) -> Image {
-    // SAFETY: the same memory.
-    let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
-    Image::new(side as u16, side as u16, px)
-}
-
-fn shrink(jpeg: &[u8], out: &mut [u16]) -> Option<()> {
-    decode(jpeg)?.shrink(SIZE, out);
-    Some(())
-}
-
 struct Picture {
     rgb: Vec<u8>,
     w: usize,
@@ -157,9 +167,10 @@ fn decode(jpeg: &[u8]) -> Option<Picture> {
 }
 
 impl Picture {
-    /// Its middle, `to` px wide and high. Every new pixel is the average of
-    /// what it covers.
-    fn shrink(&self, to: usize, out: &mut [u16]) {
+    /// Its middle, as large as the frame. Every new pixel is the average of what
+    /// it covers.
+    fn shrink(&self, frame: &mut Frame) {
+        let to = frame.side;
         let Picture { rgb, w, h } = self;
         let (w, h) = (*w, *h);
         let side = w.min(h);
@@ -167,7 +178,7 @@ impl Picture {
         // From where to where a new pixel goes, in 256ths of an old one.
         let span = |i: usize| (i * side * 256 / to, ((i + 1) * side * 256 / to).max(i * side * 256 / to + 1));
         let covered = |(from, to): (usize, usize), i: usize| (to.min((i + 1) * 256) - from.max(i * 256)) as u32;
-        for (y, row) in out.chunks_exact_mut(to).enumerate() {
+        for (y, row) in frame.px.chunks_exact_mut(to).enumerate() {
             let ys = span(y);
             for (x, px) in row.iter_mut().enumerate() {
                 let xs = span(x);
@@ -184,24 +195,5 @@ impl Picture {
                 *px = shell::gfx::rgb(r << 16 | g << 8 | b);
             }
         }
-    }
-}
-
-/// Where to get the same picture with less to download and decode, and
-/// without a secret handshake for something that isn't secret: that takes five
-/// times as long as the picture.
-pub fn lighter(url: &str, size: Size) -> String {
-    // What Spotify calls an album's cover starts with how large it is.
-    const ALBUM: &str = "/image/ab67616d0000";
-    let Some((host, path)) = url.strip_prefix("https://").or(url.strip_prefix("http://")).and_then(|u| u.split_at_checked(u.find('/')?)) else {
-        return url.into();
-    };
-    if !(host.ends_with(".scdn.co") || host.ends_with(".spotifycdn.com")) {
-        return url.into();
-    }
-    let side = if size == Size::Small { "4851" } else { "1e02" };
-    match path.strip_prefix(ALBUM).and_then(|rest| rest.get(4..)) {
-        Some(id) => alloc::format!("http://{host}{ALBUM}{side}{id}"),
-        None => alloc::format!("http://{host}{path}"),
     }
 }

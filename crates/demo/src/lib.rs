@@ -3,9 +3,11 @@
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
 use shell::assets::{LIKED_SONGS, STATIONS};
-use shell::services::{Account, Clock, Cover, first_song, Listed, MAX_SONGS, Power, Sky, Source, State, Weather};
 use shell::gfx::{Code, H, Image, W};
-use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell, THUMB, TILE};
+use shell::{
+    Access, Account, Action, Ask, Clock, Cover, Event, Haptic, Listed, MAX_SONGS, Module, Network, Order, Own, Power, Progress, Seek, Shell,
+    Sky, Source, State, THUMB, TILE, Weather, first_song,
+};
 
 /// What the home has in it. The odd ones are where layouts break.
 #[derive(Clone, Copy, PartialEq)]
@@ -174,16 +176,16 @@ fn art(i: usize) -> Option<Image> {
 
 const MILD: Weather = Weather {
     sky: Sky::Partly, night: false, degrees: 7, high: 9, low: 2, wind: 4, damp: 71,
-    sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(DAY), shade: 0,
+    sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(DAY),
 };
 /// As cold and as wordy as it gets.
 const HARSH: Weather = Weather {
     sky: Sky::SnowShowers, night: true, degrees: -24, high: -18, low: -27, wind: 14, damp: 100,
-    sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(NIGHT), shade: 0,
+    sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(NIGHT),
 };
 
 const fn time(hour: u32, minute: u32, second: u32, weekday: u8, day: u8) -> Clock {
-    Clock { since_midnight: ((hour * 60 + minute) * 60 + second) * 1000, weekday, day, told: 0 }
+    Clock { since_midnight: ((hour * 60 + minute) * 60 + second) * 1000, weekday, day }
 }
 
 const WORD_MS: u32 = 260;
@@ -200,8 +202,9 @@ pub struct Home {
     words: usize,
     thinking_since: Option<u32>,
     update_since: Option<u32>,
-    /// Since when, what's to come, and which network it's about.
-    setup: Option<(u32, &'static [(u32, Step)], usize)>,
+    /// Since when, what's to come, and which network it's about, if it has a
+    /// name.
+    setup: Option<(u32, &'static [(u32, Step)], Option<usize>)>,
     /// For the motor. Whoever has one takes it.
     pub haptic: Option<Haptic>,
 }
@@ -257,7 +260,7 @@ impl Home {
                 Data::Empty => {}
                 Data::New => {
                     shell.event(Event::Setup(Progress::New));
-                    self.setup = Some((now, LOOKING, 0));
+                    self.setup = Some((now, LOOKING, None));
                 }
             }
             shell.event(Event::SignIn(&CODE));
@@ -309,7 +312,7 @@ impl Home {
             Step::Phone => shell.event(Event::Setup(Progress::Phone)),
             Step::Joining => shell.event(Event::Setup(Progress::Joining)),
             Step::Joined => {
-                let name = NETWORKS.get(network).map_or("Hidden", |n| n.name);
+                let name = network.map_or("Hidden", |i| NETWORKS[i].name);
                 shell.event(Event::Wifi { name, bars: 3 });
                 shell.event(Event::Rooms(&ROOMS, 1));
             }
@@ -348,32 +351,71 @@ impl Home {
 
     fn perform(&mut self, a: Action, shell: &mut Shell, now: u32) {
         match a {
-            Action::PlayStation(_) => self.loading_until = Some(now + 600),
-            Action::Skip(by) => {
-                self.song = (self.song as i32 + by).rem_euclid(SONGS.len() as i32) as usize;
-                self.play_song(shell);
+            Action::Speakers(order) => self.play(order, shell, now),
+            Action::Network(seek) => self.setup = self.seek(seek, now),
+            Action::Assistant(ask) => self.talk(ask, shell, now),
+            Action::Haptic(h) => self.haptic = Some(h),
+            Action::Update => self.update_since = Some(now),
+            Action::Prefer(_) => {}
+        }
+    }
+
+    fn play(&mut self, order: Order, shell: &mut Shell, now: u32) {
+        match order {
+            Order::PlayStation(_) => self.loading_until = Some(now + 600),
+            Order::PlayList(_) => {
+                self.loading_until = Some(now + 600);
+                shell.event(Event::Queue { at: 0, of: self.queued() });
             }
-            Action::PlaySong(i) => {
+            Order::PlaySong(i) => {
                 self.song = i % SONGS.len();
                 self.play_song(shell);
             }
-            Action::Songs(around) => {
-                let first = first_song(around);
-                let mut songs = [Listed { title: "", about: "" }; MAX_SONGS];
-                let n = songs.len().min(self.queued() - first);
-                for (i, song) in songs[..n].iter_mut().enumerate() {
-                    let (title, by, _) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[(first + i) % SONGS.len()] };
-                    *song = Listed { title, about: by };
-                }
-                shell.event(Event::Songs { first, of: self.queued(), songs: &songs[..n] });
-                // Some have none.
-                for i in (first..first + n).filter(|i| i % 7 != 3) {
-                    if let Some(cover) = cover(i) {
-                        shell.event(Event::SongCover(i, cover));
-                    }
-                }
+            Order::Skip(by) => {
+                self.song = (self.song as i32 + by).rem_euclid(SONGS.len() as i32) as usize;
+                self.play_song(shell);
             }
-            Action::Listen(true) => {
+            Order::Songs(around) => self.tell_songs(around, shell),
+            Order::Room(i) => shell.event(Event::Rooms(&ROOMS, 1 << i)),
+            Order::Ring(_) | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
+        }
+    }
+
+    fn tell_songs(&self, around: usize, shell: &mut Shell) {
+        let first = first_song(around);
+        let mut songs = [Listed { title: "", about: "" }; MAX_SONGS];
+        let n = songs.len().min(self.queued() - first);
+        for (i, song) in songs[..n].iter_mut().enumerate() {
+            let (title, by, _) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[(first + i) % SONGS.len()] };
+            *song = Listed { title, about: by };
+        }
+        shell.event(Event::Songs { first, of: self.queued(), songs: &songs[..n] });
+        // Some have none.
+        for i in (first..first + n).filter(|i| i % 7 != 3) {
+            if let Some(cover) = cover(i) {
+                shell.event(Event::SongCover(i, cover));
+            }
+        }
+    }
+
+    fn seek(&self, seek: Seek, now: u32) -> Option<(u32, &'static [(u32, Step)], Option<usize>)> {
+        match seek {
+            Seek::Look => Some((now, LOOKING, None)),
+            Seek::Leave => None,
+            Seek::Join(which) => {
+                let which = which.map(|i| i as usize);
+                let locked = which.is_none_or(|i| match NETWORKS[i].access {
+                    Access::Here | Access::Saved => self.data == Data::New,
+                    access => access == Access::Locked,
+                });
+                Some((now, if locked { BY_PHONE } else { KNOWN }, which))
+            }
+        }
+    }
+
+    fn talk(&mut self, ask: Ask, shell: &Shell, now: u32) {
+        match ask {
+            Ask::Listen => {
                 while TALKS[self.talk].needs.is_some_and(|m| !shell.services.modules.has(m)) {
                     self.talk = (self.talk + 1) % TALKS.len();
                 }
@@ -381,31 +423,15 @@ impl Home {
                 self.thinking_since = None;
                 self.words = 0;
             }
-            Action::Listen(false) => {
+            Ask::Answer => {
                 if self.listening_since.take().is_some() && self.words > 0 {
                     self.thinking_since = Some(now);
                 }
             }
-            Action::Forget => {
+            Ask::Forget => {
                 self.listening_since = None;
                 self.thinking_since = None;
             }
-            Action::Update => self.update_since = Some(now),
-            Action::PlayList(_) => {
-                self.loading_until = Some(now + 600);
-                shell.event(Event::Queue { at: 0, of: self.queued() });
-            }
-            Action::Ring(_) | Action::Hush | Action::Pause | Action::Resume | Action::Volume(_) | Action::Group(_) | Action::Prefer(_) => {}
-            Action::Room(i) => shell.event(Event::Rooms(&ROOMS, 1 << i)),
-            Action::Look(on) => self.setup = on.then_some((now, LOOKING, 0)),
-            Action::Join(i) => {
-                let locked = NETWORKS.get(i as usize).is_none_or(|n| match n.access {
-                    Access::Here | Access::Saved => self.data == Data::New,
-                    access => access == Access::Locked,
-                });
-                self.setup = Some((now, if locked { BY_PHONE } else { KNOWN }, i as usize));
-            }
-            Action::Haptic(h) => self.haptic = Some(h),
         }
     }
 
@@ -428,7 +454,7 @@ impl Home {
             if words > total + 2 {
                 self.listening_since = None;
                 self.thinking_since = Some(now);
-                shell.finish_listening();
+                shell.event(Event::Listened);
             }
         }
         if self.thinking_since.is_some_and(|t| now - t > THINK_MS) {

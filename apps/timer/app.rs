@@ -1,8 +1,9 @@
 use gfx::List;
 
-use crate::app::App;
-use crate::anim::Spring;
-use crate::services::{Action, Haptic, Preferences, Services};
+use crate::anim::{Spring, Step};
+use crate::app::{App, Stays};
+use crate::host::{Haptic, Preferences};
+use crate::services::Services;
 use crate::stage::{self, ORANGE};
 use crate::text::Str;
 use crate::{WHITE, assets};
@@ -44,7 +45,7 @@ impl App for AppMain {
         } else {
             self.minutes = Some((self.minutes(s) + by).clamp(1, MAX_MINUTES));
         }
-        s.act(Action::Haptic(Haptic::Tick));
+        s.act(Haptic::Tick);
         true
     }
 
@@ -64,6 +65,11 @@ impl App for AppMain {
         stage::BAR_IN_TICKS_R
     }
 
+    /// With one up, it's there to watch.
+    fn stays(&self, s: &Services) -> Stays {
+        if s.timer.left > 0 { Stays::On } else { Stays::Briefly }
+    }
+
     fn status(&self, s: &Services) -> Str<48> {
         let mut out = Str::new();
         if s.timer.left > 0 {
@@ -73,7 +79,7 @@ impl App for AppMain {
         out
     }
 
-    fn tick(&mut self, dt: u32, s: &mut Services) -> bool {
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
         self.lit.to = if s.timer.left > 0 {
             // In steps, so it can rest in between.
             (s.timer.left as f32 / s.timer.total as f32 * 480.0) as u32 as f32 / 8.0
@@ -84,7 +90,7 @@ impl App for AppMain {
         if (self.lit.to - self.lit.at).abs() <= 0.25 {
             self.lit.jump(self.lit.to);
         }
-        self.lit.step(dt)
+        self.lit.step(by)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -96,11 +102,10 @@ impl App for AppMain {
             stage::LEFT.draw(l, "", "Cancel", None);
             return stage::RIGHT.draw(l, "", "Resume", Some(ORANGE));
         }
-        let mut total = Str::<16>::new();
-        total.number(s.timer.total.div_ceil(MINUTE));
-        total.push(" MIN");
-        let (word, color, alpha) =
-            if idle { ("Tap to start", WHITE, stage::QUIET) } else { (total.as_str(), ORANGE, 32) };
-        stage::line(l, 231, assets::TEXT_16, word, color, alpha);
+        if idle {
+            stage::line(l, 231, assets::TEXT_16, "Tap to start", WHITE, stage::QUIET);
+        } else {
+            stage::minutes(l, 231, s.timer.total);
+        }
     }
 }

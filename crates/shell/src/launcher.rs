@@ -1,9 +1,10 @@
 use gfx::{H, Image, List, W, Zoom};
 
-use crate::anim::{Spring, lerp, stretch};
+use crate::anim::{Spring, Step, lerp, stretch};
 use crate::app::{MODULES, Module, Modules};
 use crate::assets::TILE;
-use crate::services::{Action, Haptic, Services, State};
+use crate::host::{Haptic, State};
+use crate::services::Services;
 use crate::stage::{Carousel, TILE_Y};
 use crate::{FLICK, assets, stage};
 
@@ -125,7 +126,7 @@ impl Launcher {
         self.row.by(by);
         self.stay(s);
         if self.row.points_at() != before {
-            s.act(Action::Haptic(Haptic::Tick));
+            s.act(Haptic::Tick);
         }
     }
 
@@ -161,8 +162,8 @@ impl Launcher {
         }
     }
 
-    pub fn tick(&mut self, dt: u32, s: &Services) -> bool {
-        let busy = self.away.step(dt) | self.aside.step(dt) | (!self.is_gone() && self.row.step(dt));
+    pub fn tick(&mut self, by: Step, s: &Services) -> bool {
+        let busy = self.away.step(by) | self.aside.step(by) | (!self.is_gone() && self.row.step(by));
         if !busy && self.is_open() && !self.row.held() {
             // Unwind whole laps while nothing moves.
             self.row.jump(self.row.points_at().rem_euclid(s.modules.shown().count() as i32));

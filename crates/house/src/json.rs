@@ -36,7 +36,6 @@ fn string_end(bytes: &[u8], at: usize) -> Option<usize> {
     }
 }
 
-/// What's in an array, one by one.
 pub fn items(array: &str) -> impl Iterator<Item = &str> {
     let mut rest = array.trim_start().strip_prefix('[').unwrap_or("");
     core::iter::from_fn(move || {
@@ -93,23 +92,14 @@ fn end(json: &str) -> Option<usize> {
     }
 }
 
-/// The text of a string value.
 pub fn text(json: &str, name: &str) -> Option<String> {
-    let v = value(json, name)?;
-    if !v.starts_with('"') {
-        return None;
-    }
-    Some(unescape(&v[1..string_end(v.as_bytes(), 0)? - 1]))
+    value(json, name).and_then(plain)
 }
 
 pub fn number(json: &str, name: &str) -> Option<f64> {
     let v = value(json, name)?;
     let end = v.find(|c: char| !matches!(c, '0'..='9' | '-' | '+' | '.' | 'e' | 'E')).unwrap_or(v.len());
     v[..end].parse().ok()
-}
-
-pub fn yes(json: &str, name: &str) -> bool {
-    value(json, name).is_some_and(|v| v.starts_with("true"))
 }
 
 /// What's between a value's own brackets, them included.

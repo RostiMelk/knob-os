@@ -1,12 +1,12 @@
 //! What a speaker says it plays.
 
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::SocketAddrV4;
 
-use shell::assets::Station;
-use shell::services::Source;
+use shell::Source;
+use shell::assets::STATIONS;
 
 use super::field;
 use crate::xml;
@@ -34,14 +34,15 @@ impl Player {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Now {
     pub source: Source,
-    /// The service or device, for people.
-    pub from: &'static str,
     pub title: String,
     pub by: String,
     /// Where its picture is, if anywhere.
     pub art: String,
     /// Seconds, 0 for live.
     pub length: u32,
+    /// Whether anything says what it is. Without that the title is where it
+    /// comes from.
+    pub known: bool,
 }
 
 /// What to give a speaker to play a stream.
@@ -66,49 +67,66 @@ fn bare(mut url: &str) -> &str {
     url
 }
 
-fn station(uri: &str, stations: &[Station]) -> Option<usize> {
-    uri.contains("://").then(|| stations.iter().position(|s| bare(s.url) == bare(uri)))?
+fn station(uri: &str) -> Option<usize> {
+    uri.contains("://").then(|| STATIONS.iter().position(|s| bare(s.url) == bare(uri)))?
 }
 
-/// Where sound comes from, by the numbers Sonos gives music services
-/// (`...?sid=204&flags=...`) and the schemes it uses.
-fn origin(uri: &str) -> &'static str {
-    if let Some(session) = uri.strip_prefix("x-sonos-vli:") {
-        return match session.split_once(',').map_or("", |(_, kind)| kind.split(':').next().unwrap_or("")) {
-            "spotify" => "Spotify",
-            "airplay" => "AirPlay",
-            _ => "Music",
-        };
-    }
-    let service = uri.split(['?', '&']).find_map(|part| part.strip_prefix("sid=")?.parse().ok()).unwrap_or(0);
-    let named = match service {
-        2 => "Deezer",
-        9 | 12 => "Spotify",
-        31 => "Qobuz",
-        160 => "SoundCloud",
-        174 => "TIDAL",
-        201 => "Amazon Music",
-        204 => "Apple Music",
-        212 => "Plex",
-        239 => "Audible",
-        254 | 333 => "TuneIn",
-        284 => "YouTube Music",
-        303 => "Sonos Radio",
-        _ => "",
-    };
-    if !named.is_empty() {
-        return named;
-    }
-    match uri.split(':').next().unwrap_or("") {
-        "" => "",
-        "x-sonos-htastream" => "TV",
-        "x-rincon-stream" => "Line-in",
-        "x-sonos-spotify" => "Spotify",
-        "x-rincon-mp3radio" | "x-sonosapi-stream" | "x-sonosapi-radio" | "x-sonosapi-hls" | "aac" | "hls-radio" => {
-            "Radio"
+/// Where sound comes from.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Origin {
+    Nothing,
+    Spotify,
+    Radio,
+    Tv,
+    LineIn,
+    /// A service or device by its name.
+    Named(&'static str),
+}
+
+impl Origin {
+    /// By the numbers Sonos gives music services (`...?sid=204&flags=...`) and
+    /// the schemes it uses.
+    fn of(uri: &str) -> Origin {
+        if let Some(session) = uri.strip_prefix("x-sonos-vli:") {
+            return match session.split_once(',').map_or("", |(_, kind)| kind.split(':').next().unwrap_or("")) {
+                "spotify" => Origin::Spotify,
+                "airplay" => Origin::Named("AirPlay"),
+                _ => Origin::Named("Music"),
+            };
         }
-        "x-file-cifs" => "Music library",
-        _ => "Music",
+        let service = uri.split(['?', '&']).find_map(|part| part.strip_prefix("sid=")?.parse().ok()).unwrap_or(0);
+        match (service, uri.split(':').next().unwrap_or("")) {
+            (2, _) => Origin::Named("Deezer"),
+            (9 | 12, _) => Origin::Spotify,
+            (31, _) => Origin::Named("Qobuz"),
+            (160, _) => Origin::Named("SoundCloud"),
+            (174, _) => Origin::Named("TIDAL"),
+            (201, _) => Origin::Named("Amazon Music"),
+            (204, _) => Origin::Named("Apple Music"),
+            (212, _) => Origin::Named("Plex"),
+            (239, _) => Origin::Named("Audible"),
+            (254 | 333, _) => Origin::Named("TuneIn"),
+            (284, _) => Origin::Named("YouTube Music"),
+            (303, _) => Origin::Named("Sonos Radio"),
+            (_, "") => Origin::Nothing,
+            (_, "x-sonos-htastream") => Origin::Tv,
+            (_, "x-rincon-stream") => Origin::LineIn,
+            (_, "x-sonos-spotify") => Origin::Spotify,
+            (_, "x-rincon-mp3radio" | "x-sonosapi-stream" | "x-sonosapi-radio" | "x-sonosapi-hls" | "aac" | "hls-radio") => Origin::Radio,
+            (_, "x-file-cifs") => Origin::Named("Music library"),
+            _ => Origin::Named("Music"),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Origin::Nothing => "",
+            Origin::Spotify => "Spotify",
+            Origin::Radio => "Radio",
+            Origin::Tv => "TV",
+            Origin::LineIn => "Line-in",
+            Origin::Named(name) => name,
+        }
     }
 }
 
@@ -142,26 +160,28 @@ fn picture(about: &str, at: SocketAddrV4) -> String {
 
 impl Now {
     /// From the answer to `GetPositionInfo`.
-    pub fn parse(answer: &str, at: SocketAddrV4, stations: &[Station]) -> Now {
+    pub fn parse(answer: &str, at: SocketAddrV4) -> Now {
         let uri = field(answer, "TrackURI");
         let mut now = Now {
             source: Source::Nothing,
-            from: origin(&uri),
             title: String::new(),
             by: String::new(),
             art: String::new(),
             length: 0,
+            known: false,
         };
-        if let Some(i) = station(&uri, stations) {
+        if let Some(i) = station(&uri) {
             now.source = Source::Station(i);
-            now.title = stations[i].name.into();
+            now.title = STATIONS[i].name.into();
+            now.known = true;
             return now;
         }
-        let from = now.from;
-        if from.is_empty() {
-            return now;
-        }
-        now.source = if from == "Spotify" { Source::Spotify } else { Source::Other };
+        let from = Origin::of(&uri);
+        now.source = match from {
+            Origin::Nothing => return now,
+            Origin::Spotify => Source::Spotify,
+            _ => Source::Other,
+        };
         // A document inside the answer, with texts escaped once more.
         let about = field(answer, "TrackMetaData");
         now.title = field(&about, "dc:title");
@@ -180,15 +200,12 @@ impl Now {
         }
         now.art = picture(&about, at);
         now.length = seconds(&field(answer, "TrackDuration")).unwrap_or(0);
-        // A TV says nothing about itself.
-        if now.title.is_empty() && now.by.is_empty() && matches!(from, "TV" | "Line-in" | "Radio") {
-            now.title = from.to_string();
+        now.known = !(now.title.is_empty() && now.by.is_empty());
+        if !now.known {
+            now.title = from.name().into();
+            // These never say anything about themselves.
+            now.known = matches!(from, Origin::Tv | Origin::LineIn | Origin::Radio);
         }
         now
-    }
-
-    /// Whether there's something to tell.
-    pub fn known(&self) -> bool {
-        self.source != Source::Nothing && !(self.title.is_empty() && self.by.is_empty())
     }
 }

@@ -5,40 +5,31 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, Either3, select, select3};
-use embassy_net::tcp::TcpSocket;
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{Ipv4Address, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
-use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::channel::Channel;
-use embassy_time::{Duration, Instant, Timer, with_timeout};
-use embedded_io_async::Write;
+use embassy_time::{Duration, Instant, Timer};
 use esp_hal::rng::Rng;
 use esp_println::println;
 use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
 use esp_radio::wifi::sta::StationConfig;
-use esp_radio::wifi::{AuthenticationMethodConfig, Config, Interface, Password, Ssid, WifiController};
-use house::link::{Around, News, Wanted, tell, wanted};
-use house::Memory;
-use house::outside::ZONE;
-use house::portal::{self, Addresses, Found, Portal, State, US};
-use shell::{Access, MAX_NETWORKS, Progress};
+use esp_radio::wifi::{AuthenticationMethodConfig, Config, Interface, Password, Ssid};
+use house::link::{Around, News, sought, tell};
+use house::memory::{self, Network};
+use house::portal::{self, Addresses, Found, Portal, US};
+use house::qr;
+use shell::{Access, Event, MAX_NETWORKS, Progress, Seek};
 use static_cell::StaticCell;
 
-use crate::net::{authentication, bars, station, stations};
-use crate::serve::{Request, read};
-use crate::store::{Network, Store};
+use crate::serve::listen;
+use crate::store::Store;
+use crate::wifi::{Wifi, bars, join, networks, stations};
 
-static PORTAL: Mutex<CriticalSectionRawMutex, RefCell<Portal>> = Mutex::new(RefCell::new(Portal::new()));
-static CHOSEN: Channel<CriticalSectionRawMutex, Network, 1> = Channel::new();
-
-fn portal<R>(f: impl FnOnce(&mut Portal) -> R) -> R {
-    PORTAL.lock(|p| f(&mut p.borrow_mut()))
-}
+static PORTAL: Portal = Portal::new();
+/// How many questions phones can have at the same time.
+const AT_ONCE: usize = 2;
 
 /// What answers phones. It idles while the knob has no network of its own.
 /// Returns the address it goes by.
@@ -61,7 +52,7 @@ pub fn start(spawner: Spawner, seed: u64) -> [u8; 6] {
     spawner.spawn(packets(runner).unwrap());
     spawner.spawn(names(stack).unwrap());
     spawner.spawn(addresses(stack).unwrap());
-    for _ in 0..2 {
+    for _ in 0..AT_ONCE {
         spawner.spawn(pages(stack).unwrap());
     }
     mac
@@ -80,15 +71,15 @@ pub enum End {
 /// Keeps saying what's around, until someone chose a network that works, which
 /// is learned, or has seen enough. `here` is the one the knob is on.
 pub async fn choose(
-    wifi: &mut WifiController<'static>,
+    wifi: &mut Wifi,
     stack: Stack<'static>,
     store: &Store,
     mac: [u8; 6],
     here: Option<&str>,
 ) -> End {
-    let first = store.networks().is_empty();
+    let first = memory::networks(store).is_empty();
     if first {
-        tell(News::Setup(Progress::New)).await;
+        tell(Event::Setup(Progress::New)).await;
     }
     let mut here = here.map(String::from);
     // The order stays, or it would change under a finger.
@@ -96,7 +87,7 @@ pub async fn choose(
     let mut found = Vec::new();
     loop {
         found = or_before(networks(wifi).await, found);
-        let known = store.networks();
+        let known = memory::networks(store);
         for f in &found {
             let access = match () {
                 _ if here.as_deref() == Some(&f.name) => Access::Here,
@@ -112,13 +103,12 @@ pub async fn choose(
             }
         }
         tell(News::Networks(all.clone())).await;
-        let i = match select(wanted(), Timer::after(Duration::from_secs(8))).await {
-            Either::First(Wanted::Join(i)) => i,
-            Either::First(Wanted::Leave) if here.is_some() => return End::Stayed,
-            Either::First(Wanted::Leave) => return End::Off,
-            _ => continue,
+        let chosen = match select(sought(), Timer::after(Duration::from_secs(8))).await {
+            Either::First(Seek::Join(i)) => i.and_then(|i| all.get(i as usize)).cloned(),
+            Either::First(Seek::Leave) if here.is_some() => return End::Stayed,
+            Either::First(Seek::Leave) => return End::Off,
+            Either::First(Seek::Look) | Either::Second(()) => continue,
         };
-        let chosen = all.get(i).cloned();
         let password = match &chosen {
             Some(a) if a.access == Access::Open => Some(String::new()),
             Some(a) => known.iter().find(|n| n.name == a.name).map(|n| n.password.clone()),
@@ -127,11 +117,12 @@ pub async fn choose(
         here = None;
         if let (Some(a), Some(password)) = (&chosen, password) {
             let network = Network { name: a.name.clone(), password };
-            if join(wifi, stack, &network, |sta, _| Config::Station(sta)).await {
-                store.learn(&network.name, &network.password);
+            let around = stations(wifi, core::slice::from_ref(&network)).await;
+            if join(wifi, stack, &network, &around, |station, _| Config::Station(station)).await {
+                memory::learn(store, network.clone());
                 return End::On(network.name);
             }
-            tell(News::Setup(Progress::Refused)).await;
+            tell(Event::Setup(Progress::Refused)).await;
             continue;
         }
         match by_phone(wifi, stack, store, mac, chosen.map(|a| a.name), &found).await {
@@ -156,7 +147,7 @@ enum Phone {
 
 /// Puts up a network for a phone to join, and waits for the password it types.
 async fn by_phone(
-    wifi: &mut WifiController<'static>,
+    wifi: &mut Wifi,
     stack: Stack<'static>,
     store: &Store,
     mac: [u8; 6],
@@ -167,8 +158,8 @@ async fn by_phone(
     let (name, key) = portal::own(mac, || random.random());
     // Leaked: the interface keeps it for as long as it likes. It's a few
     // hundred bytes, and only for someone standing at the knob.
-    let code = Box::leak(Box::new(portal::code(&name, &key)));
-    portal(|p| *p = Portal { networks: found.to_vec(), state: State::Waiting, chosen: Some(chosen.unwrap_or_default()), zone: None });
+    let code = Box::leak(Box::new(qr::network(&name, &key)));
+    PORTAL.open(found.to_vec(), chosen.unwrap_or_default());
     let own = |channel| {
         AccessPointConfig::default()
             .with_ssid(Ssid::try_from(name.as_str()).unwrap())
@@ -180,80 +171,33 @@ async fn by_phone(
         println!("no network of our own: {e:?}");
         return Phone::Back;
     }
-    while CHOSEN.try_receive().is_ok() {}
     tell(News::Welcome { code, name: name.clone(), key: key.clone() }).await;
     let end = loop {
-        match select3(wifi.wait_for_access_point_connected_event_async(), CHOSEN.receive(), wanted()).await {
+        match select3(wifi.wait_for_access_point_connected_event_async(), PORTAL.typed(), sought()).await {
             Either3::First(Ok(EventInfo::Connected(_))) => {
                 println!("a phone joined");
-                tell(News::Setup(Progress::Phone)).await;
+                tell(Event::Setup(Progress::Phone)).await;
             }
             Either3::First(_) => {}
             Either3::Second(network) => {
-                tell(News::Setup(Progress::Joining)).await;
-                // Our own network stays up meanwhile, on the same channel:
-                // there's only one radio.
-                if join(wifi, stack, &network, |sta, channel| Config::AccessPointStation(sta, own(channel))).await {
-                    // Clocks where the phone is are clocks where the knob is.
-                    let zone = portal(|p| {
-                        p.state = State::Online;
-                        p.zone.take()
-                    });
-                    if let Some(zone) = zone {
-                        store.set(ZONE, &zone);
-                    }
-                    store.learn(&network.name, &network.password);
-                    tell(News::Wifi { name: network.name, bars: 3 }).await;
+                tell(Event::Setup(Progress::Joining)).await;
+                let around = stations(wifi, core::slice::from_ref(&network)).await;
+                let both = |station, channel| Config::AccessPointStation(station, own(channel));
+                if join(wifi, stack, &network, &around, both).await {
+                    tell(News::Wifi { name: network.name.clone(), bars: wifi.rssi().map_or(1, bars) }).await;
+                    PORTAL.joined(store, network).await;
                     // For the page to hear about it.
                     Timer::after(Duration::from_secs(4)).await;
                     break Phone::Joined;
                 }
-                portal(|p| p.state = State::Refused);
-                tell(News::Setup(Progress::Refused)).await;
+                PORTAL.refused().await;
             }
-            Either3::Third(Wanted::Leave) => break Phone::Leave,
+            Either3::Third(Seek::Leave) => break Phone::Leave,
             Either3::Third(_) => break Phone::Back,
         }
     };
     _ = wifi.set_config(&Config::Station(StationConfig::default()));
     end
-}
-
-async fn join(
-    wifi: &mut WifiController<'static>,
-    stack: Stack<'static>,
-    network: &Network,
-    config: impl Fn(StationConfig, u8) -> Config,
-) -> bool {
-    let at = stations(wifi, core::slice::from_ref(network)).await.into_iter().find(|a| a.ssid.as_str() == network.name);
-    let (Some(at), Some(password)) = (at, authentication(&network.password)) else { return false };
-    if wifi.is_connected() {
-        _ = with_timeout(Duration::from_secs(2), wifi.disconnect_async()).await;
-    }
-    if wifi.set_config(&config(station(&at, password), at.channel)).is_err() {
-        return false;
-    }
-    let joined = with_timeout(Duration::from_secs(15), wifi.connect_async()).await;
-    let online = matches!(joined, Ok(Ok(_)))
-        && with_timeout(Duration::from_secs(12), stack.wait_config_up()).await.is_ok();
-    println!("{}", if online { "joined another network" } else { "couldn't join" });
-    if !online {
-        _ = with_timeout(Duration::from_secs(2), wifi.disconnect_async()).await;
-    }
-    online
-}
-
-async fn networks(wifi: &mut WifiController<'static>) -> Vec<Found> {
-    let mut found = Vec::<Found>::new();
-    for at in stations(wifi, &[]).await {
-        let name = at.ssid.as_str();
-        if name.is_empty() || found.iter().any(|f| f.name == name) || found.len() == 20 {
-            continue;
-        }
-        let open = at.auth_method.is_none_or(|m| m == esp_radio::wifi::AuthenticationMethod::None);
-        found.push(Found { name: String::from(name), open, bars: bars(at.signal_strength.into()) });
-    }
-    found
 }
 
 #[embassy_executor::task]
@@ -294,27 +238,7 @@ async fn addresses(stack: Stack<'static>) {
     }
 }
 
-#[embassy_executor::task(pool_size = 2)]
+#[embassy_executor::task(pool_size = AT_ONCE)]
 async fn pages(stack: Stack<'static>) {
-    let (mut rx, mut tx) = (vec![0; 1536], vec![0; 4096]);
-    loop {
-        let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
-        socket.set_timeout(Some(Duration::from_secs(8)));
-        if socket.accept(80).await.is_ok() {
-            _ = page(&mut socket).await;
-            socket.close();
-            _ = socket.flush().await;
-        }
-    }
-}
-
-async fn page(socket: &mut TcpSocket<'_>) -> Result<(), embassy_net::tcp::Error> {
-    let mut buf = Vec::new();
-    let Some(Request { method, path, body }) = read(socket, &mut buf).await? else { return Ok(()) };
-    let (answer, chosen) = portal(|p| p.answer(method, path, body));
-    if let Some((name, password)) = chosen {
-        _ = CHOSEN.try_send(Network { name, password });
-    }
-    socket.write_all(answer.head().as_bytes()).await?;
-    socket.write_all(answer.body.as_bytes()).await
+    listen(stack, |ask| PORTAL.answer(ask)).await
 }

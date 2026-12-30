@@ -1,8 +1,6 @@
 //! What time it is somewhere, and roughly where that is. The list comes from the
 //! IANA time zone database; `crates/bake` writes it.
 
-use alloc::string::String;
-
 /// Where a knob is until a phone says otherwise.
 pub const HOME: &str = "Europe/Oslo";
 
@@ -39,12 +37,6 @@ pub fn find(name: &str) -> Option<Zone> {
     let place = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
     let (plain, summer) = rule(words.next()?)?;
     Some(Zone { place, plain, summer })
-}
-
-/// Whether a phone may be called by this: it's asked for by a page anyone on
-/// the network can open.
-pub fn known(name: &str) -> Option<String> {
-    find(name).map(|_| name.into())
 }
 
 /// `CET-1CEST,M3.5.0,M10.5.0/3`, as POSIX has it.

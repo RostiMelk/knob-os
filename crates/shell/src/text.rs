@@ -65,12 +65,14 @@ impl<const N: usize> Str<N> {
     /// `9:05`
     pub fn clock(&mut self, seconds: u32) {
         self.number(seconds / 60);
-        self.push(":");
+        self.push(COLON);
         self.push(DIGITS[(seconds % 60 / 10) as usize]);
         self.push(DIGITS[(seconds % 10) as usize]);
     }
 }
 
+/// The one for times, which is as high as the digits. A normal one hangs low.
+const COLON: &str = "∶";
 const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// Cut to `width` px with an ellipsis if it's longer.

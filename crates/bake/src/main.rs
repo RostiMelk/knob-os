@@ -82,7 +82,11 @@ const THUMB: usize = 42;
 /// How wide app icons are on the page, for screens with two pixels per point.
 const PAGE_ICON: usize = 96;
 
-const EXTRA: &str = "£°·×ÄÅÆÉÖØÜßàáâäåæçèéêëíîïñóôöøúûüý–—‘’“”•…€";
+/// Drawn as a colon halfway up the digits, for times. The font's own sits on
+/// the line, as it should after a word.
+const TIME_COLON: char = '∶';
+
+const EXTRA: &str = "∶£°·×ÄÅÆÉÖØÜßàáâäåæçèéêëíîïñóôöøúûüý–—‘’“”•…€";
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -107,7 +111,7 @@ fn main() {
     save("text_18.font", text_font(&text, 18.0, 0.1, &all));
     save("text_22.font", text_font(&text, 22.0, 0.0, &all));
     save("title_28.font", text_font(&title, 28.0, -0.4, &all));
-    save("digits_84.font", text_font(&digits, 84.0, -3.0, "0123456789:%"));
+    save("digits_84.font", text_font(&digits, 84.0, -3.0, "0123456789∶%"));
     // While nothing plays: a clock face, and how warm it is outside. The
     // larger, the lighter.
     save("numerals.font", text_font(&ttf("GoogleSansFlex-Numerals.ttf"), NUMERALS, 0.0, "12369"));
@@ -226,15 +230,18 @@ fn text_font(font: &fontdue::Font, px: f32, tracking: f32, chars: &str) -> Vec<u
     let ascent = lines.ascent.round() as i32;
     let line = ascent - lines.descent.round() as i32;
     let glyphs = with_ascii(chars, |c| {
-        assert!(font.lookup_glyph_index(c) != 0, "the font has no {c:?}");
-        let (m, coverage) = font.rasterize(c, px);
+        let drawn = if c == TIME_COLON { ':' } else { c };
+        assert!(font.lookup_glyph_index(drawn) != 0, "the font has no {c:?}");
+        let (m, coverage) = font.rasterize(drawn, px);
+        let middle = |m: &fontdue::Metrics| m.ymin as f32 + m.height as f32 / 2.0;
+        let raise = if c == TIME_COLON { (middle(&font.metrics('0', px)) - middle(&m)).round() as i32 } else { 0 };
         Glyph {
             code: c as u16,
             advance: ((m.advance_width + tracking) * 16.0).round() as u16,
             w: m.width,
             h: m.height,
             x: m.xmin,
-            y: ascent - m.ymin - m.height as i32,
+            y: ascent - m.ymin - m.height as i32 - raise,
             coverage: coverage.into_iter().map(sharpen).collect(),
         }
     });

@@ -5,9 +5,9 @@ use embassy_time::{Duration, Timer};
 use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, AdcPin, Attenuation};
 use esp_hal::peripherals::{ADC1, GPIO1};
 use esp_hal::Blocking;
-use house::link::{News, tell};
+use house::link::tell;
 use house::power::Meter;
-use shell::services::Power;
+use shell::{Event, Power};
 
 pub struct Gauge {
     adc: Adc<'static, ADC1<'static>, Blocking>,
@@ -41,7 +41,7 @@ pub async fn watch(mut gauge: Gauge) {
         let now = meter.read(gauge.read().await);
         if now != told {
             told = now;
-            tell(News::Power(now)).await;
+            tell(Event::Power(now)).await;
         }
         Timer::after(Duration::from_secs(2)).await;
     }

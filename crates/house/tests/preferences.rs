@@ -3,9 +3,8 @@ mod common;
 
 use common::Notes;
 use house::preferences::{read, save};
-use house::Memory;
-use shell::Module;
-use shell::services::Preferences;
+use house::{Key, Memory};
+use shell::{Module, Preferences};
 
 #[test]
 fn what_they_like_outlives_a_restart() {
@@ -20,7 +19,7 @@ fn what_they_like_outlives_a_restart() {
 fn a_screen_never_starts_black() {
     let memory = Notes::default();
     for broken in ["0", "", "250", "bright"] {
-        memory.set("light", broken);
+        memory.set(Key::Light, broken);
         assert_eq!(read(&memory).light, Preferences::DEFAULT.light);
     }
 }

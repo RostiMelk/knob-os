@@ -3,17 +3,25 @@
 //! Everything here is bytes in, bytes out: whoever has the sockets passes on
 //! what phones ask on ports 53 (names), 67 (addresses) and 80 (the page).
 
-use alloc::borrow::Cow;
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 use core::net::Ipv4Addr;
 
 use edge_dhcp::server::{Server, ServerOptions};
 use edge_dhcp::{Options, Packet};
-use qrcodegen_no_heap::{QrCode, QrCodeEcc, Version};
-use shell::gfx::Code;
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
+use shell::{Event, Progress};
+
+use crate::form::field;
+use crate::link::tell;
+use crate::memory::{Network, learn};
+use crate::pages::{Reply, Request, page};
+use crate::{Key, Memory, zone};
 
 pub const US: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 
@@ -29,25 +37,6 @@ pub fn own(mac: [u8; 6], mut random: impl FnMut() -> u32) -> (String, String) {
         .map(|some| some[random() as usize % some.len()] as char)
         .collect();
     (format!("Knob {:02X}{:02X}", mac[4], mac[5]), key)
-}
-
-/// What a phone's camera reads as "join this network".
-pub fn code(name: &str, key: &str) -> Code {
-    draw(&format!("WIFI:T:WPA;S:{name};P:{key};;"))
-}
-
-/// For our own texts, which are short.
-pub fn draw(text: &str) -> Code {
-    const V: Version = Version::new(6);
-    let (mut a, mut b) = ([0; V.buffer_len()], [0; V.buffer_len()]);
-    let code = QrCode::encode_text(text, &mut a, &mut b, QrCodeEcc::Medium, Version::MIN, V, None, true)
-        .expect("it's short");
-    let side = code.size();
-    let mut rows = [0; 41];
-    for (y, row) in rows.iter_mut().enumerate().take(side as usize) {
-        *row = (0..side).filter(|x| code.get_module(*x, y as i32)).fold(0, |row, x| row | 1 << x);
-    }
-    Code { side: side as u8, rows }
 }
 
 /// Every name leads to the knob. That's how phones find out that they should
@@ -108,74 +97,99 @@ pub struct Found {
     pub bars: u8,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum State {
+/// How it goes with what someone typed.
+enum State {
     Waiting,
     Joining,
     Refused,
     Online,
 }
 
-/// What the page shows.
+/// What the page shows and what comes of it.
 pub struct Portal {
+    shows: Mutex<CriticalSectionRawMutex, RefCell<Shows>>,
+    typed: Signal<CriticalSectionRawMutex, Network>,
+}
+
+struct Shows {
     /// The strongest first.
-    pub networks: Vec<Found>,
-    pub state: State,
+    networks: Vec<Found>,
+    state: State,
     /// The one they chose on the knob. Empty if it wasn't on the list.
-    pub chosen: Option<String>,
+    chosen: String,
     /// The time zone of the phone that's looking.
-    pub zone: Option<String>,
+    zone: Option<String>,
 }
 
-#[derive(Debug, PartialEq)]
-pub struct Answer {
-    pub status: &'static str,
-    pub kind: &'static str,
-    pub body: Cow<'static, str>,
-}
-
-impl Answer {
-    pub fn head(&self) -> String {
-        let length = self.body.len();
-        // Phones ask some page of their own and expect a certain answer. This
-        // isn't it, so they show the one it leads to.
-        let to = if self.status.starts_with("302") { format!("Location: http://{US}/\r\n") } else { String::new() };
-        format!(
-            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {length}\r\n{to}Cache-Control: no-store\r\nConnection: close\r\n\r\n",
-            self.status, self.kind
-        )
+impl Default for Portal {
+    fn default() -> Self {
+        Portal::new()
     }
 }
 
 impl Portal {
     pub const fn new() -> Portal {
-        Portal { networks: Vec::new(), state: State::Waiting, chosen: None, zone: None }
+        let shows = Shows { networks: Vec::new(), state: State::Waiting, chosen: String::new(), zone: None };
+        Portal { shows: Mutex::new(RefCell::new(shows)), typed: Signal::new() }
     }
 
-    /// The network someone chose, if that's what they asked, comes back as name
-    /// and password.
-    pub fn answer(&mut self, method: &str, path: &str, body: &str) -> (Answer, Option<(String, String)>) {
-        let ok = |kind, body: Cow<'static, str>| Answer { status: "200 OK", kind, body };
-        let path = path.split('?').next().unwrap_or("");
-        match (method, path) {
-            ("GET", "/") => (ok("text/html; charset=utf-8", [crate::HEAD, PAGE].concat().into()), None),
-            ("GET", "/state") => (ok("application/json", self.told().into()), None),
+    fn with<R>(&self, f: impl FnOnce(&mut Shows) -> R) -> R {
+        self.shows.lock(|s| f(&mut s.borrow_mut()))
+    }
+
+    /// For the next phone.
+    pub fn open(&self, networks: Vec<Found>, chosen: String) {
+        self.with(|s| *s = Shows { networks, state: State::Waiting, chosen, zone: None });
+        self.typed.reset();
+    }
+
+    /// The network someone typed the password of.
+    pub async fn typed(&self) -> Network {
+        self.typed.wait().await
+    }
+
+    pub async fn joined(&self, memory: &impl Memory, network: Network) {
+        // Clocks where the phone is are clocks where the knob is.
+        if let Some(zone) = self.with(|s| {
+            s.state = State::Online;
+            s.zone.take()
+        }) {
+            memory.set(Key::Zone, &zone);
+        }
+        learn(memory, network);
+    }
+
+    pub async fn refused(&self) {
+        self.with(|s| s.state = State::Refused);
+        tell(Event::Setup(Progress::Refused)).await;
+    }
+
+    pub fn answer(&self, ask: &Request) -> Reply {
+        match (ask.method, ask.path) {
+            ("GET", "/") => Reply::Page(page(PAGE)),
+            ("GET", "/state") => Reply::Json(self.with(|s| s.told())),
             ("POST", "/join") => {
-                let name = field(body, "name").filter(|n| !n.is_empty() && n.len() <= 32);
-                let password = field(body, "password").unwrap_or_default();
+                let name = field(ask.body, "name").filter(|n| !n.is_empty() && n.len() <= 32);
+                let password = field(ask.body, "password").unwrap_or_default();
                 match name {
                     Some(name) if password.is_empty() || (8..=64).contains(&password.len()) => {
-                        self.state = State::Joining;
-                        self.zone = field(body, "zone").and_then(|z| crate::zone::known(&z));
-                        (ok("application/json", self.told().into()), Some((name, password)))
+                        let told = self.with(|s| {
+                            s.state = State::Joining;
+                            s.zone = field(ask.body, "zone").filter(|z| zone::find(z).is_some());
+                            s.told()
+                        });
+                        self.typed.signal(Network { name, password });
+                        Reply::Json(told)
                     }
-                    _ => (Answer { status: "400 Bad Request", kind: "text/plain", body: "".into() }, None),
+                    _ => Reply::Bad("".into()),
                 }
             }
-            _ => (Answer { status: "302 Found", kind: "text/plain", body: "".into() }, None),
+            _ => Reply::Elsewhere(format!("http://{US}/")),
         }
     }
+}
 
+impl Shows {
     fn told(&self) -> String {
         let state = match self.state {
             State::Waiting => "waiting",
@@ -183,13 +197,9 @@ impl Portal {
             State::Refused => "refused",
             State::Online => "online",
         };
-        let mut out = format!("{{\"state\":\"{state}\",");
-        if let Some(name) = &self.chosen {
-            out.push_str("\"chosen\":");
-            quote(&mut out, name);
-            out.push(',');
-        }
-        out.push_str("\"networks\":[");
+        let mut out = format!("{{\"state\":\"{state}\",\"chosen\":");
+        quote(&mut out, &self.chosen);
+        out.push_str(",\"networks\":[");
         for (i, n) in self.networks.iter().enumerate() {
             if i > 0 {
                 out.push(',');
@@ -200,12 +210,6 @@ impl Portal {
         }
         out.push_str("]}");
         out
-    }
-}
-
-impl Default for Portal {
-    fn default() -> Self {
-        Portal::new()
     }
 }
 
@@ -224,22 +228,4 @@ fn quote(out: &mut String, text: &str) {
         }
     }
     out.push('"');
-}
-
-/// From a form, as browsers send it.
-pub fn field(body: &str, name: &str) -> Option<String> {
-    let value = body.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))?;
-    let mut out = Vec::with_capacity(value.len());
-    let mut bytes = value.bytes();
-    while let Some(b) = bytes.next() {
-        out.push(match b {
-            b'+' => b' ',
-            b'%' => {
-                let mut digit = || (bytes.next()? as char).to_digit(16);
-                (digit()? * 16 + digit()?) as u8
-            }
-            b => b,
-        });
-    }
-    core::str::from_utf8(&out).ok().map(ToString::to_string)
 }

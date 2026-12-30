@@ -28,7 +28,7 @@ const sorry = (title, about) => {
 if (asked.has('error')) sorry('Not signed in', 'Scan the code on the knob again if you change your mind.')
 else if (!code || !atHome) sorry('Something is missing', 'Scan the code on the knob again.')
 else {
-  $('go').href = `http://${state}:8888/callback?code=${encodeURIComponent(code)}`
+  $('go').href = `http://${state}/callback?code=${encodeURIComponent(code)}`
   $('go').hidden = false
 }
 </script>

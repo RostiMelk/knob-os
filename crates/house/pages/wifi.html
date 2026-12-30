@@ -56,7 +56,7 @@ const draw=s=>{
   if(s.state==='online'){$('knob').className='knob done';$('title').textContent='Your knob is online';$('more').textContent='You can close this page.';return false}
   return true
  }
- if(first&&s.chosen!==undefined)ask(s.chosen,false)
+ if(first)ask(s.chosen,false)
  first=false
  if(!s.networks.length)return true
  $('hint').textContent='The knob uses 2.4 GHz networks.'

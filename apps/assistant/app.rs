@@ -1,13 +1,18 @@
 use gfx::{List, Rim, W};
 
-use crate::app::App;
-use crate::anim::{SETTLE, Spring};
-use crate::services::{Action, Services, Talk};
-use crate::{Swipe, WHITE, assets, stage};
+use crate::anim::{Spring, Step};
+use crate::app::{App, Stays};
+use crate::host::Ask;
+use crate::services::{Place, Services, Talk};
+use crate::touch::Swipe;
+use crate::{WHITE, assets, stage};
 
 const LINE: i32 = 32;
 const WIDTH: i32 = 232;
 const MAX_LINES: usize = 5;
+/// How long the answer stays up, and how long it can take.
+const ANSWER_MS: u32 = 4000;
+const THINK_MS: u32 = 20_000;
 
 /// Light runs around the glass while it listens; the words land in the middle.
 pub struct AppMain {
@@ -22,15 +27,13 @@ impl AppMain {
     }
 
     fn forget(s: &mut Services) {
-        let now = s.now();
-        s.talk(Talk::Idle, "", now);
-        s.act(Action::Forget);
+        s.talk(Talk::Idle, "");
+        s.act(Ask::Forget);
     }
 
     fn listen(&mut self, s: &mut Services) {
-        let now = s.now();
-        s.talk(Talk::Listening, "", now);
-        s.act(Action::Listen(true));
+        s.talk(Talk::Listening, "");
+        s.act(Ask::Listen);
         self.mark.jump(0.0);
     }
 }
@@ -50,12 +53,16 @@ impl App for AppMain {
         }
     }
 
-    fn swipe(&mut self, to: Swipe, s: &mut Services) -> bool {
+    fn swipe(&mut self, to: Swipe, s: &mut Services) {
         // With nowhere to go back to, it at least stops.
         if to == Swipe::Down {
             AppMain::forget(s);
+            s.go = Some(Place::Back);
         }
-        true
+    }
+
+    fn stays(&self, s: &Services) -> Stays {
+        if matches!(s.assistant.talk, Talk::Listening | Talk::Thinking) { Stays::On } else { Stays::Briefly }
     }
 
     fn tap(&mut self, _x: i32, _y: i32, s: &mut Services) {
@@ -66,14 +73,27 @@ impl App for AppMain {
                 let now = s.now();
                 s.assistant.talk = Talk::Thinking;
                 s.assistant.since = now;
-                s.act(Action::Listen(false));
+                s.act(Ask::Answer);
             }
             Talk::Thinking => {}
             _ => self.listen(s),
         }
     }
 
-    fn tick(&mut self, dt: u32, s: &mut Services) -> bool {
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
+        let since = s.now().wrapping_sub(s.assistant.since);
+        match s.assistant.talk {
+            Talk::Thinking if since > THINK_MS => {
+                s.act(Ask::Forget);
+                s.talk(Talk::Failed, "No answer. Try again");
+            }
+            // Not from under a finger.
+            Talk::Done | Talk::Failed if since > ANSWER_MS && s.press == 0.0 => {
+                AppMain::forget(s);
+                s.go = Some(Place::Back);
+            }
+            _ => {}
+        }
         let a = &s.assistant;
         self.energy.to = match a.talk {
             Talk::Idle => 0.0,
@@ -84,11 +104,11 @@ impl App for AppMain {
         self.mark.to = matches!(a.talk, Talk::Done | Talk::Failed) as i32 as f32;
         // Faster while it thinks.
         let pace = if a.talk == Talk::Thinking { 34 } else { 12 };
-        if dt < SETTLE {
-            self.clock = self.clock.wrapping_add(dt * pace);
+        if !by.calm {
+            self.clock = self.clock.wrapping_add(by.ms * pace);
         }
-        self.mark.step(dt);
-        self.energy.step(dt) | (a.talk != Talk::Idle)
+        self.mark.step(by);
+        self.energy.step(by) | (a.talk != Talk::Idle)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {

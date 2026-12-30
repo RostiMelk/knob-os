@@ -3,11 +3,13 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_futures::block_on;
 use embassy_time::Duration;
-use house::covers::{Covers, Leafed};
+use house::art::Size;
+use house::covers::Covers;
 use house::link::Front;
 use house::net::{Answer, Ask, Net, Trouble};
-use shell::services::Listed;
-use shell::{Event, Modules, Shell};
+use house::sonos::Leafed;
+use house::spotify::{Desk, load};
+use shell::{Event, Listed, Modules, Shell};
 
 const PICTURE: &[u8] = include_bytes!("two-colors.jpg");
 
@@ -55,7 +57,8 @@ fn speaker(track: &str) -> String {
 #[test]
 fn the_speaker_is_only_asked_for_what_spotify_does_not_know() {
     let web = Web::default();
-    let covers = Covers::new(&web);
+    let desk = Desk::new();
+    let covers = Covers::new(&web, &desk);
     assert!(block_on(covers.playing(&speaker("a1"))).is_some());
     assert_eq!(web.pictures(), ["http://i.scdn.co/image/ab67616d00001e02a"]);
     // Another song of the same album.
@@ -68,7 +71,8 @@ fn the_speaker_is_only_asked_for_what_spotify_does_not_know() {
 #[test]
 fn a_list_gets_small_ones_first_and_large_ones_nearby() {
     let web = Web::default();
-    let covers = Covers::new(&web);
+    let desk = Desk::new();
+    let covers = Covers::new(&web, &desk);
     let songs = Leafed { first: 0, around: 0, covers: ["a1", "a2", "b1"].map(speaker).into() };
     block_on(covers.show(&songs, || false));
     let of = |size, album| format!("http://i.scdn.co/image/ab67616d0000{size}{album}");
@@ -80,5 +84,21 @@ fn a_list_gets_small_ones_first_and_large_ones_nearby() {
     Front::new().tick(&mut shell);
     for i in 0..3 {
         assert!(shell.services.queue.song(i).unwrap().cover.is_some_and(|c| c.large.is_some()));
+    }
+}
+
+#[test]
+fn asks_for_no_more_than_it_draws() {
+    let web = Web::default();
+    let album = "https://i.scdn.co/image/ab67616d0000b273abc";
+    let elsewhere = "https://example.com/image/ab67616d0000b273abc";
+    for (url, size, asked) in [
+        (album, Size::Large, "http://i.scdn.co/image/ab67616d00001e02abc"),
+        (album, Size::Small, "http://i.scdn.co/image/ab67616d00004851abc"),
+        ("https://mosaic.scdn.co/300/ab", Size::Large, "http://mosaic.scdn.co/300/ab"),
+        (elsewhere, Size::Small, elsewhere),
+    ] {
+        block_on(load(&web, url, size)).unwrap();
+        assert_eq!(web.pictures(), [asked]);
     }
 }

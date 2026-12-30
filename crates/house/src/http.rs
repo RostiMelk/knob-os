@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use embedded_io_async::{Read, Write};
 
-use crate::net::{Ask, Trouble};
+use crate::net::{Answer, Ask, Trouble};
 
 const CHUNK: usize = 2048;
 
@@ -47,28 +47,34 @@ impl<T: Read> Reader<'_, T> {
         Ok(line)
     }
 
-    async fn pass(&mut self, mut left: usize, take: &mut impl FnMut(&[u8]) -> Result<(), Trouble>) -> Result<(), Trouble> {
-        while left > 0 {
-            let some = self.some(left).await?;
-            if some.is_empty() {
-                return Err(Trouble::Garbled);
+    async fn pass(&mut self, left: usize, body: &mut Body) -> Result<(), Trouble> {
+        let end = body.bytes.len().saturating_add(left);
+        while body.bytes.len() < end {
+            match self.some(end - body.bytes.len()).await? {
+                [] => return Err(Trouble::Garbled),
+                some => body.take(some)?,
             }
-            left -= some.len();
-            take(some)?;
         }
         Ok(())
     }
 }
 
-/// Asks, and hands over the body of the answer as it comes in, if the status
-/// says it's what was asked for. Gives back the status.
-pub async fn talk<T: Read + Write>(
-    io: &mut T,
-    host: &str,
-    path: &str,
-    ask: &Ask<'_>,
-    mut take: impl FnMut(u16, &[u8]) -> Result<(), Trouble>,
-) -> Result<u16, Trouble> {
+struct Body {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl Body {
+    fn take(&mut self, some: &[u8]) -> Result<(), Trouble> {
+        if self.bytes.len() + some.len() > self.limit {
+            return Err(Trouble::TooLong);
+        }
+        self.bytes.extend_from_slice(some);
+        Ok(())
+    }
+}
+
+pub async fn talk<T: Read + Write>(io: &mut T, host: &str, path: &str, ask: &Ask<'_>) -> Result<Answer, Trouble> {
     let mut head = format!("{} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n", ask.method);
     for (name, value) in ask.headers {
         head += &format!("{name}: {value}\r\n");
@@ -108,9 +114,12 @@ pub async fn talk<T: Read + Write>(
         if (100..200).contains(&status) {
             continue;
         }
-        let mut take = |some: &[u8]| take(status, some);
-        if status == 204 || status == 304 {
-        } else if chunked {
+        let mut body = Body { bytes: Vec::new(), limit: ask.limit };
+        // These two never have one, whatever they say of it.
+        if matches!(status, 204 | 304) {
+            (length, chunked) = (Some(0), false);
+        }
+        if chunked {
             loop {
                 let line = r.line().await?;
                 let size = core::str::from_utf8(&line).ok().and_then(|l| l.split(';').next());
@@ -118,19 +127,19 @@ pub async fn talk<T: Read + Write>(
                 if size == 0 {
                     break;
                 }
-                r.pass(size, &mut take).await?;
+                r.pass(size, &mut body).await?;
                 r.line().await?;
             }
         } else if let Some(length) = length {
-            r.pass(length, &mut take).await?;
+            r.pass(length, &mut body).await?;
         } else {
             loop {
                 match r.some(usize::MAX).await? {
                     [] => break,
-                    some => take(some)?,
+                    some => body.take(some)?,
                 }
             }
         }
-        return Ok(status);
+        return Ok(Answer { status, body: body.bytes });
     }
 }

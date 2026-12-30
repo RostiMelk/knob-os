@@ -3,14 +3,29 @@
 
 use gfx::{Image, List};
 
-use crate::Swipe;
+use crate::anim::Step;
 use crate::assets::app_icon;
+use crate::host::Event;
 use crate::services::Services;
 use crate::stage;
 use crate::text::Str;
+use crate::touch::Swipe;
+
+/// Whether an app can make way for the clock, or for one that starts playing.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Stays {
+    /// Once nobody uses the knob.
+    Briefly,
+    /// They're busy with what it shows, though not with the knob.
+    Long,
+    /// Until it's done.
+    On,
+}
 
 /// One full-screen app. Only the one in front gets input and time.
 pub trait App {
+    /// News, also while it isn't in front.
+    fn event(&mut self, _e: &Event, _s: &mut Services) {}
     /// `asked` is whether someone chose it, or it's just the one that's there.
     fn enter(&mut self, _asked: bool, _s: &mut Services) {}
     fn leave(&mut self, _s: &mut Services) {}
@@ -31,33 +46,28 @@ pub trait App {
     }
     /// The finger lifted, moving at `speed` px per second.
     fn drop(&mut self, _speed: f32, _s: &mut Services) {}
-    /// Whether it wanted the swipe; if not, the shell does something with it.
-    fn swipe(&mut self, _to: Swipe, _s: &mut Services) -> bool {
-        false
-    }
+    fn swipe(&mut self, _to: Swipe, _s: &mut Services) {}
     /// Where the bar goes that says all apps are a swipe up away. Higher when
     /// something runs around the edge.
     fn bar_at(&self, _s: &Services) -> i32 {
         stage::BAR_R
     }
-    /// Someone is busy with what it shows, though not with the knob.
-    fn waits(&self, _s: &Services) -> bool {
-        false
+    fn stays(&self, _s: &Services) -> Stays {
+        Stays::Briefly
     }
     /// A few words for the launcher. Empty shows the manifest's tagline.
     fn status(&self, _s: &Services) -> Str<48> {
         Str::new()
     }
     /// Whether anything on screen is still moving.
-    fn tick(&mut self, _dt: u32, _s: &mut Services) -> bool {
+    fn tick(&mut self, _by: Step, _s: &mut Services) -> bool {
         false
     }
-    /// Over the backdrop, which the shell has drawn.
     /// What's behind it, if that isn't up to what plays.
     fn ground(&self, _s: &Services) -> Option<u16> {
         None
     }
-
+    /// Over the backdrop, which the shell has drawn.
     fn draw(&self, l: &mut List, s: &Services);
 }
 
@@ -69,6 +79,19 @@ pub enum Ability {
     Volume,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Shows {
+    Stations,
+    Spotify,
+}
+
+/// A shortcut besides the launcher.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Opens {
+    Hold,
+    PullDown,
+}
+
 /// The part of a manifest the knob itself needs.
 pub struct Manifest {
     pub id: &'static str,
@@ -76,6 +99,8 @@ pub struct Manifest {
     pub tagline: &'static str,
     pub gives: &'static [Ability],
     pub needs: &'static [Ability],
+    pub shows: Option<Shows>,
+    pub opens: Option<Opens>,
     pub tools: &'static [&'static str],
 }
 
@@ -137,9 +162,12 @@ impl Modules {
         Module::ALL[self.shown().0.trailing_zeros() as usize]
     }
 
-    /// An installed app by its id, for the few the shell has a shortcut to.
-    pub fn find(self, id: &str) -> Option<Module> {
-        self.iter().find(|m| m.manifest().id == id)
+    pub fn showing(self, what: Shows) -> Option<Module> {
+        self.iter().find(|m| m.manifest().shows == Some(what))
+    }
+
+    pub fn opened_by(self, how: Opens) -> Option<Module> {
+        self.iter().find(|m| m.manifest().opens == Some(how))
     }
 
     pub fn offers(self, a: Ability) -> bool {

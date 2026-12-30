@@ -1,10 +1,13 @@
 use gfx::{List, W};
 
+use crate::anim::Step;
 use crate::app::App;
-use crate::services::{Action, Haptic, Place, Power, Preferences, Services};
+use crate::host::{Action, Haptic, Power, Preferences};
+use crate::services::{Place, Services};
 use crate::stage::{self, End, Row, Rows};
 use crate::text::Str;
-use crate::{Swipe, WHITE, assets};
+use crate::touch::Swipe;
+use crate::{WHITE, assets};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -112,7 +115,7 @@ impl App for AppMain {
                 let light = (s.preferences.light as i32 + by * STEP).clamp(STEP, 100) as u8;
                 if light != s.preferences.light {
                     s.prefer(Preferences { light, ..s.preferences });
-                    s.act(Action::Haptic(Haptic::Tick));
+                    s.act(Haptic::Tick);
                 }
             }
             Page::Offer | Page::Update => {}
@@ -143,12 +146,10 @@ impl App for AppMain {
         if matches!(self.page, Page::Light | Page::Update) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
     }
 
-    fn swipe(&mut self, to: Swipe, _s: &mut Services) -> bool {
-        let back = matches!(self.page, Page::Offer | Page::Light) && to == Swipe::Right;
-        if back {
+    fn swipe(&mut self, to: Swipe, _s: &mut Services) {
+        if matches!(self.page, Page::Offer | Page::Light) && to == Swipe::Right {
             self.page = Page::List;
         }
-        back || self.page == Page::Update
     }
 
     fn status(&self, s: &Services) -> Str<48> {
@@ -172,8 +173,8 @@ impl App for AppMain {
         out
     }
 
-    fn tick(&mut self, dt: u32, _s: &mut Services) -> bool {
-        self.rows.tick(dt)
+    fn tick(&mut self, by: Step, _s: &mut Services) -> bool {
+        self.rows.tick(by)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {

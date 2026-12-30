@@ -3,6 +3,7 @@ tagline = "Live stations"
 about = "Norwegian radio, one turn apart. Turn to browse, tap to play."
 version = "0.1.0"
 order = 10
+shows = "stations"
 needs = ["streams"]
 permissions = ["network"]
 

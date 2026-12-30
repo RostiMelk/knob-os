@@ -1,0 +1,102 @@
+//! What the knob remembers when it's switched off.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// A knob that's out there has these under their names, so a name can't
+/// change, and it can't be longer than 15 letters.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Key {
+    Networks,
+    Zone,
+    /// The id of the speaker in the knob's room.
+    Room,
+    /// The address of one to ask about all of them.
+    Speaker,
+    /// Which app of Spotify's this is, once for every household. People can't
+    /// share one: five can use it.
+    SpotifyApp,
+    People,
+    Played,
+    Light,
+    Calm,
+    App,
+    Station,
+    Minutes,
+    /// For the assistant.
+    Openai,
+    /// It has taken over what the radio knew.
+    Moved,
+}
+
+impl Key {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Key::Networks => "networks",
+            Key::Zone => "zone",
+            Key::Room => "room",
+            Key::Speaker => "speaker",
+            Key::SpotifyApp => "spotify_app",
+            Key::People => "spotify",
+            Key::Played => "spotify_lately",
+            Key::Light => "light",
+            Key::Calm => "calm",
+            Key::App => "app",
+            Key::Station => "station",
+            Key::Minutes => "minutes",
+            Key::Openai => "openai",
+            Key::Moved => "moved",
+        }
+    }
+}
+
+pub trait Memory {
+    fn get(&self, key: Key) -> Option<String>;
+    fn set(&self, key: Key, value: &str);
+}
+
+impl<M: Memory> Memory for &M {
+    fn get(&self, key: Key) -> Option<String> {
+        (**self).get(key)
+    }
+
+    fn set(&self, key: Key, value: &str) {
+        (**self).set(key, value)
+    }
+}
+
+/// Several things in one text, each in `N` parts. No part has a zero in it.
+pub fn pack<const N: usize>(all: impl IntoIterator<Item = [String; N]>) -> String {
+    let all: Vec<_> = all.into_iter().flatten().collect();
+    all.join("\0")
+}
+
+pub fn unpack<const N: usize>(text: &str) -> Vec<[String; N]> {
+    let parts: Vec<_> = text.split('\0').map(String::from).collect();
+    parts.as_chunks().0.to_vec()
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Network {
+    pub name: String,
+    pub password: String,
+}
+
+const MOST_NETWORKS: usize = 8;
+
+/// The one that worked last comes first.
+pub fn networks(memory: &impl Memory) -> Vec<Network> {
+    let known = memory.get(Key::Networks).unwrap_or_default();
+    unpack(&known).into_iter().map(|[name, password]| Network { name, password }).collect()
+}
+
+pub fn learn(memory: &impl Memory, network: Network) {
+    if network.name.is_empty() {
+        return;
+    }
+    let mut all = networks(memory);
+    all.retain(|n| n.name != network.name);
+    all.insert(0, network);
+    all.truncate(MOST_NETWORKS);
+    memory.set(Key::Networks, &pack(all.into_iter().map(|n| [n.name, n.password])));
+}

@@ -54,6 +54,8 @@ pub enum Trouble {
     Slow,
     Garbled,
     TooLong,
+    /// It's fine, but it doesn't do that.
+    Refused,
 }
 
 #[allow(async_fn_in_trait)]

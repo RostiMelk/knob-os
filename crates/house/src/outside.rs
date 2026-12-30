@@ -1,24 +1,20 @@
 //! The time and the weather. The weather is from MET Norway (CC BY 4.0), which
 //! has it for all of the world.
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use core::net::SocketAddrV4;
 
 use embassy_time::{Duration, Instant, Timer};
-use shell::gfx::{H, Image, W};
-use shell::services::{Clock, Sky, Weather};
+use shell::gfx::{Image, W};
+use shell::{Clock, Event, Sky, Weather};
 
 use crate::json;
-use crate::link::{News, tell};
+use crate::art::Frame;
+use crate::link::tell;
 use crate::net::{Ask, Net};
 use crate::zone::{self, Date, Zone};
-use crate::Memory;
-
-/// Under which a time zone is remembered.
-pub const ZONE: &str = "zone";
+use crate::{Key, Memory};
 
 const CLOCKS: [&str; 2] = ["time.cloudflare.com", "pool.ntp.org"];
 /// They ask to be told who's asking.
@@ -50,7 +46,7 @@ pub fn time(answer: &[u8]) -> Option<i64> {
 pub fn clock(utc_ms: i64, zone: &Zone) -> (Clock, Date) {
     let here = utc_ms + zone.ahead(utc_ms.div_euclid(1000)) as i64 * 1000;
     let date = Date::of(here.div_euclid(DAY_MS));
-    let clock = Clock { since_midnight: here.rem_euclid(DAY_MS) as u32, weekday: date.weekday, day: date.day, told: 0 };
+    let clock = Clock { since_midnight: here.rem_euclid(DAY_MS) as u32, weekday: date.weekday, day: date.day };
     (clock, date)
 }
 
@@ -83,7 +79,7 @@ fn round(v: f64) -> i32 {
 /// The first hour of a forecast, and how warm and cold the day after it gets.
 pub fn weather(forecast: &str, minute: u16, sun: Option<(u16, u16)>) -> Option<Weather> {
     let hours = json::inside(forecast, "timeseries")?;
-    let hours = || hours.split("{\"time\":").skip(1);
+    let hours = || json::items(hours);
     let first = hours().next()?;
     let symbol = ["next_1_hours", "next_6_hours", "next_12_hours"].iter().find_map(|n| json::text(json::inside(first, n)?, "symbol_code"))?;
     let (sky, night) = kind(&symbol);
@@ -100,7 +96,6 @@ pub fn weather(forecast: &str, minute: u16, sun: Option<(u16, u16)>) -> Option<W
         damp: round(json::number(first, "relative_humidity").unwrap_or(0.0)).clamp(0, 100) as u8,
         sun,
         image: None,
-        shade: 0,
     })
 }
 
@@ -135,7 +130,7 @@ pub fn picture(like: Sky, night: bool) -> &'static [u8] {
 /// again: they change hours apart.
 #[derive(Default)]
 struct Pictures {
-    places: [Option<&'static mut [u16]>; 2],
+    places: [Option<Frame>; 2],
     last: usize,
     shows: Option<&'static [u8]>,
 }
@@ -146,14 +141,11 @@ impl Pictures {
         if !self.shows.is_some_and(|s| core::ptr::eq(s, jpeg)) {
             self.last ^= 1;
             self.shows = None;
-            let px = self.places[self.last].get_or_insert_with(|| Box::leak(vec![0; sky::PIXELS].into_boxed_slice()));
-            sky::paint(jpeg, px)?;
+            let frame = self.places[self.last].get_or_insert_with(|| Frame::new(W as usize));
+            sky::paint(jpeg, frame.px())?;
             self.shows = Some(jpeg);
         }
-        let px = self.places[self.last].as_deref()?;
-        // SAFETY: the same memory, and it's never given back.
-        let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
-        Some(Image::new(W as u16, H as u16, px))
+        self.places[self.last].as_ref().map(Frame::image)
     }
 }
 
@@ -201,7 +193,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
     let mut sun_of: Option<(Date, Option<(u16, u16)>)> = None;
     let (mut look_at, mut seen_at, mut failed) = (Instant::now(), None::<Instant>, 0);
     loop {
-        let name = memory.get(ZONE).unwrap_or_else(|| zone::HOME.into());
+        let name = memory.get(Key::Zone).unwrap_or_else(|| zone::HOME.into());
         if name != place {
             here = zone::find(&name).unwrap_or(here);
             (place, sun_of, look_at) = (name, None, Instant::now());
@@ -218,7 +210,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
         };
         let utc = zero + Instant::now().as_millis() as i64;
         let (now, date) = clock(utc, &here);
-        tell(News::Time(now)).await;
+        tell(Event::Time(now)).await;
 
         if online && Instant::now() >= look_at {
             if sun_of.is_none_or(|(day, _)| day != date) {
@@ -231,7 +223,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
             let found = forecast.and_then(|f| weather(&f, minute, sun_of.and_then(|s| s.1)));
             if let Some(mut w) = found {
                 w.image = pictures.get(w.sky, w.night);
-                tell(News::Weather(Some(w))).await;
+                tell(Event::Weather(Some(w))).await;
                 (seen_at, failed) = (Some(Instant::now()), 0);
                 look_at = Instant::now() + CHECK_SKY;
             } else {
@@ -241,7 +233,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
         }
         if seen_at.is_some_and(|t| t.elapsed() > STALE) {
             seen_at = None;
-            tell(News::Weather(None)).await;
+            tell(Event::Weather(None)).await;
         }
         // Until the next minute, when it could be another day or summer.
         let left = 60_000 - (zero + Instant::now().as_millis() as i64).rem_euclid(60_000);

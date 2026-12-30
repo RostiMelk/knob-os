@@ -8,53 +8,14 @@
 use gfx::trig::{cos, sin};
 use gfx::{Arc, Code, List, Rect, Swarm, W, rgb};
 
-use crate::anim::{Spring, lerp};
-use crate::services::{Action, Haptic, Services};
+use crate::anim::{Spring, Step, lerp};
+use crate::app::Opens;
+use crate::host::{Access, Haptic, MAX_NETWORKS, Network, Order, Own, Progress, Seek};
+use crate::services::Services;
 use crate::stage::{self, End, Row, Rows};
 use crate::text::{Str, fit};
-use crate::{HOLD_MS, Input, SWIPE, WHITE, assets};
-
-/// How far the host is.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Progress {
-    /// The knob knows no network at all.
-    New,
-    /// A phone joined; it has the page now.
-    Phone,
-    Joining,
-    /// The network didn't take it.
-    Refused,
-}
-
-/// What it takes to get on a network.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Access {
-    /// It's the one the knob is on.
-    Here,
-    /// The knob knows its password.
-    Saved,
-    Open,
-    Locked,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Network<'a> {
-    pub name: &'a str,
-    /// 1..=3.
-    pub bars: u8,
-    pub access: Access,
-}
-
-pub const MAX_NETWORKS: usize = 12;
-
-/// The knob's own network, for a phone to join.
-#[derive(Clone, Copy)]
-pub struct Own<'a> {
-    /// Says the other two to a phone's camera.
-    pub code: &'static Code,
-    pub name: &'a str,
-    pub key: &'a str,
-}
+use crate::touch::{Swipe, Touch};
+use crate::{Input, WHITE, assets};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Gesture {
@@ -86,9 +47,7 @@ const ONLINE_MS: u32 = 1400;
 const LOOK_MS: u32 = 12_000;
 /// One round of a gesture's example.
 const ROUND_MS: u32 = 2000;
-/// The code: how far apart its dots are, how far down its middle is, and how
-/// much white is around it. Phones look for four dots of that, and make do
-/// with three.
+/// The middle of the code, and of what it comes out of.
 const CODE_Y: i32 = 158;
 const BALL_R: f32 = 64.0;
 
@@ -116,8 +75,7 @@ pub struct Setup {
     name: Str<33>,
     key: Str<16>,
     rows: Rows,
-    down: Option<(i32, i32, u32)>,
-    at: (i32, i32),
+    touch: Option<Touch>,
     now: u32,
 }
 
@@ -138,8 +96,7 @@ impl Setup {
             name: Str::new(),
             key: Str::new(),
             rows: Rows::new(122, 3),
-            down: None,
-            at: (0, 0),
+            touch: None,
             now: 0,
         }
     }
@@ -157,7 +114,7 @@ impl Setup {
     }
 
     fn look(&mut self, s: &mut Services) {
-        s.act(Action::Look(true));
+        s.act(Seek::Look);
         self.by_phone = false;
         self.rows.jump(0);
         self.go(Page::Choose);
@@ -199,8 +156,7 @@ impl Setup {
         }
     }
 
-    /// The host gave up on it.
-    pub fn end(&mut self) {
+    fn end(&mut self) {
         self.page = None;
         self.ball.jump(0.0);
         self.card.jump(0.0);
@@ -218,8 +174,8 @@ impl Setup {
     /// The first gesture from here on that this knob has a use for.
     fn practice(&mut self, from: Gesture, s: &Services) {
         let next = match from {
-            Gesture::Down if s.modules.find("timer").is_none() => return self.practice(Gesture::Hold, s),
-            Gesture::Hold if s.modules.find("assistant").is_none() => return self.end(),
+            Gesture::Down if s.modules.opened_by(Opens::PullDown).is_none() => return self.practice(Gesture::Hold, s),
+            Gesture::Hold if s.modules.opened_by(Opens::Hold).is_none() => return self.end(),
             g => g,
         };
         self.go(Page::Try(next));
@@ -229,7 +185,7 @@ impl Setup {
         if self.page != Some(Page::Try(gesture)) {
             return;
         }
-        s.act(Action::Haptic(Haptic::Bump));
+        s.act(Haptic::Bump);
         match gesture {
             Gesture::Turn => self.practice(Gesture::Up, s),
             Gesture::Up => self.practice(Gesture::Down, s),
@@ -248,27 +204,27 @@ impl Setup {
                 }
                 self.did(Gesture::Turn, s);
             }
-            Input::Down { x, y } => {
-                self.down = Some((x, y, self.now));
-                self.at = (x, y);
+            Input::Down { x, y } => self.touch = Some(Touch::new(x, y, self.now)),
+            Input::Move { x, y } => {
+                if let Some(t) = &mut self.touch {
+                    t.moved(x, y, self.now);
+                }
             }
-            Input::Move { x, y } => self.at = (x, y),
             Input::Up => {
-                let Some((x, y, _)) = self.down.take() else { return };
-                let (dx, dy) = (self.at.0 - x, self.at.1 - y);
+                let Some(t) = self.touch.take() else { return };
                 let scrolls = match self.page {
                     Some(Page::Speakers) => s.playback.room_count,
                     Some(Page::Choose) => self.count + 1,
                     _ => 0,
                 };
-                if dx.abs().max(dy.abs()) < SWIPE {
-                    self.tap(x, y, s);
-                } else if dx > dy.abs() {
-                    self.back(s);
-                } else if scrolls > 0 && dy.abs() > dx.abs() {
-                    self.rows.turn(-dy.signum() * 3, scrolls, s);
-                } else if dy.abs() > dx.abs() {
-                    self.did(if dy < 0 { Gesture::Up } else { Gesture::Down }, s);
+                match t.swipe(self.now) {
+                    None if t.still => self.tap(t.at.0, t.at.1, s),
+                    None | Some(Swipe::Left) => {}
+                    Some(Swipe::Right) => self.back(s),
+                    Some(Swipe::Up) if scrolls > 0 => self.rows.turn(3, scrolls, s),
+                    Some(Swipe::Down) if scrolls > 0 => self.rows.turn(-3, scrolls, s),
+                    Some(Swipe::Up) => self.did(Gesture::Up, s),
+                    Some(Swipe::Down) => self.did(Gesture::Down, s),
                 }
             }
         }
@@ -279,7 +235,7 @@ impl Setup {
         match page {
             Page::Speakers => {
                 let Some(room) = self.rows.tap(y, s.playback.room_count) else { return };
-                s.act(Action::Room(room as u8));
+                s.act(Order::Room(room as u8));
                 self.practice(Gesture::Turn, s);
             }
             Page::Try(_) if SKIP.holds(x, y) => self.end(),
@@ -289,13 +245,13 @@ impl Setup {
                     return;
                 }
                 let Some(i) = self.rows.tap(y, self.count + 1) else { return };
-                let (name, access) =
-                    if i < self.count { (self.all[i].0, self.all[i].2) } else { (Str::new(), Access::Locked) };
+                let known = self.all[..self.count].get(i);
+                let (name, access) = known.map_or((Str::new(), Access::Locked), |n| (n.0, n.2));
                 if access == Access::Here {
                     return self.back(s);
                 }
                 self.chosen = name;
-                s.act(Action::Join(i as u8));
+                s.act(Seek::Join(known.map(|_| i as u8)));
                 self.go(if access == Access::Locked { Page::Starting } else { Page::Told(Progress::Joining) });
             }
             Page::Scan | Page::ByHand if LEAVE.holds(x, y) => self.back(s),
@@ -304,14 +260,14 @@ impl Setup {
             Page::Told(Progress::Phone | Progress::Refused) if stage::BACK.holds(x, y) => self.back(s),
             _ => return,
         }
-        s.act(Action::Haptic(Haptic::Click));
+        s.act(Haptic::Click);
     }
 
     /// One step back, if there is one.
     fn back(&mut self, s: &mut Services) {
         match self.page {
             Some(Page::Choose) if !self.first => {
-                s.act(Action::Look(false));
+                s.act(Seek::Leave);
                 self.end();
             }
             Some(Page::Scan | Page::ByHand | Page::Told(Progress::Phone | Progress::Refused)) => self.look(s),
@@ -319,8 +275,9 @@ impl Setup {
         }
     }
 
-    pub fn tick(&mut self, dt: u32, now: u32, s: &mut Services) -> bool {
-        self.now = now;
+    pub fn tick(&mut self, by: Step, s: &mut Services) -> bool {
+        self.now = s.now();
+        let now = self.now;
         let Some(page) = self.page else { return false };
         let since = now.wrapping_sub(self.since);
         match page {
@@ -333,18 +290,18 @@ impl Setup {
                 0 if since < LOOK_MS => {}
                 0 => self.practice(Gesture::Turn, s),
                 1 => {
-                    s.act(Action::Room(0));
+                    s.act(Order::Room(0));
                     self.practice(Gesture::Turn, s);
                 }
                 _ => self.go(Page::Speakers),
             },
-            Page::Try(Gesture::Hold) if self.down.is_some_and(|(_, _, t)| now.wrapping_sub(t) > HOLD_MS) => {
+            Page::Try(Gesture::Hold) if self.touch.is_some_and(|t| t.held(now)) => {
                 self.did(Gesture::Hold, s);
             }
             _ => {}
         }
         let moves = self.waits() || matches!(self.page, Some(Page::Starting | Page::Try(_)));
-        self.ball.step(dt) | self.card.step(dt) | self.seen.step(dt) | self.rows.tick(dt) | (moves && !s.preferences.calm) | matches!(self.page, Some(Page::Online))
+        self.ball.step(by) | self.card.step(by) | self.seen.step(by) | self.rows.tick(by) | (moves && !by.calm) | matches!(self.page, Some(Page::Online))
     }
 
     /// Nothing to do but wait.

@@ -3,10 +3,11 @@
 # keeps its place in the first of the flash's two app slots; this uses the
 # second and tells the knob which to start.
 #
-#   ./try-on-knob.sh          build, flash and start knob-os
-#   ./try-on-knob.sh undo     start the radio again
-#   ./try-on-knob.sh measure  play every scenario on the knob and time it
-#   ./try-on-knob.sh log      show what the knob says
+#   ./try-on-knob.sh             build, flash and start knob-os
+#   ./try-on-knob.sh undo        start the radio again
+#   ./try-on-knob.sh measure     play every scenario on the knob and time it
+#   ./try-on-knob.sh shot x.png  save what is on its screen
+#   ./try-on-knob.sh log         show what the knob says
 #
 # The cable: which way up decides which of the board's two chips it reaches. If
 # this says it's the wrong chip, turn the plug over.
@@ -52,7 +53,7 @@ undo)
   rm "$kept/choice.bin"
   echo "The radio is back."
   ;;
-measure) exec python3 measure.py ;;
+measure | shot) exec python3 cable.py "$@" ;;
 log) esp monitor ;;
-*) sed -n '2,12p' "$0" ;;
+*) sed -n '2,13p' "$0" ;;
 esac

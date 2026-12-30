@@ -9,10 +9,9 @@ use embassy_futures::block_on;
 use embassy_time::Duration;
 use house::link::News;
 use house::net::{Answer, Ask, Net, Trouble};
-use house::sonos::Sonos;
-use house::{Memory, xml};
-use shell::Action;
-use shell::assets::STATIONS;
+use house::sonos::{Kind, LIKED, Playable, Sonos};
+use house::{Key, Memory, xml};
+use shell::Order;
 
 pub struct Speaker {
     pub id: &'static str,
@@ -218,16 +217,30 @@ impl Net for Household {
 }
 
 #[derive(Default)]
-pub struct Notes(pub RefCell<BTreeMap<String, String>>);
+pub struct Notes(pub RefCell<BTreeMap<Key, String>>);
 
 impl Memory for Notes {
-    fn get(&self, key: &str) -> Option<String> {
-        self.0.borrow().get(key).cloned()
+    fn get(&self, key: Key) -> Option<String> {
+        self.0.borrow().get(&key).cloned()
     }
 
-    fn set(&self, key: &str, value: &str) {
-        self.0.borrow_mut().insert(key.into(), value.into());
+    fn set(&self, key: Key, value: &str) {
+        self.0.borrow_mut().insert(key, value.into());
     }
+}
+
+pub const PLAYLIST: u32 = 1;
+pub const ALBUM: u32 = 2;
+pub const LIKED_SONGS: u32 = 3;
+
+fn playlist(id: u32) -> Option<Playable> {
+    let (kind, uri) = match id {
+        PLAYLIST => (Kind::Playlist, "spotify:playlist:abc"),
+        ALBUM => (Kind::Album, "spotify:album:x"),
+        LIKED_SONGS => (Kind::Liked, LIKED),
+        _ => return None,
+    };
+    Some(Playable { kind, uri: uri.into(), title: "Songs & such".into() })
 }
 
 /// The knob, in time that only passes when told to.
@@ -239,12 +252,12 @@ pub struct Try<'a> {
 
 impl<'a> Try<'a> {
     pub fn new(home: &'a Household, notes: &'a Notes) -> Try<'a> {
-        let sonos = Sonos::new(home, notes, &STATIONS, |ip| format!("http://{ip}/chime.wav"));
+        let sonos = Sonos::new(home, notes, &playlist);
         Try { home, sonos, now: 0 }
     }
 
-    pub fn perform(&mut self, action: Action) {
-        block_on(self.sonos.perform(action, self.now));
+    pub fn perform(&mut self, order: Order) {
+        block_on(self.sonos.perform(order, self.now));
     }
 
     /// Lets time pass, and gives back the news from it.

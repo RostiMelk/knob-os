@@ -1,7 +1,7 @@
 //! What the knob runs on, from the only thing it can measure: how many mV the
 //! line has that feeds it. Off the cable, that's the battery's.
 
-use shell::services::Power;
+use shell::Power;
 
 /// A full battery has 4200. A cable has more, even a long one.
 const CABLE: u32 = 4400;
