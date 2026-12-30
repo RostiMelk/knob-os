@@ -23,7 +23,7 @@ use crate::xml::escape;
 const POLL_MS: u64 = 1_000;
 const IDLE_POLL_MS: u64 = 2_000;
 const LOOK_MS: u64 = 15_000;
-const RETRY_MS: u64 = 5_000;
+const RETRY_MS: u64 = 1_000;
 /// A speaker says what it did before for a moment after it's told to do
 /// something else.
 const SETTLE_MS: u64 = 600;
