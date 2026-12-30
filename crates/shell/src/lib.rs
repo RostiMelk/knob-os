@@ -89,6 +89,8 @@ const IDLE_MS: u32 = 20_000;
 const PAUSED_MS: u32 = 60_000;
 /// And while they're busy with their phone because of what the knob shows.
 const PATIENT_MS: u32 = 180_000;
+/// When music starts elsewhere, they may just be doing something else here.
+const START_MS: u32 = 5000;
 /// How bright the screen is with nobody there, in percent, and at most how much
 /// of what it is otherwise.
 const DIM: f32 = 10.0;
@@ -165,6 +167,10 @@ pub struct Shell {
     used_at: u32,
     /// Someone has been shown that apps can be pulled up, or knew.
     hinted: bool,
+    /// Someone has used it since it was switched on.
+    met: bool,
+    /// Music has started that its app hasn't shown yet.
+    called: bool,
     launcher: launcher::Launcher,
     sheet: sheet::Sheet,
     timer: timer::TimerSheet,
@@ -194,6 +200,8 @@ impl Shell {
             bar: Spring::new(1.0, 14.0),
             used_at: 0,
             hinted: false,
+            met: false,
+            called: false,
             launcher: launcher::Launcher::new(),
             sheet: sheet::Sheet::new(),
             timer: timer::TimerSheet::new(),
@@ -241,6 +249,8 @@ impl Shell {
     }
 
     pub fn open(&mut self, to: Module) {
+        self.met = true;
+        self.used_at = self.now;
         self.go(to, true);
     }
 
@@ -260,33 +270,40 @@ impl Shell {
         }
         self.sheet.close();
         self.timer.close();
+        if self.swap(to, asked) && !from_icon {
+            self.rise.jump(0.0);
+            self.rise.to = 1.0;
+        }
+    }
+
+    /// Says whether that changed anything.
+    fn swap(&mut self, to: Module, asked: bool) -> bool {
         if to == self.front || !self.services.modules.shown().has(to) {
-            return;
+            return false;
         }
         self.apps.get(self.front).leave(&mut self.services);
         self.before = asked.then_some(self.front);
         self.front = to;
-        if !from_icon {
-            self.rise.jump(0.0);
-            self.rise.to = 1.0;
-        }
         self.apps.get(to).enter(asked, &mut self.services);
+        true
     }
 
     pub fn event(&mut self, e: Event) {
+        let playing = |s: &Services| s.playback.shows().then(|| s.music_app()).flatten();
+        let before = playing(&self.services);
         self.services.event(e, self.now);
+        let now = playing(&self.services);
+        self.called = now.is_some() && (self.called || now != before);
+        if now.is_some() {
+            self.services.prefer(services::Preferences { app: now, ..self.services.preferences });
+        }
         let was_on = self.setup.is_on();
         match e {
             Event::Networks(all) => self.setup.networks(all),
             Event::Welcome(own) => self.setup.welcome(own),
             Event::Setup(progress) => self.setup.progress(progress),
             Event::Wifi { bars: 1.., .. } => self.setup.online(),
-            Event::Track { .. } | Event::State(_) if self.idle.is_on() && self.services.playback.shows() => {
-                let to = if self.services.playback.source == services::Source::Spotify { "spotify" } else { "radio" };
-                let to = self.services.modules.find(to).unwrap_or(self.front);
-                self.used_at = self.now;
-                self.go(to, false);
-            }
+            Event::Preferences(services::Preferences { app: Some(app), .. }) if !self.met => self.go(app, false),
             _ => {}
         }
         if self.setup.is_on() && !was_on {
@@ -317,6 +334,7 @@ impl Shell {
 
     pub fn input(&mut self, i: Input) {
         self.used_at = self.now;
+        self.met = true;
         if self.setup.is_on() && !self.services.timer.ringing {
             self.setup.input(i, &mut self.services);
             self.set_up();
@@ -365,9 +383,13 @@ impl Shell {
         self.front.manifest().id == "assistant"
     }
 
-    /// The timer app, if it can be pulled down over the one in front.
+    fn timer(&self) -> Option<Module> {
+        self.services.modules.find("timer")
+    }
+
+    /// If it can be pulled down over the app in front.
     fn timer_app(&self) -> Option<Module> {
-        let timer = self.services.modules.find("timer")?;
+        let timer = self.timer()?;
         (self.front != timer && !self.asking()).then_some(timer)
     }
 
@@ -507,6 +529,7 @@ impl Shell {
     }
 
     fn tap(&mut self, x: i32, y: i32) {
+        let bar = self.apps.get(self.front).bar_at(&self.services);
         if self.launcher.is_open() {
             if let Some(app) = self.launcher.tap(x, &mut self.services) {
                 self.open(app);
@@ -521,7 +544,7 @@ impl Shell {
             self.idle.wake();
         } else if self.plays() && self.services.has_rooms() && stage::on_pill(x, y) {
             self.sheet.open(Page::Speakers, &mut self.services);
-        } else if stage::on_bar(x, y) {
+        } else if stage::on_bar(x, y, bar) {
             self.launcher.hop(self.front, &self.services);
         } else {
             self.apps.get(self.front).tap(x, y, &mut self.services);
@@ -587,9 +610,10 @@ impl Shell {
                 _ => self.services.talk(services::Talk::Idle, "", now),
             }
         }
+        self.follow();
         self.alarm.to = ringing as i32 as f32;
         let mut busy = self.press.step(dt);
-        busy |= self.rest(dt);
+        busy |= self.rest(dt, real);
         self.services.press = self.press.at;
         let (to, from, share) = &mut self.backdrop;
         let tint = if self.setup.is_on() {
@@ -609,7 +633,7 @@ impl Shell {
         busy |= self.launcher.tick(dt, &self.services);
         busy |= self.sheet.tick(dt, self.glass, &mut self.services);
         busy |= self.timer.tick(dt, self.glass);
-        if (self.timer.is_visible() || self.idle.face() == idle::Face::Timer) && let Some(timer) = self.timer_app() {
+        if (self.timer.is_visible() || self.idle.face() == idle::Face::Timer) && let Some(timer) = self.timer() {
             busy |= self.apps.get(timer).tick(dt, &mut self.services);
         }
         if self.setup.is_on() {
@@ -636,24 +660,68 @@ impl Shell {
         busy | ringing | self.touch.is_some()
     }
 
+    /// Nobody has touched it for so long that they're done with it.
+    fn left(&mut self) -> bool {
+        // A phone takes both hands, and a while.
+        let patience = if self.apps.get(self.front).waits(&self.services) { PATIENT_MS } else { IDLE_MS };
+        self.touch.is_none() && self.now.wrapping_sub(self.used_at) > patience
+    }
+
+    /// The timer app has one up to watch.
+    fn timing(&self) -> bool {
+        self.services.timer.left > 0 && self.front.manifest().id == "timer"
+    }
+
+    fn talking(&self) -> bool {
+        self.asking() && matches!(self.services.assistant.talk, services::Talk::Listening | services::Talk::Thinking)
+    }
+
+    /// What plays decides which app is in front, unless someone is using
+    /// another one.
+    fn follow(&mut self) {
+        let s = &self.services;
+        let resting = self.idle.is_on();
+        let Some(app) = s.music_app().filter(|_| s.playback.shows()) else {
+            // Whoever wakes it isn't back for the settings.
+            let last = s.preferences.app.unwrap_or(s.modules.first());
+            if self.idle.covers() && !matches!(self.front.manifest().id, "radio" | "spotify") {
+                self.swap(last, false);
+            }
+            return;
+        };
+        if app == self.front && !resting {
+            self.called = false;
+            return;
+        }
+        let busy = self.touch.is_some() || self.setup.is_on() || s.timer.ringing || s.system.progress.is_some();
+        if busy || self.timing() || self.talking() {
+            return;
+        }
+        let waits = self.apps.get(self.front).waits(&self.services);
+        let started = self.called && !waits && self.now.wrapping_sub(self.used_at) > START_MS;
+        if self.met && !resting && !started && !self.left() {
+            return;
+        }
+        if core::mem::take(&mut self.called) {
+            // Worth lighting up for.
+            self.used_at = self.now;
+        }
+        self.go(app, false);
+    }
+
     /// Puts the clock up when nobody has been there for a while, and takes it
     /// away again.
-    fn rest(&mut self, dt: u32) -> bool {
+    fn rest(&mut self, dt: u32, real: u32) -> bool {
+        let left = self.left();
         let since = |t: u32| self.now.wrapping_sub(t);
         let s = &self.services;
-        // A phone takes both hands, and a while.
-        let patience = if self.apps.get(self.front).waits(s) { PATIENT_MS } else { IDLE_MS };
-        let left = self.touch.is_none() && since(self.used_at) > patience;
         if left {
             self.launcher.is_open().then(|| self.launcher.close());
             self.sheet.page().is_some().then(|| self.sheet.close());
             self.timer.is_open().then(|| self.timer.close());
         }
         let covered = !self.launcher.is_gone() || self.sheet.is_visible() || self.timer.is_visible() || self.alarm.at > 0.0;
-        // It has the timer up already.
-        let timing = s.timer.left > 0 && self.front.manifest().id == "timer";
-        let talking = matches!(s.assistant.talk, services::Talk::Listening | services::Talk::Thinking);
-        let may = s.clock.is_some() && !s.playback.shows() && !timing && !self.setup.is_on() && !(self.asking() && talking);
+        let may = s.clock.is_some() && !s.playback.shows() && !self.timing() && !self.setup.is_on() && !self.talking();
         let quiet = if s.playback.state == services::State::Paused { PAUSED_MS } else { IDLE_MS };
         let rests = may && (self.idle.is_on() || left && !covered && !s.timer.ringing && since(s.playback.quiet_since) > quiet);
         let covered = covered || self.touch.is_some();
@@ -666,7 +734,7 @@ impl Shell {
         self.light.to = if lit { bright } else { DIM.min(bright * DIM_SHARE) };
         // There at once for a hand, and off again unnoticed.
         self.light.rate = if lit { 30.0 } else { 5.0 };
-        self.light.step(dt) | self.idle.tick(dt, rests, covered, &self.services)
+        self.light.step(dt) | self.idle.tick(dt, real, rests, covered, &self.services)
     }
 
     pub fn draw(&mut self, l: &mut List) {
@@ -733,7 +801,7 @@ impl Shell {
         if seen <= 0.02 {
             return;
         }
-        let timer = self.timer_app();
+        let timer = self.timer();
         let (shown, down) = self.idle.app();
         if self.idle.is_on() || shown < 1.0 {
             let (idle, apps, services) = (&self.idle, &mut self.apps, &self.services);

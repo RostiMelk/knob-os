@@ -54,5 +54,5 @@ undo)
   ;;
 measure) exec python3 measure.py ;;
 log) esp monitor ;;
-*) sed -n '2,13p' "$0" ;;
+*) sed -n '2,12p' "$0" ;;
 esac

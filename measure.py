@@ -25,7 +25,7 @@ if os.isatty(port):
 heard, asked, start = b"", 0.0, time.time()
 while not heard.endswith(b"done\r\n") and not heard.endswith(b"done\n"):
     if b"ms per frame" not in heard and time.time() - asked > 1:
-        os.write(port, b"m")
+        os.write(port, b"m\n")
         asked = time.time()
     if time.time() - start > 180 or (b"ms per frame" not in heard and time.time() - start > 10):
         sys.exit("It doesn't answer. Is knob-os running on it?")

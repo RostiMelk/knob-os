@@ -3,7 +3,7 @@ use gfx::List;
 use crate::anim::{Spring, lerp};
 use crate::app::{App, Module};
 use crate::assets::STATIONS;
-use crate::services::{Action, Haptic, Services, Source, State};
+use crate::services::{Action, Haptic, Preferences, Services, Source, State};
 use crate::stage::{self, Carousel};
 use crate::text::Str;
 
@@ -17,13 +17,15 @@ const SMALL: f32 = 0.85;
 /// another app's business.
 pub struct AppMain {
     row: Carousel,
+    /// Until someone turns it, it's at the station from last time.
+    turned: bool,
     /// 1 while choosing, 0 while listening.
     browse: Spring,
 }
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { row: Carousel::new(), browse: Spring::new(1.0, 24.0) }
+        AppMain { row: Carousel::new(), turned: false, browse: Spring::new(1.0, 24.0) }
     }
 
     fn center(&self) -> usize {
@@ -70,6 +72,7 @@ impl App for AppMain {
         if AppMain::listening(s) {
             return false;
         }
+        self.turned = true;
         self.row.by(by);
         s.act(Action::Haptic(Haptic::Tick));
         true
@@ -89,6 +92,7 @@ impl App for AppMain {
     }
 
     fn drag(&mut self, dx: i32, _s: &mut Services) -> bool {
+        self.turned = true;
         self.row.drag(dx, self.gap());
         true
     }
@@ -116,6 +120,13 @@ impl App for AppMain {
     fn tick(&mut self, dt: u32, s: &mut Services) -> bool {
         let listening = AppMain::listening(s);
         self.browse.to = !listening as i32 as f32;
+        match AppMain::station(s) {
+            Some(i) => s.prefer(Preferences { station: i as u8, ..s.preferences }),
+            None if !self.turned && self.center() != s.preferences.station as usize % STATIONS.len() => {
+                self.row.jump(s.preferences.station as i32);
+            }
+            None => {}
+        }
         // Someone else changed the station: follow, by the shorter way round.
         if let Some(i) = AppMain::station(s)
             && listening

@@ -172,6 +172,11 @@ impl Idle {
         self.face != Face::App
     }
 
+    /// Nothing of the app is left to see.
+    pub fn covers(&self) -> bool {
+        self.is_on() && self.app().0 == 0.0
+    }
+
     pub fn face(&self) -> Face {
         self.face
     }
@@ -232,10 +237,11 @@ impl Idle {
         false
     }
 
+    /// `dt` is over all at once when nothing should move; `real` never is.
     /// `rests` is whether it should show anything at all. Under something else
     /// the hands stand still, for `covered`.
-    pub fn tick(&mut self, dt: u32, rests: bool, covered: bool, s: &Services) -> bool {
-        self.since = self.since.saturating_add(dt);
+    pub fn tick(&mut self, dt: u32, real: u32, rests: bool, covered: bool, s: &Services) -> bool {
+        self.since = self.since.saturating_add(if self.since < CHANGE_MS { dt } else { real });
         let time = s.clock.map(|c| c.ms(s.now()));
         let Some(time) = time.filter(|_| rests) else {
             self.wake();

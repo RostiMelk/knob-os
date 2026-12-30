@@ -2,7 +2,7 @@ use gfx::List;
 
 use crate::app::App;
 use crate::anim::Spring;
-use crate::services::{Action, Haptic, Services};
+use crate::services::{Action, Haptic, Preferences, Services};
 use crate::stage::{self, ORANGE};
 use crate::text::Str;
 use crate::{WHITE, assets};
@@ -11,7 +11,8 @@ const MINUTE: u32 = 60_000;
 const MAX_MINUTES: i32 = 60;
 
 pub struct AppMain {
-    minutes: i32,
+    /// As long as last time, until someone turns it.
+    minutes: Option<i32>,
     /// How many of the sixty marks are lit: the minutes being set, then the
     /// share that's left.
     lit: Spring,
@@ -19,7 +20,11 @@ pub struct AppMain {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { minutes: 5, lit: Spring::new(0.0, 24.0) }
+        AppMain { minutes: None, lit: Spring::new(0.0, 24.0) }
+    }
+
+    fn minutes(&self, s: &Services) -> i32 {
+        self.minutes.unwrap_or(s.preferences.minutes as i32)
     }
 }
 
@@ -37,7 +42,7 @@ impl App for AppMain {
             };
             t.total = t.total.max(t.left);
         } else {
-            self.minutes = (self.minutes + by).clamp(1, MAX_MINUTES);
+            self.minutes = Some((self.minutes(s) + by).clamp(1, MAX_MINUTES));
         }
         s.act(Action::Haptic(Haptic::Tick));
         true
@@ -45,7 +50,9 @@ impl App for AppMain {
 
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
         if s.timer.left == 0 {
-            s.timer.start(self.minutes as u32 * MINUTE);
+            let minutes = self.minutes(s);
+            s.prefer(Preferences { minutes: minutes as u8, ..s.preferences });
+            s.timer.start(minutes as u32 * MINUTE);
         } else if !s.timer.running && stage::LEFT.holds(x, y) {
             s.timer.dismiss();
         } else {
@@ -71,7 +78,7 @@ impl App for AppMain {
             // In steps, so it can rest in between.
             (s.timer.left as f32 / s.timer.total as f32 * 480.0) as u32 as f32 / 8.0
         } else {
-            self.minutes as f32
+            self.minutes(s) as f32
         };
         // A step that small needs no gliding, which would keep the chip awake.
         if (self.lit.to - self.lit.at).abs() <= 0.25 {
@@ -83,7 +90,7 @@ impl App for AppMain {
     fn draw(&self, l: &mut List, s: &Services) {
         stage::ticks(l, self.lit.at, ORANGE, 32);
         let idle = s.timer.left == 0;
-        stage::clock(l, stage::CLOCK_Y, if idle { self.minutes as u32 * 60 } else { s.timer.seconds_left() });
+        stage::clock(l, stage::CLOCK_Y, if idle { self.minutes(s) as u32 * 60 } else { s.timer.seconds_left() });
         if !idle && !s.timer.running {
             stage::line(l, 108, assets::TEXT_16, "Paused", WHITE, stage::QUIET);
             stage::LEFT.draw(l, "", "Cancel", None);

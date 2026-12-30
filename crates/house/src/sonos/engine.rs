@@ -24,6 +24,13 @@ const POLL_MS: u64 = 1_000;
 const IDLE_POLL_MS: u64 = 2_000;
 const LOOK_MS: u64 = 15_000;
 const RETRY_MS: u64 = 1_000;
+/// How often to ask the other rooms, while it's quiet here.
+const ROUND_MS: u64 = 4_000;
+/// Something paused may be about to go on, and whoever touched the knob isn't
+/// done with it.
+const PAUSED_MS: u64 = 60_000;
+/// Rooms chosen by hand stay for longer, even quiet ones.
+const CHOSEN_MS: u64 = 10 * 60_000;
 /// A speaker says what it did before for a moment after it's told to do
 /// something else.
 const SETTLE_MS: u64 = 600;
@@ -70,6 +77,15 @@ pub struct Sonos<'a, N, M> {
     rooms: Vec<Member>,
     /// The room the knob is for. It can be gone for a while.
     room: String,
+    /// The one it's about instead, while something plays there and nothing at
+    /// home.
+    away: Option<String>,
+    /// Until then it isn't about to go anywhere.
+    stays: u64,
+    next_round: u64,
+    /// What was last heard, and since when if it was there to hear that.
+    state: Option<State>,
+    since: Option<u64>,
     /// Who to talk to about it.
     lead: Option<Member>,
     told_rooms: Option<(Vec<String>, u8)>,
@@ -101,6 +117,11 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             rooms: Vec::new(),
             room: memory.get("room").unwrap_or_default(),
             memory,
+            away: None,
+            stays: 0,
+            next_round: 0,
+            state: None,
+            since: None,
             lead: None,
             told_rooms: None,
             online: false,
@@ -142,13 +163,15 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     /// When `tick` has something to do next.
     pub fn due(&self) -> u64 {
         let fade = self.fade.as_ref().map_or(u64::MAX, |f| f.next);
-        self.next_poll.min(self.next_look).min(fade)
+        let round = if self.state.is_some() { self.next_round } else { u64::MAX };
+        self.next_poll.min(self.next_look).min(fade).min(round)
     }
 
     pub async fn tick(&mut self, now: u64) {
         let online = self.net.address().is_some();
         if !online {
             self.online = false;
+            self.heard(None, now);
             (self.next_poll, self.next_look) = (now + POLL_MS, now + POLL_MS);
             return;
         }
@@ -162,6 +185,10 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             self.next_poll = now;
         }
         self.step_fade(now).await;
+        if self.state.is_some() && now >= self.next_round {
+            self.next_round = now + ROUND_MS;
+            self.look_around(now).await;
+        }
         if now >= self.next_poll {
             let playing = self.poll(now).await;
             self.next_poll = now + if playing { POLL_MS } else { IDLE_POLL_MS };
@@ -176,9 +203,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if self.fade.is_some() && action != Action::Pause {
             self.end_fade(!matches!(action, Action::PlayStation(_) | Action::Resume)).await;
         }
+        if !matches!(action, Action::Songs(_) | Action::Ring(_) | Action::Hush) {
+            self.stays = self.stays.max(now + PAUSED_MS);
+        }
         let mut settle = SETTLE_MS;
         match action {
             Action::PlayStation(i) => {
+                self.go(None);
                 if self.lead.is_none()
                     && let Some(first) = self.rooms.first().cloned()
                 {
@@ -215,12 +246,14 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 return self.set_volume(v, gesture).await;
             }
             Action::Group(bits) => {
+                self.stays = now + CHOSEN_MS;
                 self.group(bits).await;
                 self.next_look = now + REGROUP_MS;
                 settle = REGROUP_MS;
             }
             Action::Room(i) => {
                 let Some(room) = self.rooms.get(i as usize).cloned() else { return };
+                self.stays = now + CHOSEN_MS;
                 self.choose(&room);
                 settle = 0;
             }
@@ -234,6 +267,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     /// `uri` is Spotify's own. The household's Spotify plays it, so nobody has
     /// to be signed in here.
     pub async fn play_list(&mut self, list: &List, now: u64) {
+        self.stays = self.stays.max(now + PAUSED_MS);
+        self.go(None);
         if self.lead.is_none()
             && let Some(first) = self.rooms.first().cloned()
         {
@@ -293,7 +328,82 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     }
 
     async fn player(&self) -> Option<Player> {
-        Player::parse(&self.ask(&TRANSPORT, "GetTransportInfo", "").await.ok()?)
+        self.player_of(self.lead.as_ref()?).await
+    }
+
+    async fn player_of(&self, lead: &Member) -> Option<Player> {
+        Player::parse(&call(self.net, lead.at, &TRANSPORT, "GetTransportInfo", "").await.ok()?)
+    }
+
+    /// Whether something plays there that has an app here. A TV hasn't.
+    async fn plays(&self, lead: &Member) -> bool {
+        if !matches!(self.player_of(lead).await, Some(Player::Playing | Player::Changing)) {
+            return false;
+        }
+        let Ok(position) = call(self.net, lead.at, &TRANSPORT, "GetPositionInfo", "").await else { return false };
+        matches!(Now::parse(&position, lead.at, self.stations).source, Source::Station(_) | Source::Spotify)
+    }
+
+    /// Who runs the group a room is in.
+    fn lead_of(&self, room: &str) -> Option<&Member> {
+        let room = self.members.iter().find(|m| m.id == room)?;
+        self.members.iter().find(|m| m.id == room.lead).or(Some(room))
+    }
+
+    /// It's about another room from here on, or about its own again.
+    fn go(&mut self, away: Option<String>) {
+        if self.away == away {
+            return;
+        }
+        self.away = away;
+        self.lead = self.lead_of(self.away.as_ref().unwrap_or(&self.room)).cloned();
+        self.lined_up = Default::default();
+        (self.state, self.since, self.silent, self.next_poll) = (None, None, 0, 0);
+        self.tell_rooms();
+    }
+
+    fn heard(&mut self, state: Option<State>, now: u64) {
+        if self.state != state {
+            self.since = self.state.map(|_| now);
+            self.state = state;
+        }
+    }
+
+    /// While its own room is quiet it goes where something plays, and comes
+    /// back once that's over or something plays at home.
+    async fn look_around(&mut self, now: u64) {
+        let turning = self.turned.is_some_and(|t| now - t <= GESTURE_MS);
+        if self.room.is_empty() || self.fade.is_some() || turning || now < self.stays {
+            return;
+        }
+        let home = self.lead_of(&self.room).cloned();
+        if self.away.is_some()
+            && let Some(home) = &home
+            && self.plays(home).await
+        {
+            return self.go(None);
+        }
+        let over = match self.state {
+            Some(State::Playing | State::Loading) => false,
+            Some(State::Paused) => self.since.is_none_or(|t| now - t > PAUSED_MS),
+            _ => true,
+        };
+        if !over {
+            return;
+        }
+        let here = self.lead.as_ref().map(|l| l.id.clone());
+        let others: Vec<Member> = self
+            .rooms
+            .iter()
+            .filter(|m| m.id == m.lead && Some(&m.id) != here.as_ref() && Some(&m.id) != home.as_ref().map(|h| &h.id))
+            .cloned()
+            .collect();
+        for lead in others {
+            if self.plays(&lead).await {
+                return self.go(Some(lead.id));
+            }
+        }
+        self.go(None);
     }
 
     /// Reads who's there and who plays with whom.
@@ -319,10 +429,10 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 self.choose(&m);
             }
         }
-        self.lead = self.members.iter().find(|m| m.id == self.room).map(|room| {
-            let lead = self.members.iter().find(|m| m.id == room.lead).unwrap_or(room);
-            lead.clone()
-        });
+        if self.away.as_ref().is_some_and(|a| self.lead_of(a).is_none()) {
+            self.go(None);
+        }
+        self.lead = self.lead_of(self.away.as_ref().unwrap_or(&self.room)).cloned();
         if let Some(lead) = &self.lead {
             self.memory.set("speaker", &format!("{}", lead.at.ip()));
         }
@@ -347,6 +457,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     }
 
     fn choose(&mut self, m: &Member) {
+        self.away = None;
         self.room = m.id.clone();
         self.memory.set("room", &m.id);
         self.lead = self.members.iter().find(|l| l.id == m.lead).or(Some(m)).cloned();
@@ -399,7 +510,14 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         for m in leaving {
             _ = call(self.net, m.at, &TRANSPORT, "BecomeCoordinatorOfStandaloneGroup", "").await;
         }
-        if !wanted.iter().any(|m| m.id == self.room) {
+        let has = |id: &str| wanted.iter().any(|m| m.id == id);
+        if has(&self.room) {
+            self.away = None;
+        } else if let Some(away) = &mut self.away {
+            if !has(away) {
+                *away = first.id.clone();
+            }
+        } else {
             self.room = first.id.clone();
             self.memory.set("room", &self.room);
         }
@@ -454,6 +572,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         else {
             self.silent += 1;
             if self.silent == 3 {
+                self.heard(Some(State::Stopped), now);
                 self.source = Source::Nothing;
                 self.news.push(News::State(State::Stopped));
                 self.next_look = now;
@@ -480,9 +599,11 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         };
         if state == State::Stopped || track.source == Source::Nothing {
             self.source = Source::Nothing;
+            self.heard(Some(State::Stopped), now);
             self.news.push(News::State(State::Stopped));
             return false;
         }
+        self.heard(Some(state), now);
         if !track.known() {
             track.title = track.from.into();
         }
@@ -494,8 +615,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if art.is_none() && !track.art.is_empty() {
             self.wanted = Some(track.art);
         }
-        self.news.push(News::Track { source: track.source, title: track.title, by: track.by, art, length: track.length });
-        self.news.push(News::State(state));
+        self.news.push(News::Track { source: track.source, title: track.title, by: track.by, art, length: track.length, state });
         matches!(state, State::Playing | State::Loading)
     }
 
@@ -546,13 +666,16 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     async fn ring(&mut self, bits: u8) {
         self.hush().await;
         let Some(ours) = self.net.address() else { return };
+        // It's for whoever is at the knob, wherever the music is.
+        let home = self.lead_of(&self.room).filter(|_| self.away.is_some()).map(|l| l.id.clone());
+        let rings = |i: usize, m: &Member| home.as_ref().map_or(bits >> i & 1 == 1, |home| m.lead == *home);
         let volume = self.volume.max(RING_VOLUME);
         let body = format!(
             "{{\"name\":\"Timer\",\"appId\":\"knob-os\",\"clipType\":\"CUSTOM\",\"priority\":\"HIGH\",\
              \"volume\":{volume},\"streamUrl\":\"{}\"}}",
             (self.chime)(ours)
         );
-        for (_, m) in self.rooms.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1) {
+        for (_, m) in self.rooms.iter().enumerate().filter(|(i, m)| rings(*i, m)) {
             let url = clips(m.at, &m.id);
             let ask = Ask {
                 method: "POST",

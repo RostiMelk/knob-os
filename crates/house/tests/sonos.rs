@@ -23,7 +23,10 @@ fn rooms(news: &[News]) -> Option<(Vec<String>, u8)> {
 }
 
 fn state(news: &[News]) -> Option<State> {
-    news.iter().rev().find_map(|n| if let News::State(s) = n { Some(*s) } else { None })
+    news.iter().rev().find_map(|n| match n {
+        News::State(s) | News::Track { state: s, .. } => Some(*s),
+        _ => None,
+    })
 }
 
 fn track(news: &[News]) -> Option<(Source, String, String)> {
@@ -420,4 +423,91 @@ fn a_household_without_spotify_keeps_its_queue_and_says_so() {
     block_on(t.sonos.play_list(&list(Kind::Playlist, "spotify:playlist:abc"), t.now));
     assert!(home.asked.borrow().iter().all(|a| a.contains("AddURIToQueue")));
     assert!(t.sonos.news().iter().any(|n| matches!(n, News::Refused)));
+}
+
+fn plays(home: &Household, i: usize, uri: &str) {
+    let s = &mut home.speakers.borrow_mut()[i];
+    (s.player, s.uri, s.about) = ("PLAYING", uri.into(), song("Vossabrygg", "Terje"));
+}
+
+const KITCHEN: u8 = 0b011;
+const OFFICE: u8 = 0b100;
+
+#[test]
+fn it_picks_up_what_plays_elsewhere_while_its_own_room_is_quiet() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(1_000);
+    plays(&home, 3, SPOTIFY);
+    let news = t.wait(6_000);
+    assert_eq!(rooms(&news).unwrap().1, OFFICE);
+    assert_eq!(track(&news).unwrap().1, "Vossabrygg");
+    t.asked();
+    t.perform(Action::Skip(1));
+    assert_eq!(t.asked(), ["Office Next"]);
+    // The kitchen is still the one it's for.
+    assert_eq!(notes.get("room").unwrap(), "K1");
+    t.wait(61_000);
+    plays(&home, 0, SPOTIFY);
+    assert_eq!(rooms(&t.wait(6_000)).unwrap().1, KITCHEN);
+}
+
+#[test]
+fn it_comes_home_when_that_is_over() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    plays(&home, 3, SPOTIFY);
+    let mut t = Try::new(&home, &notes);
+    assert_eq!(rooms(&t.wait(1_000)).unwrap().1, OFFICE, "at once when it starts");
+    home.speakers.borrow_mut()[3].player = "PAUSED_PLAYBACK";
+    assert!(rooms(&t.wait(30_000)).is_none(), "a pause is no end yet");
+    assert_eq!(rooms(&t.wait(40_000)).unwrap().1, KITCHEN);
+}
+
+#[test]
+fn what_is_started_here_plays_at_home_and_the_other_room_keeps_its_music() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    plays(&home, 3, SPOTIFY);
+    let mut t = Try::new(&home, &notes);
+    t.wait(1_000);
+    t.asked();
+    t.perform(Action::PlayStation(2));
+    assert!(t.asked().iter().all(|a| a.starts_with("Kitchen ")));
+    let news = t.wait(5_000);
+    assert_eq!((rooms(&news).unwrap().1, track(&news).unwrap().0), (KITCHEN, Source::Station(2)));
+    assert_eq!(home.speakers.borrow()[3].player, "PLAYING");
+}
+
+#[test]
+fn a_timer_rings_at_home_wherever_the_music_is() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    plays(&home, 3, SPOTIFY);
+    let mut t = Try::new(&home, &notes);
+    t.wait(1_000);
+    t.asked();
+    t.perform(Action::Ring(OFFICE));
+    assert_eq!(t.asked(), ["Bathroom clip", "Kitchen clip"]);
+}
+
+#[test]
+fn a_room_chosen_by_hand_stays_and_a_tv_is_nothing_to_go_to() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    plays(&home, 3, "x-sonos-htastream:O1:spdif");
+    let mut t = Try::new(&home, &notes);
+    assert_eq!(rooms(&t.wait(20_000)).unwrap().1, KITCHEN);
+    plays(&home, 3, SPOTIFY);
+    t.perform(Action::Room(1));
+    assert!(rooms(&t.wait(60_000)).is_none());
+}
+
+#[test]
+fn rooms_joined_from_afar_do_not_become_its_own() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    plays(&home, 3, SPOTIFY);
+    let mut t = Try::new(&home, &notes);
+    t.wait(1_000);
+    // The kitchen joins the office: that's home, with music.
+    t.perform(Action::Group(0b110));
+    let news = t.wait(5_000);
+    assert_eq!(rooms(&news).unwrap().1, 0b110);
+    assert_eq!((notes.get("room").unwrap(), track(&news).unwrap().1), ("K1".into(), "Vossabrygg".into()));
 }

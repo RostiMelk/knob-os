@@ -1,4 +1,4 @@
-use shell::services::{Account, Clock, Listed, MAX_SONGS, Power, Sky, first_song, Source, State, Weather};
+use shell::services::{Account, Clock, Listed, MAX_SONGS, Power, Preferences, Sky, first_song, Source, State, Weather};
 use shell::gfx::list::Shape;
 use shell::gfx::{Code, List, Rect};
 use shell::{Access, Action, Event, Input, Module, Modules, Network, Own, Progress, Shell, View};
@@ -72,7 +72,7 @@ impl Hand {
 
     fn actions(&mut self) -> Vec<Action> {
         std::iter::from_fn(|| self.shell.services.take_action())
-            .filter(|a| !matches!(a, Action::Haptic(_)))
+            .filter(|a| !matches!(a, Action::Haptic(_) | Action::Prefer(_)))
             .collect()
     }
 }
@@ -197,7 +197,7 @@ fn a_timer_rings_over_any_app_until_tapped() {
 #[test]
 fn a_fast_spin_sends_only_the_last_volume() {
     let mut h = Hand::new("spotify,sonos");
-    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, length: 0 });
+    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, length: 0, state: State::Playing });
     h.shell.event(Event::Volume(20));
     for _ in 0..40 {
         h.shell.input(Input::Turn(1));
@@ -526,7 +526,7 @@ fn a_short_flick_changes_station_and_a_drag_brought_back_does_not() {
 
     let mut h = Hand::new("spotify,sonos");
     h.shell.open(Module::Spotify);
-    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100 });
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing });
     h.actions();
     h.shell.input(Input::Down { x: 180, y: 180 });
     for x in (50..180).rev().step_by(16).chain((50..=180).step_by(16)).chain([180]) {
@@ -558,7 +558,7 @@ fn a_long_list_of_speakers_follows_the_finger() {
 fn when_the_next_song_never_comes_the_old_one_returns() {
     let mut h = Hand::new("spotify,sonos");
     h.shell.open(Module::Spotify);
-    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100 });
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing });
     h.drag(-70, 0, 130);
     h.actions();
     h.wait(5000);
@@ -570,7 +570,7 @@ fn when_the_next_song_never_comes_the_old_one_returns() {
 #[test]
 fn a_song_paused_long_ago_does_not_hold_on_to_the_knob() {
     let mut h = Hand::new("radio,sonos,spotify");
-    let song = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100 };
+    let song = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing };
     h.shell.event(song);
     h.shell.event(Event::State(State::Paused));
     for _ in 0..200 {
@@ -591,7 +591,7 @@ fn a_song_paused_long_ago_does_not_hold_on_to_the_knob() {
 #[test]
 fn when_the_speaker_has_nothing_left_neither_has_the_knob() {
     let mut h = Hand::new("sonos,spotify");
-    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100 });
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing });
     h.shell.event(Event::State(State::Stopped));
     assert_eq!(h.shell.services.playback.source, Source::Nothing);
 }
@@ -708,7 +708,7 @@ fn an_alarm_over_an_open_sheet_leaves_it_something_to_stand_on() {
     }
 }
 
-const SONG: Event = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100 };
+const SONG: Event = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing };
 const LUNCH: Clock = Clock { since_midnight: 12 * 3_600_000, weekday: 2, day: 30, told: 0 };
 
 fn sunny() -> Weather {
@@ -790,7 +790,7 @@ fn a_tap_or_a_real_turn_wakes_it_and_a_bump_does_not() {
 #[test]
 fn music_that_starts_elsewhere_opens_its_app_but_a_tv_does_not() {
     let mut h = left_alone();
-    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, length: 0 });
+    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, length: 0, state: State::Playing });
     h.shell.event(Event::State(State::Playing));
     h.wait(1000);
     assert_eq!(h.shell.view(), View::Idle);
@@ -828,7 +828,7 @@ fn the_light_goes_down_when_nobody_looks_and_up_for_a_finger_or_a_timer() {
 fn a_title_too_long_to_keep_is_still_the_same_song() {
     let mut h = Hand::new("spotify");
     let title = "La la la ".repeat(20);
-    let song = Event::Track { source: Source::Spotify, title: &title, by: "B", art: None, length: 100 };
+    let song = Event::Track { source: Source::Spotify, title: &title, by: "B", art: None, length: 100, state: State::Playing };
     h.shell.event(song);
     let songs = h.shell.services.playback.songs;
     h.shell.event(song);
@@ -1030,8 +1030,8 @@ fn turning_sets_how_bright_it_is_and_it_shows_at_once() {
     h.shell.input(Input::Turn(-3));
     h.wait(300);
     assert_eq!(h.shell.light(), 65);
-    let Some(Action::Prefer(p)) = h.actions().pop() else { panic!() };
-    assert_eq!(p.light, 65);
+    let kept = std::iter::from_fn(|| h.shell.services.take_action()).find_map(|a| if let Action::Prefer(p) = a { Some(p) } else { None });
+    assert_eq!(kept.unwrap().light, 65);
     h.shell.input(Input::Turn(-100));
     h.wait(300);
     assert_eq!(h.shell.light(), 5, "never off");
@@ -1050,4 +1050,142 @@ fn without_a_reading_there_is_no_battery_in_the_list() {
     h.shell.input(Input::Turn(1));
     h.wait(300);
     assert_eq!(h.shell.light(), 85);
+}
+
+fn starts(h: &mut Hand, track: Event) {
+    h.shell.event(track);
+    h.shell.event(Event::State(State::Playing));
+}
+
+#[test]
+fn what_already_plays_is_in_front_from_the_start() {
+    let mut h = Hand::new("radio,sonos,spotify");
+    starts(&mut h, SONG);
+    h.wait(500);
+    assert_eq!(h.shell.front(), Module::Spotify);
+}
+
+#[test]
+fn music_waits_for_whoever_is_using_something_else() {
+    let mut h = Hand::new("radio,sonos,spotify,timer");
+    h.shell.open(Module::Settings);
+    h.shell.input(Input::Turn(1));
+    h.wait(1000);
+    starts(&mut h, SONG);
+    for _ in 0..5 {
+        h.wait(3000);
+        assert_eq!(h.shell.front(), Module::Settings);
+        h.shell.input(Input::Turn(1));
+    }
+    h.wait(6000);
+    assert_eq!(h.shell.front(), Module::Spotify);
+}
+
+#[test]
+fn it_goes_back_to_what_plays_once_they_are_done() {
+    let mut h = Hand::new("radio,sonos,spotify,timer");
+    starts(&mut h, SONG);
+    h.wait(500);
+    h.shell.open(Module::Settings);
+    h.shell.input(Input::Turn(1));
+    h.wait(15_000);
+    assert_eq!(h.shell.front(), Module::Settings);
+    h.wait(6_000);
+    assert_eq!(h.shell.front(), Module::Spotify);
+    // A timer that runs is worth watching.
+    h.shell.open(Module::Timer);
+    h.wait(300);
+    h.tap();
+    h.wait(40_000);
+    assert_eq!(h.shell.front(), Module::Timer);
+}
+
+#[test]
+fn nobody_wakes_up_in_the_settings() {
+    let mut h = Hand::new("radio,sonos,spotify,timer");
+    h.shell.event(Event::Preferences(Preferences { app: Some(Module::Spotify), ..Preferences::DEFAULT }));
+    h.shell.event(Event::Time(LUNCH));
+    assert_eq!(h.shell.front(), Module::Spotify, "as it was before it went off");
+    h.shell.open(Module::Settings);
+    h.wait(25_000);
+    assert_eq!(h.shell.view(), View::Idle);
+    h.tap();
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Spotify));
+}
+
+#[test]
+fn it_offers_the_station_and_the_timer_from_last_time() {
+    let mut h = Hand::new("radio,sonos,timer");
+    h.shell.event(Event::Preferences(Preferences { station: 4, minutes: 12, ..Preferences::DEFAULT }));
+    h.wait(300);
+    h.tap();
+    assert_eq!(h.actions(), [Action::PlayStation(4)]);
+    h.shell.open(Module::Timer);
+    h.wait(300);
+    h.tap();
+    assert_eq!(h.shell.services.timer.total, 12 * 60_000);
+}
+
+#[test]
+fn no_letter_loses_its_top_or_its_sides() {
+    use shell::assets::*;
+    use shell::gfx::Font;
+    let letters = (' '..='~').chain("ÄÅÆÉÖØÜßàåçéñöøüý–—‘’“”…€°".chars());
+    for font in [TEXT_16, TEXT_18, TEXT_22, TITLE_28, DEGREES] {
+        for c in letters.clone() {
+            let (ink, wide) = (font.ink(c), font.measure(&c.to_string()));
+            assert!(ink.x0 >= -Font::LEAN && ink.x1 <= wide + Font::LEAN, "{c}: {ink:?} of {wide}");
+            assert!(ink.y0 >= -Font::LEAN && ink.y1 <= font.line_height(), "{c}: {ink:?} of {}", font.line_height());
+        }
+    }
+}
+
+#[test]
+fn a_song_that_is_only_paused_leaves_the_clock_up() {
+    let mut h = left_alone();
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Paused });
+    h.wait(3000);
+    assert_eq!(h.shell.view(), View::Idle);
+}
+
+#[test]
+fn the_clock_takes_its_time_without_motion_too() {
+    let mut h = left_alone();
+    h.shell.services.preferences.calm = true;
+    // Only the clock has hands.
+    let hands = |h: &mut Hand| {
+        let mut l = Box::new(List::new());
+        h.shell.draw(&mut l);
+        l.cmds().iter().any(|c| matches!(c.shape, Shape::Bar { .. }))
+    };
+    let mut changes = 0;
+    let mut was = hands(&mut h);
+    for _ in 0..100 {
+        h.wait(300);
+        let now = hands(&mut h);
+        changes += (now != was) as u32;
+        was = now;
+    }
+    assert!((1..=3).contains(&changes), "{changes} in half a minute");
+}
+
+#[test]
+fn a_timer_shows_while_it_rests_whichever_app_was_open() {
+    let mut h = Hand::new("radio,sonos,timer,assistant");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::SetTimer(600));
+    h.hold();
+    h.tap();
+    h.wait(40_000);
+    assert_eq!(h.shell.view(), View::Idle);
+    let mut l = Box::new(List::new());
+    h.shell.draw(&mut l);
+    assert!(l.cmds().iter().filter(|c| matches!(c.shape, Shape::Text { .. })).count() > 60, "all of its marks");
+}
+
+#[test]
+fn the_bar_is_tapped_where_it_is_seen() {
+    let mut h = Hand::new("timer");
+    h.tap_at(180, 308);
+    assert!(!h.shell.services.timer.running);
 }

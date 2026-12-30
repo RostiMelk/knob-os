@@ -17,7 +17,7 @@ pub enum News {
     Rooms(Vec<String>, u8),
     Volume(u8),
     State(State),
-    Track { source: Source, title: String, by: String, art: Option<Image>, length: u32 },
+    Track { source: Source, title: String, by: String, art: Option<Image>, length: u32, state: State },
     Around([Option<Image>; 2]),
     Level(u8),
     Heard(String),
@@ -149,8 +149,8 @@ fn deliver(shell: &mut Shell, news: News) {
         }
         News::Volume(v) => Event::Volume(*v),
         News::State(s) => Event::State(*s),
-        News::Track { source, title, by, art, length } => {
-            Event::Track { source: *source, title, by, art: *art, length: *length }
+        News::Track { source, title, by, art, length, state } => {
+            Event::Track { source: *source, title, by, art: *art, length: *length, state: *state }
         }
         News::Around(covers) => Event::Around(*covers),
         News::Level(v) => Event::Level(*v),

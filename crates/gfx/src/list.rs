@@ -310,8 +310,8 @@ impl List {
         };
         let y = y + self.offset.1;
         let hash = text.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
-        // Side bearings can lean a glyph a little past its box.
-        let mut bounds = Rect { x0: x - 3, y0: y, x1: x + width + 3, y1: y + font.line_height() };
+        let mut bounds =
+            Rect { x0: x - Font::LEAN, y0: y - Font::LEAN, x1: x + width + Font::LEAN, y1: y + font.line_height() };
         let zoom = self.zoom.size;
         let (x, y) = if self.zoom == Zoom::NONE {
             (x, y)

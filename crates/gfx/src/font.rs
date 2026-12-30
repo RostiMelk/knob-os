@@ -77,6 +77,10 @@ impl Font {
         &self.data[from..from + (g.w as usize).div_ceil(2) * g.h as usize]
     }
 
+    /// How far ink can lean out of its line, at the sides and on top: rings on
+    /// capitals do.
+    pub const LEAN: i32 = 5;
+
     /// Width in pixels.
     pub fn measure(&self, text: &str) -> i32 {
         let sum: i32 = text.chars().map(|c| self.glyph(c).advance as i32).sum();

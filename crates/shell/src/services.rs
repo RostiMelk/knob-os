@@ -3,7 +3,7 @@
 use gfx::{Code, Image};
 
 use crate::assets::{STATIONS, TEXT_16};
-use crate::app::{Ability, Modules};
+use crate::app::{Ability, Module, Modules};
 use crate::setup::{Network, Own, Progress};
 use crate::stage::PLAIN;
 use crate::text::{Str, fit};
@@ -63,8 +63,8 @@ pub enum Event<'a> {
     Rooms(&'a [&'a str], u8),
     Volume(u8),
     State(State),
-    /// Something started playing. Saying it again changes nothing.
-    Track { source: Source, title: &'a str, by: &'a str, art: Option<Image>, length: u32 },
+    /// What's on. Saying it again changes nothing.
+    Track { source: Source, title: &'a str, by: &'a str, art: Option<Image>, length: u32, state: State },
     /// The covers of the songs before and after, where known. Send it after
     /// `Track`, which forgets them.
     Around([Option<Image>; 2]),
@@ -304,7 +304,27 @@ pub struct Playback {
 impl Playback {
     /// There's something to see here: a TV that's on isn't.
     pub fn shows(&self) -> bool {
-        matches!(self.state, State::Playing | State::Loading) && matches!(self.source, Source::Station(_) | Source::Spotify)
+        self.on() && matches!(self.source, Source::Station(_) | Source::Spotify)
+    }
+
+    fn on(&self) -> bool {
+        matches!(self.state, State::Playing | State::Loading)
+    }
+
+    fn turn(&mut self, state: State, now: u32) {
+        let was_on = self.on();
+        self.state = state;
+        if state == State::Stopped {
+            // There's nothing left to resume.
+            self.source = Source::Nothing;
+            self.art = None;
+        }
+        if was_on && !self.on() {
+            self.quiet_since = now;
+        }
+        if self.on() || now.wrapping_sub(self.quiet_since) <= LINGER_MS {
+            self.tint = self.shade();
+        }
     }
 
     fn shade(&self) -> u16 {
@@ -392,17 +412,22 @@ impl Power {
     }
 }
 
-/// How they like it.
+/// How they like it, and what they used last.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Preferences {
     /// How bright the screen is with someone there, in percent.
     pub light: u8,
     /// Things change place at once instead of moving there.
     pub calm: bool,
+    /// Whose music was on.
+    pub app: Option<Module>,
+    pub station: u8,
+    /// How long the timer was.
+    pub minutes: u8,
 }
 
 impl Preferences {
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false };
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, app: None, station: 0, minutes: 5 };
 }
 
 /// Something of the shell's that an app has a way to.
@@ -500,8 +525,19 @@ impl Services {
     }
 
     pub fn prefer(&mut self, preferences: Preferences) {
-        self.preferences = preferences;
-        self.act(Action::Prefer(preferences));
+        if self.preferences != preferences {
+            self.preferences = preferences;
+            self.act(Action::Prefer(preferences));
+        }
+    }
+
+    /// The app for what's on, or paused.
+    pub fn music_app(&self) -> Option<Module> {
+        self.modules.find(match self.playback.source {
+            Source::Station(_) => "radio",
+            Source::Spotify => "spotify",
+            Source::Nothing | Source::Other => return None,
+        })
     }
 
     /// The next thing for the host to do.
@@ -522,29 +558,15 @@ impl Services {
                 p.group = group;
             }
             Event::Volume(v) => p.volume = v.min(100),
-            Event::State(s) => {
-                let on = |s| matches!(s, State::Playing | State::Loading);
-                if on(p.state) && !on(s) {
-                    p.quiet_since = now;
-                }
-                p.state = s;
-                if s == State::Stopped {
-                    // There's nothing left to resume.
-                    p.source = Source::Nothing;
-                    p.art = None;
-                }
-                p.tint = p.shade();
-            }
-            Event::Track { source, title, by, art, length }
+            Event::State(state) => p.turn(state, now),
+            Event::Track { source, title, by, art, length, state }
                 if p.source == source && p.title.as_str() == Str::<96>::from(title).as_str() && p.by.as_str() == Str::<96>::from(by).as_str() =>
             {
                 p.length = length;
-                if p.art != art {
-                    p.art = art;
-                    p.tint = p.shade();
-                }
+                p.art = art;
+                p.turn(state, now);
             }
-            Event::Track { source, title, by, art, length } => {
+            Event::Track { source, title, by, art, length, state } => {
                 p.source = source;
                 p.title = Str::from(title);
                 p.by = Str::from(by);
@@ -553,8 +575,7 @@ impl Services {
                 p.songs = p.songs.wrapping_add(1);
                 p.length = length;
                 p.played = 0;
-                p.state = State::Playing;
-                p.tint = p.shade();
+                p.turn(state, now);
             }
             Event::Around(covers) => p.around = covers,
             Event::Level(v) => self.assistant.level = v,
@@ -623,9 +644,7 @@ impl Services {
             }
             Event::Refused => {
                 self.music.refused = true;
-                p.state = State::Stopped;
-                p.source = Source::Nothing;
-                p.art = None;
+                p.turn(State::Stopped, now);
             }
             Event::Weather(Some(w)) => {
                 let shade = match (w.image, &self.weather) {
@@ -674,7 +693,7 @@ impl Services {
             self.act(Action::Haptic(Haptic::Alarm));
         }
         let p = &mut self.playback;
-        if !matches!(p.state, State::Playing | State::Loading) && now.wrapping_sub(p.quiet_since) > LINGER_MS {
+        if !p.on() && now.wrapping_sub(p.quiet_since) > LINGER_MS {
             p.tint = PLAIN;
         }
     }
@@ -699,17 +718,15 @@ impl Services {
     pub fn play_station(&mut self, i: usize) {
         let s = &STATIONS[i];
         self.event(
-            Event::Track { source: Source::Station(i), title: s.name, by: "", art: None, length: 0 },
+            Event::Track { source: Source::Station(i), title: s.name, by: "", art: None, length: 0, state: State::Loading },
             self.now,
         );
-        self.playback.state = State::Loading;
         self.act(Action::PlayStation(i));
     }
 
     pub fn play_list(&mut self, i: usize) {
         let Playlist { title, art, .. } = self.music.lists[i];
-        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: "", art, length: 0 }, self.now);
-        self.playback.state = State::Loading;
+        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: "", art, length: 0, state: State::Loading }, self.now);
         self.music.refused = false;
         self.queue.of = 0;
         self.act(Action::PlayList(i as u8));
@@ -730,8 +747,7 @@ impl Services {
     pub fn play_song(&mut self, i: usize) {
         let Some(&Song { title, by, cover }) = self.queue.song(i) else { return };
         let art = cover.and_then(|c| c.large);
-        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: by.as_str(), art, length: 0 }, self.now);
-        self.playback.state = State::Loading;
+        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: by.as_str(), art, length: 0, state: State::Loading }, self.now);
         self.queue.at = i;
         self.act(Action::PlaySong(i));
     }
@@ -739,13 +755,11 @@ impl Services {
     pub fn toggle(&mut self) {
         match self.playback.state {
             State::Playing | State::Loading => {
-                self.playback.state = State::Paused;
-                self.playback.quiet_since = self.now;
+                self.playback.turn(State::Paused, self.now);
                 self.act(Action::Pause);
             }
             State::Paused => {
-                self.playback.state = State::Playing;
-                self.playback.tint = self.playback.shade();
+                self.playback.turn(State::Playing, self.now);
                 self.act(Action::Resume);
             }
             State::Stopped => {}

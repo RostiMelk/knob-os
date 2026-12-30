@@ -337,7 +337,7 @@ impl Home {
             return;
         }
         let (title, by, length) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[self.song] };
-        shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song), length });
+        shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song), length, state: State::Playing });
         shell.event(Event::Around([SONGS.len() - 1, 1].map(|by| art(self.song + by))));
         shell.event(Event::Queue { at: self.song, of: self.queued() });
     }
@@ -440,7 +440,7 @@ impl Home {
                 }
                 Outcome::Station(i) => {
                     let title = STATIONS[i].name;
-                    shell.event(Event::Track { source: Source::Station(i), title, by: "", art: None, length: 0 });
+                    shell.event(Event::Track { source: Source::Station(i), title, by: "", art: None, length: 0, state: State::Playing });
                     shell.event(Event::Reply(talk.reply));
                 }
                 Outcome::Confused => shell.event(Event::Failed(talk.reply)),

@@ -197,8 +197,9 @@ pub fn bar(l: &mut List, r: i32, shown: f32) {
     }
 }
 
-pub fn on_bar(x: i32, y: i32) -> bool {
-    (x - MID).abs() < 70 && y > MID + BAR_R - 26
+/// `r` is where it was drawn.
+pub fn on_bar(x: i32, y: i32, r: i32) -> bool {
+    (x - MID).abs() < 70 && y > MID + r - 26
 }
 
 pub fn on_pill(x: i32, y: i32) -> bool {
