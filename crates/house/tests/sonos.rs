@@ -1,7 +1,7 @@
 #[allow(dead_code)]
 mod common;
 
-use common::{ALBUM, Household, EPISODE, LIKED_SONGS, Notes, PLAYLIST, Try, speaker};
+use common::{ALBUM, FROM_THE_THIRD, Household, EPISODE, LIKED_SONGS, Notes, PLAYLIST, Try, speaker};
 use embassy_futures::block_on;
 use house::link::{Front, News, outdated};
 use house::sonos::{self, Now, station_uri};
@@ -271,6 +271,34 @@ fn the_timer_rings_on_every_speaker_in_a_group() {
     t.perform(Order::Hush);
     assert_eq!(t.asked(), ["Bathroom hush", "Kitchen hush"]);
     assert!(!t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
+}
+
+#[test]
+fn an_answer_is_only_for_who_asked() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    // Not in the bathroom, which plays the same.
+    t.perform(Order::Say);
+    assert_eq!(t.asked(), ["Kitchen clip"]);
+    t.perform(Order::Hush);
+    assert_eq!(t.asked(), ["Kitchen hush"]);
+    // The words are on the screen, so nobody minds.
+    home.speakers.borrow_mut().iter_mut().for_each(|s| s.takes_clips = false);
+    t.perform(Order::Say);
+    assert!(!t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
+}
+
+#[test]
+fn a_song_starts_its_album_from_there() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    t.perform(Order::PlayList(FROM_THE_THIRD));
+    let asked = t.asked();
+    let at = |what: &str| asked.iter().position(|a| a.starts_with(what)).unwrap_or_else(|| panic!("{what} isn't in {asked:?}"));
+    assert_eq!(asked[at("Kitchen Seek")], "Kitchen Seek 3");
+    assert!(at("Kitchen SetAVTransportURI") < at("Kitchen Seek") && at("Kitchen Seek") < at("Kitchen Play"));
 }
 
 #[test]

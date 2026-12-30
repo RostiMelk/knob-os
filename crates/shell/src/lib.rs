@@ -55,7 +55,7 @@ use sheet::Page;
 use stage::Dial;
 pub use sounds::Sound;
 pub use stations::Station;
-pub use text::Str;
+pub use text::{DAYS, Str};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Input {

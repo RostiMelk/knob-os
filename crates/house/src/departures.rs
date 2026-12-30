@@ -17,6 +17,7 @@ use embassy_time::{Duration, Timer};
 use shell::gfx::rgb;
 use shell::{Event, MAX_LEAVING, MAX_NEXT, MAX_STOPS};
 
+use crate::assistant::pick;
 use crate::form::field;
 use crate::link::{News, asked, tell};
 use crate::memory::{pack, unpack};
@@ -25,6 +26,7 @@ use crate::pages::{Reply, Request, html, searching};
 use crate::{Key, Memory, json, qr};
 
 pub const PAGE: &str = "/stops";
+const DAY: u32 = 24 * 60 * 60_000;
 const TIMETABLE: &str = "https://api.entur.io/journey-planner/v3/graphql";
 /// They want to know which program is asking.
 const WHO: (&str, &str) = ("ET-Client-Name", "knob-os");
@@ -65,6 +67,28 @@ impl Board {
 
     fn with<R>(&self, f: impl FnOnce(&mut Vec<Stop>) -> R) -> R {
         self.stops.lock(|s| f(&mut s.borrow_mut()))
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.with(|all| all.iter().map(|s| s.name.clone()).collect())
+    }
+
+    /// What leaves next, for the assistant. With no such stop it's from the
+    /// first one.
+    pub async fn soon(&self, net: &impl Net, name: &str) -> String {
+        const MOST: usize = 12;
+        let stop = self.with(|all| all.get(pick(name, all.iter().map(|s| s.name.as_str())).unwrap_or(0)).cloned());
+        let Some(stop) = stop else { return "They haven't chosen any stops yet.".into() };
+        let Some(all) = look(net, &stop).await else { return "The timetable doesn't answer.".into() };
+        let mut soon: Vec<_> = all.iter().filter_map(|l| Some((l.at[0]?, l))).collect();
+        // Right after midnight comes after right before it.
+        let first = all.iter().filter_map(|l| l.at[0]).max().unwrap_or(0);
+        soon.sort_by_key(|(at, _)| if first - at > DAY / 2 { at + DAY } else { *at });
+        let one = |(_, l): &(u32, &Leaves)| {
+            let times = l.at.iter().flatten().map(|at| format!("{:02}:{:02}", at / 3_600_000, at / 60_000 % 60));
+            format!("{} to {} at {}", l.line, l.to, times.collect::<Vec<_>>().join(", "))
+        };
+        format!("From {}: {}.", stop.name, soon.iter().take(MOST).map(one).collect::<Vec<_>>().join("; "))
     }
 
     pub fn answer(&self, ask: &Request) -> Reply {

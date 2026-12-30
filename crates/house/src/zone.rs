@@ -151,3 +151,10 @@ impl Date {
         }
     }
 }
+
+/// `2026-12-30T18:04:59.123Z`, in seconds since 1970.
+pub fn moment(text: &str) -> Option<i64> {
+    let part = |range: core::ops::Range<usize>| text.get(range)?.parse::<u8>().ok();
+    let day = days(text.get(..4)?.parse().ok()?, part(5..7)?, part(8..10)?);
+    Some(((day * 24 + part(11..13)? as i64) * 60 + part(14..16)? as i64) * 60 + part(17..19)? as i64)
+}

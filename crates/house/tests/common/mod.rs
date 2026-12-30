@@ -236,16 +236,17 @@ pub const PLAYLIST: u32 = 1;
 pub const ALBUM: u32 = 2;
 pub const LIKED_SONGS: u32 = 3;
 pub const EPISODE: u32 = 4;
+pub const FROM_THE_THIRD: u32 = 5;
 
 fn playlist(id: u32) -> Option<Playable> {
     let (kind, uri) = match id {
         PLAYLIST => (Kind::Playlist, "spotify:playlist:abc"),
-        ALBUM => (Kind::Album, "spotify:album:x"),
+        ALBUM | FROM_THE_THIRD => (Kind::Album, "spotify:album:x"),
         LIKED_SONGS => (Kind::Liked, LIKED),
         EPISODE => (Kind::Episode, "spotify:episode:x"),
         _ => return None,
     };
-    Some(Playable { kind, uri: uri.into(), title: "Songs & such".into() })
+    Some(Playable { kind, uri: uri.into(), title: "Songs & such".into(), first: if id == FROM_THE_THIRD { 2 } else { 0 } })
 }
 
 /// The knob, in time that only passes when told to.

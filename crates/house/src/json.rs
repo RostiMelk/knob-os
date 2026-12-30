@@ -1,6 +1,7 @@
 //! Finding things in JSON without building all of it. Good for answers whose
 //! shape is known, and there's always one kind of thing under a name.
 
+use alloc::format;
 use alloc::string::String;
 
 /// The value after the first `"name":`, wherever it is.
@@ -139,4 +140,16 @@ fn unescape(s: &str) -> String {
         });
     }
     out
+}
+
+/// A text as JSON has it. It can also be in a script on a page.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' | '<' | '\0'..='\x1f' | '\u{2028}' | '\u{2029}' => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out + "\""
 }

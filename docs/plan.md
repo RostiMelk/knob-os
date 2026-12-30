@@ -11,7 +11,8 @@
 | Clock and weather at rest | Works on a knob, with real time and weather |
 | Spotify sign-in and playlists | Signing in works with a real account. Not tried yet: what was played lately, and playing a playlist, an album or Liked Songs on a real speaker |
 | Lights | Reads real lamps through a real gateway. Not tried yet: switching one |
-| Voice, updates | Pretend, in `crates/demo`. To be written in Rust; the [radio firmware's C++](https://github.com/RostiMelk/knob/tree/main/components) shows what the devices expect |
+| Assistant | Answers recorded questions through the real OpenAI. Not tried yet: a voice in a room, and an answer on a real speaker |
+| Updates | Pretend, in `crates/demo` |
 
 ## Rust, not Blood
 
@@ -173,11 +174,19 @@ The speakers play a playlist with the Spotify account linked in the Sonos app. S
 
 Wi-Fi, sign-ins, the chosen apps and settings stay. Both slots then belong to knob-os.
 
+## The assistant
+
+It's OpenAI's realtime model, over one WebSocket (`crates/house/src/assistant`). One model hears, decides and speaks, so there's no chain of three services to wait for: a command is done about two seconds after the last word.
+
+- The microphone is on from the hold, before there's a connection, so nobody has to wait to talk. It's off when they're done.
+- Apps say in their manifests what the assistant can do with them (`[[tools]]`). It does it as if someone had tapped there, and the screen says so. Nothing is said out loud for that.
+- An answer is a clip over the music, only on the speaker the knob is for. The speaker starts on it while the rest is still being made, and the words appear on the screen as they come. That takes a WAV, which speakers play without knowing how long it is.
+- It knows what's on the knob at that moment, as a text of a few lines, and the last thing that was said, for two minutes. Nothing else is kept.
+
 ## What's left
 
-1. **The assistant.** Its app says `pretends = true` in its manifest, so new knobs start without it, until it's real.
-2. **Updates over Wi-Fi**, as above.
-3. **Trying what hasn't been tried**, in the table on top.
+1. **Updates over Wi-Fi**, as above.
+2. **Trying what hasn't been tried**, in the table on top.
 
 ## No C++ of ours, but whose code underneath?
 
@@ -241,7 +250,7 @@ The price is that the compiler then makes big things on the stack and copies the
 
 ## Open questions
 
-- **Internal memory.** The interface uses 125 KB, and 18 KB of code to draw it, of the chip's 512 KB. TLS and Wi-Fi run beside it, with little to spare; voice comes on top. The glass effects are the largest part, and would be the first to cut.
+- **Internal memory.** The interface uses 125 KB, and 18 KB of code to draw it, of the chip's 512 KB. TLS and Wi-Fi run beside it, with little to spare. The glass effects are the largest part, and would be the first to cut.
 - **Station logos and the Sonos and Spotify names** need a look before others use this.
 
 ## Sources

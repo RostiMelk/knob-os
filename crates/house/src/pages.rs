@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 
 use embedded_io_async::{Read, Write};
 
+use crate::assistant::Speech;
 use crate::chime;
 use crate::sounds::{FRAME, Piece, SHELF};
 
@@ -46,6 +47,8 @@ pub enum Reply {
     Chime,
     /// From that byte on.
     Sound(Piece, usize),
+    /// The assistant's, as a WAV.
+    Answer(Speech),
     Unknown,
 }
 
@@ -66,6 +69,7 @@ pub fn html(text: &str) -> String {
 impl Reply {
     pub fn head(&self) -> String {
         const HTML: &str = "text/html; charset=utf-8";
+        const UNKNOWN: usize = usize::MAX;
         let (status, kind, length, to) = match self {
             Reply::Page(text) => ("200 OK", HTML, text.len(), None),
             Reply::Json(text) => ("200 OK", "application/json", text.len(), None),
@@ -75,6 +79,7 @@ impl Reply {
             Reply::Chime => ("200 OK", "audio/wav", chime::LENGTH, None),
             Reply::Sound(piece, 0) => ("200 OK", "audio/mpeg", piece.length(), None),
             Reply::Sound(piece, from) => ("206 Partial Content", "audio/mpeg", piece.length() - from, None),
+            Reply::Answer(speech) => ("200 OK", "audio/wav", speech.length().unwrap_or(UNKNOWN), None),
             Reply::Unknown => ("404 Not Found", HTML, 0, None),
         };
         let to = match self {
@@ -85,8 +90,11 @@ impl Reply {
             Reply::Sound(..) => "Accept-Ranges: bytes\r\n".into(),
             _ => to.map(|to| format!("Location: {to}\r\n")).unwrap_or_default(),
         };
+        // Without one it's until the connection closes. Speakers take that for a
+        // WAV, though not for an MP3.
+        let length = if length == UNKNOWN { String::new() } else { format!("Content-Length: {length}\r\n") };
         format!(
-            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\n{to}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{length}{to}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         )
     }
 }
@@ -102,6 +110,15 @@ pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> 
         match &reply {
             Reply::Page(text) | Reply::Bad(text) => io.write_all(text.as_bytes()).await?,
             Reply::Json(text) => io.write_all(text.as_bytes()).await?,
+            Reply::Answer(speech) => {
+                io.write_all(&speech.head()).await?;
+                let mut i = 0;
+                while let Some(piece) = speech.piece(i).await {
+                    io.write_all(&piece).await?;
+                    io.flush().await?;
+                    i += 1;
+                }
+            }
             Reply::Chime => {
                 io.write_all(&chime::head()).await?;
                 let round = chime::round();

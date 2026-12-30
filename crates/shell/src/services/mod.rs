@@ -222,6 +222,8 @@ impl Services {
                 p.songs = p.songs.wrapping_add(1);
                 p.turn(state, now, stations);
             }
+            // They've given up on it already.
+            Event::Level(_) | Event::Heard(_) | Event::Listened | Event::Reply(_) | Event::Failed(_) if self.assistant.talk == Talk::Idle => {}
             Event::Level(v) => self.assistant.level = v,
             Event::Heard(text) => self.assistant.text = Str::from(text),
             Event::Listened => (self.assistant.talk, self.assistant.since) = (Talk::Thinking, now),

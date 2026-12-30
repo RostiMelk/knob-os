@@ -11,11 +11,13 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use shell::gfx::{Code, Image};
 use shell::knob::Host;
+use shell::services::Talk;
 use shell::{
-    Access, Action, Departure, Dim, Event, Haptic, Lamps, Listed, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
+    Access, Action, Ask, Departure, Dim, Event, Haptic, Lamps, Listed, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
     MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State,
 };
 
+use crate::assistant::{Brief, Errand, Outcome, brief, carry_out};
 use crate::departures::Leaves;
 use crate::lights::Lamp;
 use crate::spotify::{Episode, Show};
@@ -54,6 +56,21 @@ pub enum News {
     Shows(Vec<Show>),
     Episodes(u32, Option<Vec<Episode>>),
     Lamps(Bulbs),
+    /// What someone said so far.
+    Heard(String),
+    /// The assistant's answer, as far as it goes.
+    Reply(String),
+    /// It has started to say one out loud.
+    Say,
+    /// Something the assistant wants done.
+    Errand(Errand),
+}
+
+/// `shell::Ask`
+pub enum Asked {
+    Listen(Brief),
+    Answer,
+    Forget,
 }
 
 impl From<Event<'static>> for News {
@@ -91,6 +108,9 @@ pub(crate) static WISHES: Queue<Wish> = Queue::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static ASKED: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 static WONDERED: Signal<CriticalSectionRawMutex, u32> = Signal::new();
+static TALKED: Channel<CriticalSectionRawMutex, Asked, 4> = Channel::new();
+static LOUD: Signal<CriticalSectionRawMutex, u8> = Signal::new();
+static CAME: Signal<CriticalSectionRawMutex, Outcome> = Signal::new();
 static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
 
 /// What's to be done, in turn. Whoever does it can see what's still to come.
@@ -179,17 +199,38 @@ pub async fn preferred() -> Preferences {
     PREFERRED.wait().await
 }
 
+/// What someone wants of the assistant next.
+pub async fn asked_aloud() -> Asked {
+    TALKED.receive().await
+}
+
+/// How loud it is at the microphone. Only the last one of these counts.
+pub fn louder(level: u8) {
+    LOUD.signal(level);
+}
+
+/// Has the interface do something, and gives back what came of it.
+pub async fn run_errand(errand: Errand) -> Outcome {
+    CAME.reset();
+    tell(News::Errand(errand)).await;
+    CAME.wait().await
+}
+
 #[derive(Default)]
 pub struct Front {
     pub haptic: Option<Haptic>,
     /// Someone is only trying the screens: nothing they do reaches the speakers
     /// or is remembered.
     pub hands_off: bool,
+    /// How they were last time, for the assistant.
+    lamps: Vec<Lamp>,
+    /// It's saying something, or has.
+    spoke: bool,
 }
 
 impl Front {
     pub const fn new() -> Front {
-        Front { haptic: None, hands_off: false }
+        Front { haptic: None, hands_off: false, lamps: Vec::new(), spoke: false }
     }
 }
 
@@ -198,7 +239,11 @@ impl Host for Front {
         let mut any = false;
         while let Ok(news) = NEWS.try_receive() {
             any = true;
-            deliver(shell, news);
+            self.deliver(shell, news);
+        }
+        if let Some(level) = LOUD.try_take() {
+            any = true;
+            shell.event(Event::Level(level));
         }
         while let Some(action) = shell.services.take_action() {
             match action {
@@ -216,12 +261,43 @@ impl Host for Front {
                     let turns = |d: &Dim| matches!(d, Dim::To(_));
                     WISHES.add(Wish::Lamp(which, dim), |last| matches!(last, Wish::Lamp(w, d) if *w == which && turns(d) && turns(&dim)));
                 }
-                Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) => {}
-                // Nobody here can do these yet.
-                Action::Assistant(_) | Action::Update => {}
+                Action::Assistant(ask) if !self.hands_off => {
+                    if ask == Ask::Listen && core::mem::take(&mut self.spoke) {
+                        order(Order::Hush);
+                    }
+                    _ = TALKED.try_send(match ask {
+                        Ask::Listen => Asked::Listen(brief(shell, &self.lamps)),
+                        Ask::Answer => Asked::Answer,
+                        Ask::Forget => Asked::Forget,
+                    });
+                }
+                Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) | Action::Assistant(_) => {}
+                // Nobody here can do this yet.
+                Action::Update => {}
             }
         }
         any
+    }
+}
+
+impl Front {
+    fn deliver(&mut self, shell: &mut Shell, news: News) {
+        match news {
+            // They've left it since.
+            News::Say if shell.services.assistant.talk == Talk::Idle => {}
+            News::Errand(_) if shell.services.assistant.talk == Talk::Idle => CAME.signal(Outcome::Told("Never mind.".into())),
+            News::Errand(errand) => CAME.signal(carry_out(shell, &self.lamps, &errand)),
+            News::Say => {
+                self.spoke = true;
+                shell.services.act(Order::Say);
+            }
+            news => {
+                if let News::Lamps(lamps) = &news {
+                    self.lamps = if let Bulbs::All(all) = lamps { all.clone() } else { Vec::new() };
+                }
+                deliver(shell, news);
+            }
+        }
     }
 }
 
@@ -252,6 +328,10 @@ fn deliver(shell: &mut Shell, news: News) {
         }
         News::Wifi { name, bars } => shell.event(Event::Wifi { name, bars: *bars }),
         News::Place(name) => shell.event(Event::Place(name)),
+        News::Heard(text) => shell.event(Event::Heard(text)),
+        News::Reply(text) => shell.event(Event::Reply(text)),
+        // `Front` has seen to these.
+        News::Say | News::Errand(_) => {}
         News::Welcome { code, name, key } => shell.event(Event::Welcome(Own { code, name, key })),
         News::Rooms(names, group) => {
             let (some, n) = borrow::<_, _, MAX_ROOMS>(names, "", |name| name.as_str());

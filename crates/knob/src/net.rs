@@ -11,6 +11,7 @@ use esp_hal::peripherals::WIFI;
 use esp_hal::rng::{Rng, Trng, TrngSource};
 use esp_println::println;
 use esp_radio::wifi::{Config, ControllerConfig, Interface};
+use house::assistant::Others;
 use house::boxed::boxed;
 use house::departures::Board;
 use house::lights::Door;
@@ -24,6 +25,7 @@ use mbedtls_rs::{Certificate, Tls};
 use shell::{Seek, Station};
 use static_cell::{ConstStaticCell, StaticCell};
 
+use crate::ears::Ears;
 use crate::power::{self, Gauge};
 use crate::serve::Pages;
 use crate::setup::{End, choose};
@@ -38,7 +40,7 @@ static TOWN: Town = Town::new();
 /// And one to get an address, one to look up others, and one for the lamps.
 const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 3;
 
-pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gauge: Gauge) -> ! {
+pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gauge: Gauge, ears: Ears) -> ! {
     static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
     // 10 KB that must never pass through this function's stack, which stays.
     static RESOURCES: ConstStaticCell<StackResources<SOCKETS>> = ConstStaticCell::new(StackResources::new());
@@ -79,6 +81,7 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         spawner.spawn(departures(web, store, &BOARD).unwrap());
         spawner.spawn(lights(web, store, &DOOR).unwrap());
         spawner.spawn(photo_and_sounds(web, store).unwrap());
+        spawner.spawn(assistant(web, store, ears, Others { desk: &DESK, board: &BOARD, town: &TOWN }).unwrap());
         crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO, place: &TOWN });
     })
 }
@@ -126,6 +129,11 @@ async fn lights(web: Web, store: &'static Store, door: &'static Door) {
 #[embassy_executor::task]
 async fn photo_and_sounds(web: Web, store: &'static Store) {
     boxed(|| async move { join::join(house::photo::run(&web, store, &STUDIO), house::sounds::run(&web, &SHELF)).await.0 }).await
+}
+
+#[embassy_executor::task]
+async fn assistant(web: Web, store: &'static Store, ears: Ears, others: Others<'static>) {
+    boxed(|| house::assistant::run(&web, store, &ears, others, || Rng::new().random())).await
 }
 
 fn wait_s(tries: u32) -> u64 {

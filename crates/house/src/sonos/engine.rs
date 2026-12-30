@@ -12,9 +12,9 @@ use super::track::{Now, Player, songs, station_uri};
 use super::{CONTENT, Kind, Leafed, PORT, Playable, SOON, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
 use crate::chime;
 use crate::link::{Line, News};
-use crate::net::{Ask, Net, Trouble};
+use crate::net::{Answer, Ask, Net, Trouble};
 use crate::xml::escape;
-use crate::{Key, Memory, sounds};
+use crate::{Key, Memory, assistant, sounds};
 
 /// How often to ask what's playing, while something is and while nothing is.
 const POLL_MS: u64 = 1_000;
@@ -234,7 +234,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if self.fade.is_some() && order != Order::Pause {
             self.end_fade(!matches!(order, Order::PlayStation(_) | Order::PlaySound { .. } | Order::Resume)).await;
         }
-        if !matches!(order, Order::Songs(_) | Order::Ring | Order::Hush) {
+        if !matches!(order, Order::Songs(_) | Order::Ring | Order::Say | Order::Hush) {
             self.stays = self.stays.max(now + PAUSED_MS);
         }
         let mut settle = SETTLE_MS;
@@ -292,8 +292,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             }
             Order::Songs(around) => return self.tell_songs(around).await,
             Order::PlaySong(i) => {
-                let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
-                match self.ask(&TRANSPORT, "Seek", &place).await {
+                match self.go_to_song(i).await {
                     Ok(_) => self.play().await,
                     Err(_) => self.lined_up = Default::default(),
                 }
@@ -320,6 +319,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 settle = 0;
             }
             Order::Ring => return self.ring(ours).await,
+            Order::Say => return self.say(ours).await,
             Order::Hush => return self.hush().await,
         }
         self.settle = Some(settle);
@@ -368,6 +368,9 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             _ = self.ask(&TRANSPORT, "RemoveTrackRangeFromQueue", &all).await;
         }
         self.set_uri(&format!("x-rincon-queue:{}#0", lead.id)).await?;
+        if list.first > 0 {
+            self.go_to_song(list.first).await?;
+        }
         self.play().await;
         Ok(())
     }
@@ -375,6 +378,11 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     async fn ask(&self, service: &Service, action: &str, with: &str) -> Result<String, Trouble> {
         let at = self.lead.as_ref().ok_or(Trouble::Address)?.at;
         call(self.net, at, service, action, with, SOON).await
+    }
+
+    async fn go_to_song(&self, i: usize) -> Result<(), Trouble> {
+        let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
+        self.ask(&TRANSPORT, "Seek", &place).await.map(|_| ())
     }
 
     async fn play(&self) {
@@ -736,33 +744,44 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         // It's for whoever is at the knob, wherever the music is.
         let home = self.lead_of(&self.room).map(|l| l.id.clone());
         let volume = self.volume.max(RING_VOLUME);
-        let body = format!(
-            "{{\"name\":\"Knob\",\"appId\":\"knob-os\",\"clipType\":\"CUSTOM\",\"priority\":\"HIGH\",\
-             \"volume\":{volume},\"streamUrl\":\"{}\"}}",
-            chime::address(ours)
-        );
-        for m in self.rooms.iter().filter(|m| Some(&m.lead) == home.as_ref()) {
-            let url = clips(m.at, &m.id);
-            let ask = Ask {
-                method: "POST",
-                headers: &[KEY, ("Content-Type", "application/json")],
-                body: body.as_bytes(),
-                anyone: true,
-                ..Ask::get(&url)
-            };
+        let how = format!("\"priority\":\"HIGH\",\"volume\":{volume}");
+        for m in self.rooms.clone().iter().filter(|m| Some(&m.lead) == home.as_ref()) {
             // Once more if it doesn't take it: this is an alarm.
-            for _ in 0..2 {
-                let Ok(answer) = self.net.fetch(&ask).await else { continue };
-                if answer.ok() {
-                    let id = crate::json::text(answer.text(), "id").unwrap_or_default();
-                    self.clips.push(Clip { at: m.at, player: m.id.clone(), id });
-                    break;
-                }
+            if !self.play_over(m, &how, ours, chime::PATH).await {
+                self.play_over(m, &how, ours, chime::PATH).await;
             }
         }
         if self.clips.is_empty() {
             self.news.push(Event::Unheard.into());
         }
+    }
+
+    /// As loud as the music, on the knob's own speaker only.
+    async fn say(&mut self, ours: Ipv4Addr) {
+        self.hush().await;
+        if let Some(home) = self.rooms.iter().find(|m| m.id == self.room).cloned() {
+            self.play_over(&home, "\"priority\":\"LOW\"", ours, assistant::ANSWER).await;
+        }
+    }
+
+    /// Plays something of ours over what one speaker plays. Says whether it
+    /// takes that.
+    async fn play_over(&mut self, m: &Member, how: &str, ours: Ipv4Addr, path: &str) -> bool {
+        let body = format!(
+            "{{\"name\":\"Knob\",\"appId\":\"knob-os\",\"clipType\":\"CUSTOM\",{how},\"streamUrl\":\"http://{ours}{path}\"}}"
+        );
+        let url = clips(m.at, &m.id);
+        let ask = Ask {
+            method: "POST",
+            headers: &[KEY, ("Content-Type", "application/json")],
+            body: body.as_bytes(),
+            anyone: true,
+            ..Ask::get(&url)
+        };
+        let Some(answer) = self.net.fetch(&ask).await.ok().filter(Answer::ok) else { return false };
+        let id = crate::json::text(answer.text(), "id").unwrap_or_default();
+        self.clips.push(Clip { at: m.at, player: m.id.clone(), id });
+        true
     }
 
     async fn hush(&mut self) {

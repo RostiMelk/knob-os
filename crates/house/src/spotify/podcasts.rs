@@ -49,7 +49,7 @@ impl Episode {
     }
 
     pub(super) fn playable(&self) -> Playable {
-        Playable { kind: Kind::Episode, uri: self.uri.clone(), title: self.title.clone() }
+        Playable { kind: Kind::Episode, uri: self.uri.clone(), title: self.title.clone(), first: 0 }
     }
 }
 

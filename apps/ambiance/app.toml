@@ -5,3 +5,8 @@ group = "listen"
 order = 34
 shows = "sounds"
 needs = ["speakers"]
+
+[[tools]]
+name = "play_sound"
+about = "Play a sound like rain or waves, to relax or sleep to"
+parameters = { sound = "Name of the sound", minutes = "How long. 60 unless they say" }

@@ -56,6 +56,12 @@ esp_hal::assign_resources! {
             adc: ADC1,
             pin: GPIO1,
         },
+        ears: Ears<'d> {
+            i2s: I2S0,
+            dma: DMA_CH1,
+            clock: GPIO45,
+            data: GPIO46,
+        },
         chip: Chip<'d> {
             cores: CPU_CTRL,
             memory: PSRAM,

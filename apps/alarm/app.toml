@@ -4,3 +4,13 @@ about = "Up to four. Rings on your speakers."
 group = "time"
 order = 45
 role = "alarm"
+
+[[tools]]
+name = "set_alarm"
+about = "Set an alarm"
+parameters = { time = "Like 07:30. “Halv åtte” is 07:30, as in German and Dutch", days = "once, daily, weekdays, weekends, or the names of the days" }
+
+[[tools]]
+name = "cancel_alarm"
+about = "Switch off an alarm"
+parameters = { time = "Which one, like 07:30. Empty for the next one" }

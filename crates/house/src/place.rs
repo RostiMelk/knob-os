@@ -63,6 +63,8 @@ impl Place {
 pub struct Town {
     name: Mutex<CriticalSectionRawMutex, RefCell<String>>,
     moved: Signal<CriticalSectionRawMutex, Place>,
+    /// What the weather is going to be like there.
+    ahead: Mutex<CriticalSectionRawMutex, RefCell<String>>,
 }
 
 impl Default for Town {
@@ -73,12 +75,20 @@ impl Default for Town {
 
 impl Town {
     pub const fn new() -> Town {
-        Town { name: Mutex::new(RefCell::new(String::new())), moved: Signal::new() }
+        Town { name: Mutex::new(RefCell::new(String::new())), moved: Signal::new(), ahead: Mutex::new(RefCell::new(String::new())) }
     }
 
     /// What the page says it is now.
     pub fn show(&self, name: &str) {
         self.name.lock(|n| *n.borrow_mut() = name.into());
+    }
+
+    pub fn expect(&self, ahead: String) {
+        self.ahead.lock(|a| *a.borrow_mut() = ahead);
+    }
+
+    pub fn ahead(&self) -> String {
+        self.ahead.lock(|a| a.borrow().clone())
     }
 
     pub async fn moved(&self) -> Place {

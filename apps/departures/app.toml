@@ -4,3 +4,8 @@ about = "Your next bus, tram or train in Norway."
 group = "around"
 order = 50
 permissions = ["network"]
+
+[[tools]]
+name = "next_departures"
+about = "Look up when the next buses, trams and trains leave"
+parameters = { stop = "Name of the stop" }

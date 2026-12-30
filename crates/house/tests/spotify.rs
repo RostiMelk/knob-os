@@ -106,6 +106,19 @@ impl Net for Web {
                 assert!(p.ends_with("ids=one,two,three"));
                 said(200, format!(r#"{{"tracks":[{one},null,{}]}}"#, one.replace("i/", "j/")))
             }
+            p if p.starts_with("/search?") => {
+                let album = r#""album":{"images":[{"url":"http://i/arrival","width":300}],"name":"Arrival","uri":"spotify:album:arrival"}"#;
+                let by = r#""artists":[{"name":"ABBA","type":"artist"},{"name":"no"}]"#;
+                let song = |disc: u8, name: &str| format!(r#"{{{album},{by},"disc_number":{disc},"name":"{name}","track_number":2,"uri":"spotify:track:x"}}"#);
+                let empty = r#"{"items":[],"total":0}"#;
+                said(200, match p {
+                    "/search?type=track&limit=5&market=from_token&q=dancing%20queen" => {
+                        format!(r#"{{"tracks":{{"items":[null,{},{}]}}}}"#, song(2, "On another disc"), song(1, "Dancing Queen"))
+                    }
+                    p if p.contains("type=album") => format!(r#"{{"albums":{{"items":[{{{by},"images":[],"name":"Arrival","uri":"spotify:album:arrival"}}]}}}}"#),
+                    _ => format!(r#"{{"tracks":{empty},"playlists":{empty}}}"#),
+                })
+            }
             "/me/shows?limit=50" => said(200, shows(who)),
             p if p.starts_with("/shows/") => said(200, on(p.split('/').nth(2).unwrap())),
             "/me" => said(200, format!(r#"{{"display_name":"{who} Berg","images":[{{"height":300,"url":"http://i/{who}/300","width":300}},{{"height":64,"url":"http://i/{who}/64","width":64}}],"external_urls":{{"id":"no"}},"id":"id-{who}"}}"#)),
@@ -288,6 +301,22 @@ fn everyone_at_home_finds_theirs() {
     let mut s = Spotify::new(&net, &notes, &desk, || 7);
     assert_eq!(block_on(s.lists()).unwrap().len(), 4);
     assert_eq!(ask(&desk, "POST", "/spotify", "", &format!("id={APP}")), Reply::Unknown, "nobody can swap the app now");
+}
+
+#[test]
+fn the_assistant_finds_what_someone_names() {
+    let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
+    assert!(block_on(desk.find(&net, "dancing queen", "song")).unwrap_err().contains("signed in"));
+    let mut s = signing_in(&net, &notes, &desk);
+    block_on(s.welcome("Ida")).unwrap();
+    block_on(s.lists()).unwrap();
+    let song = block_on(desk.find(&net, "dancing queen", "song")).unwrap();
+    assert_eq!((song.title.as_str(), song.by.as_str()), ("Dancing Queen", "ABBA"));
+    let playable = desk.start(song.id).unwrap();
+    assert_eq!((playable.kind, playable.uri.as_str(), playable.first), (Kind::Album, "spotify:album:arrival", 1));
+    let album = block_on(desk.find(&net, "arrival", "album")).unwrap();
+    assert_eq!(desk.start(album.id).unwrap().first, 0);
+    assert!(block_on(desk.find(&net, "nonsense", "playlist")).is_err());
 }
 
 #[test]

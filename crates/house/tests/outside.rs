@@ -1,4 +1,4 @@
-use house::outside::{clock, kind, sun, time, weather};
+use house::outside::{ahead as forecast, clock, kind, sun, time, weather};
 use house::zone::{self, Date, days};
 use shell::Sky;
 
@@ -104,4 +104,17 @@ fn the_sun_may_stay_away() {
     let dark = r#"{"properties":{"body":"Sun","sunrise":{"time":null,"azimuth":null},"sunset":{"time":null,"azimuth":null}}}"#;
     assert_eq!(sun(dark), None);
     assert_eq!(sun("busy"), None);
+}
+
+#[test]
+fn the_assistant_knows_what_the_weather_will_be() {
+    let hour = |time: &str, degrees: f32, then: &str| {
+        format!(r#"{{"time":"2026-12-30T{time}:00:00Z","data":{{"instant":{{"details":{{"air_temperature":{degrees}}}}}{then}}}}}"#)
+    };
+    let rain = r#","next_1_hours":{"summary":{"symbol_code":"fog"}},"next_6_hours":{"summary":{"symbol_code":"rain"},"details":{"precipitation_amount":4.1}}"#;
+    let hours = [hour("15", 3.4, rain), hour("16", 9.0, rain), hour("17", -0.6, rain), hour("23", 9.0, "")].join(",");
+    let zone = zone::find("Europe/Oslo").unwrap();
+    let told = forecast(&format!(r#"{{"timeseries":[{hours}]}}"#), &zone);
+    assert_eq!(told, "Wednesday 16:00 to 22:00: Rain, 3°C, 4.1 mm. Wednesday 18:00 to 00:00: Rain, -1°C, 4.1 mm. ");
+    assert_eq!(forecast("busy", &zone), "");
 }

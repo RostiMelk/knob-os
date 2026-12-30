@@ -256,18 +256,6 @@ pub fn dimmed(bulb: &Bulb, dim: Dim) -> (Bulb, String) {
     (Bulb { on, level: level.or(bulb.level), ..bulb.clone() }, body)
 }
 
-/// For a script on the page.
-fn quoted(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' | '\\' | '<' | '\0'..='\x1f' | '\u{2028}' | '\u{2029}' => out += &format!("\\u{:04x}", c as u32),
-            c => out.push(c),
-        }
-    }
-    out + "\""
-}
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum How {
     Asks,
@@ -482,7 +470,7 @@ impl<'a, N: Net, W: Wire, M: Memory, R: Fn() -> u32> Lights<'a, N, W, M, R> {
     fn arrange(&mut self) {
         let rooms = rooms(&self.bulbs, &self.chosen, &self.groups);
         self.places = places(&self.bulbs, &rooms);
-        let each = self.bulbs.iter().zip(&rooms).map(|(b, room)| format!("[{},{},{}]", b.id, quoted(b.name.trim()), quoted(room)));
+        let each = self.bulbs.iter().zip(&rooms).map(|(b, room)| format!("[{},{},{}]", b.id, json::quoted(b.name.trim()), json::quoted(room)));
         let all = each.collect::<Vec<_>>().join(",");
         self.door.lamps.lock(|l| *l.borrow_mut() = all);
     }

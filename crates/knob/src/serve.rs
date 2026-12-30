@@ -7,7 +7,7 @@ use embassy_net::Stack;
 use embassy_net::tcp::TcpSocket;
 use embassy_time::Duration;
 use house::boxed::boxed;
-use house::chime;
+use house::{assistant, chime};
 use house::departures::{self, Board};
 use house::lights::{self, Door};
 use house::photo::{self, Studio};
@@ -40,6 +40,7 @@ pub fn start(spawner: Spawner, stack: Stack<'static>, pages: Pages) {
 async fn serve(stack: Stack<'static>, pages: Pages) {
     listen(stack, |ask| match stack.config_v4() {
         _ if ask.path == chime::PATH => Reply::Chime,
+        _ if ask.path == assistant::ANSWER => assistant::answer().map_or(Reply::Unknown, Reply::Answer),
         _ if ask.path == departures::PAGE => pages.stops.answer(ask),
         _ if ask.path == lights::PAGE => pages.lights.answer(ask),
         _ if ask.path == photo::PAGE => pages.photo.answer(ask),

@@ -27,6 +27,8 @@ pub struct Playable {
     pub kind: Kind,
     pub uri: String,
     pub title: String,
+    /// How many songs on it to skip at the start.
+    pub first: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

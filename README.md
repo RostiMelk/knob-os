@@ -8,13 +8,15 @@ It draws at 60 frames a second with its own renderer. The same code runs on the 
 
 **[Try it, and install it, in your browser](https://rostimelk.github.io/knob-os/)**
 
-**Not finished:** the assistant and updates over Wi-Fi are only mock-ups. [The plan](docs/plan.md) has the details and the reasons behind the design.
+**Not finished:** updates over Wi-Fi are only a mock-up. [The plan](docs/plan.md) has the details and the reasons behind the design.
 
 ## Install it
 
 Open [the page](https://rostimelk.github.io/knob-os/) in Chrome or Edge on a computer, plug in the knob, choose apps and press Install. It replaces what's on the knob. If the page asks you to turn the plug over, do: the knob has two chips, and the way up decides which one the cable reaches.
 
 Everything after that happens on the knob: Wi-Fi, speaker and Spotify. **It controls your real speakers.**
+
+The assistant needs your own OpenAI key. The microphone is on from when you hold the knob until you stop talking, and only then is anything sent to OpenAI.
 
 ## Build the page
 

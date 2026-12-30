@@ -1,4 +1,4 @@
-use gfx::{List, Rim, W};
+use gfx::{List, Rim};
 
 use crate::anim::{Spring, Step};
 use crate::app::{App, Stays};
@@ -7,23 +7,24 @@ use crate::services::{Place, Services, Talk};
 use crate::touch::Swipe;
 use crate::{WHITE, assets, stage};
 
-const LINE: i32 = 32;
 const WIDTH: i32 = 232;
-const MAX_LINES: usize = 5;
-/// How long the answer stays up, and how long it can take.
-const ANSWER_MS: u32 = 4000;
+const MAX_LINES: usize = 6;
+/// How long an answer stays up, and so much more for each letter there is to
+/// read. It's read out loud at about that speed, too.
+const ANSWER_MS: u32 = 2500;
+const LETTER_MS: u32 = 45;
+/// And how long it can take.
 const THINK_MS: u32 = 20_000;
 
 /// Light runs around the glass while it listens; the words land in the middle.
 pub struct AppMain {
     energy: Spring,
-    mark: Spring,
     clock: u32,
 }
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { energy: Spring::new(0.0, 16.0), mark: Spring::new(0.0, 30.0), clock: 0 }
+        AppMain { energy: Spring::new(0.0, 16.0), clock: 0 }
     }
 
     fn forget(s: &mut Services) {
@@ -31,10 +32,9 @@ impl AppMain {
         s.act(Ask::Forget);
     }
 
-    fn listen(&mut self, s: &mut Services) {
+    fn listen(s: &mut Services) {
         s.talk(Talk::Listening, "");
         s.act(Ask::Listen);
-        self.mark.jump(0.0);
     }
 }
 
@@ -43,7 +43,7 @@ impl App for AppMain {
         self.energy.jump(0.0);
         // The microphone stays off until someone wants it.
         if asked {
-            self.listen(s);
+            AppMain::listen(s);
         }
     }
 
@@ -74,7 +74,7 @@ impl App for AppMain {
                 s.act(Ask::Answer);
             }
             Talk::Thinking => {}
-            _ => self.listen(s),
+            _ => AppMain::listen(s),
         }
     }
 
@@ -86,7 +86,7 @@ impl App for AppMain {
                 s.talk(Talk::Failed, "No answer. Try again");
             }
             // Not from under a finger.
-            Talk::Done | Talk::Failed if since > ANSWER_MS && s.press == 0.0 => {
+            Talk::Done | Talk::Failed if since > ANSWER_MS + LETTER_MS * s.assistant.text.as_str().len() as u32 && s.press == 0.0 => {
                 AppMain::forget(s);
                 s.go = Some(Place::Back);
             }
@@ -99,13 +99,11 @@ impl App for AppMain {
             Talk::Thinking => 0.45,
             Talk::Done | Talk::Failed => 0.18,
         };
-        self.mark.to = matches!(a.talk, Talk::Done | Talk::Failed) as i32 as f32;
         // Faster while it thinks.
         let pace = if a.talk == Talk::Thinking { 34 } else { 12 };
         if !by.calm {
             self.clock = self.clock.wrapping_add(by.ms * pace);
         }
-        self.mark.step(by);
         self.energy.step(by) | (a.talk != Talk::Idle)
     }
 
@@ -126,39 +124,36 @@ impl App for AppMain {
             _ => a.text.as_str(),
         };
         let ink = if a.text.is_empty() { stage::QUIET } else { 32 };
-        let font = assets::TEXT_22;
+        // What they say moves on as they talk, but an answer has to be there
+        // from its first word.
         let mut lines = [""; MAX_LINES];
-        let count = wrap(&font, text, &mut lines);
-        let mark = self.mark.at.clamp(0.0, 1.0);
-        let mut y = 180 - (count as i32 - 1) * LINE / 2 + (mark * 24.0) as i32;
-        if mark > 0.02 {
-            let (icon, color) = if a.talk == Talk::Failed {
-                (assets::CROSS, stage::RED)
-            } else {
-                (assets::CHECK, stage::GREEN)
-            };
-            stage::icon(l, W / 2, y - 48, assets::ICONS_38, icon, color, (mark * 32.0) as u32);
+        let (mut font, mut line_height) = (assets::TEXT_22, 32);
+        let mut count = wrap(&font, text, &mut lines[..5]);
+        if a.talk == Talk::Done && lines[0].as_ptr() != text.as_ptr() {
+            (font, line_height) = (assets::TEXT_18, 26);
+            count = wrap(&font, text, &mut lines);
         }
+        let mut y = 180 - (count as i32 - 1) * line_height / 2;
         for line in &lines[..count] {
             stage::line(l, y, font, line, WHITE, ink);
-            y += LINE;
+            y += line_height;
         }
     }
 }
 
 /// Breaks at spaces. When there's too much, the newest lines win.
-fn wrap<'a>(font: &gfx::Font, text: &'a str, lines: &mut [&'a str; MAX_LINES]) -> usize {
+fn wrap<'a>(font: &gfx::Font, text: &'a str, lines: &mut [&'a str]) -> usize {
     let mut count = 0;
     let mut rest = text;
     while !rest.is_empty() {
-        let mut end = rest.len();
-        while font.measure(&rest[..end]) > WIDTH {
-            match rest[..end].rfind(' ') {
-                Some(at) => end = at,
-                None => break,
+        let mut end = 0;
+        for at in rest.match_indices(' ').map(|(at, _)| at).chain([rest.len()]) {
+            if end > 0 && font.measure(&rest[..at]) > WIDTH {
+                break;
             }
+            end = at;
         }
-        if count == MAX_LINES {
+        if count == lines.len() {
             lines.rotate_left(1);
             count -= 1;
         }

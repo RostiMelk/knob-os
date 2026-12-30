@@ -96,6 +96,7 @@ const SONGS: [(&str, &str); 9] = [
 enum Outcome {
     Timer(u32),
     Station(usize),
+    Answer,
     Confused,
 }
 
@@ -106,7 +107,7 @@ struct Talk {
     outcome: Outcome,
 }
 
-const TALKS: [Talk; 3] = [
+const TALKS: [Talk; 4] = [
     Talk {
         needs: Some(Module::Timer),
         heard: "Set a timer for ten minutes",
@@ -118,6 +119,12 @@ const TALKS: [Talk; 3] = [
         heard: "Play some jazz in the kitchen",
         reply: "NRK Jazz, in the kitchen",
         outcome: Outcome::Station(4),
+    },
+    Talk {
+        needs: None,
+        heard: "Will it rain later today",
+        reply: "Yes, from around six this evening until midnight. It stays above freezing, so it won\u{2019}t turn into snow before the morning.",
+        outcome: Outcome::Answer,
     },
     Talk { needs: None, heard: "Ehm, what was it", reply: "Sorry, I missed that", outcome: Outcome::Confused },
 ];
@@ -299,6 +306,7 @@ fn episodes(shell: &mut Shell, id: u32) {
 const WORD_MS: u32 = 260;
 const LEAD_MS: u32 = 700;
 const THINK_MS: u32 = 1100;
+const SAY_MS: u32 = 40;
 
 pub struct Home {
     data: Data,
@@ -478,7 +486,7 @@ impl Home {
                 shell.event(Event::Rooms(&ROOMS, 1 << i));
                 shell.event(Event::Home(Some(i)));
             }
-            Order::Jump(_) | Order::Ring | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
+            Order::Jump(_) | Order::Ring | Order::Say | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
         }
     }
 
@@ -559,7 +567,16 @@ impl Home {
                 shell.event(Event::Listened);
             }
         }
-        if self.thinking_since.is_some_and(|t| now - t > THINK_MS) {
+        if let Some(since) = self.thinking_since.map(|t| now - t).filter(|since| *since > THINK_MS) {
+            // An answer comes word by word, faster than anyone says it.
+            let words = ((since - THINK_MS) / SAY_MS) as usize;
+            if let (Outcome::Answer, Some((end, _))) = (&talk.outcome, talk.reply.match_indices(' ').nth(words)) {
+                if self.words != words {
+                    self.words = words;
+                    shell.event(Event::Reply(&talk.reply[..end]));
+                }
+                return;
+            }
             self.thinking_since = None;
             match talk.outcome {
                 Outcome::Timer(seconds) => {
@@ -572,6 +589,7 @@ impl Home {
                     shell.event(Event::Track { source: Source::Station(i), title, by: "", art: None, state: State::Playing });
                     shell.event(Event::Reply(talk.reply));
                 }
+                Outcome::Answer => shell.event(Event::Reply(talk.reply)),
                 Outcome::Confused => shell.event(Event::Failed(talk.reply)),
             }
             self.talk = (self.talk + 1) % TALKS.len();

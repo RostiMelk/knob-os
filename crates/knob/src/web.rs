@@ -15,7 +15,7 @@ use embassy_net::{IpAddress, Stack};
 use embassy_time::{Duration, with_timeout};
 use esp_println::println;
 use house::http::talk;
-use house::net::{Answer, Ask, Net, Trouble, Wire, split};
+use house::net::{Answer, Ask, Conversation, Net, Trouble, Wire, split};
 use mbedtls_rs::{AuthMode, Certificate, ClientSessionConfig, Session, SessionConfig, Tls, TlsVersion, X509};
 
 #[derive(Clone, Copy)]
@@ -34,6 +34,9 @@ pub fn roots() -> Certificate<'static> {
     let text = CStr::from_bytes_with_nul(ROOTS.as_bytes()).expect("no zeros in it");
     Certificate::new(X509::PEM(text)).expect("they're fine")
 }
+
+/// How long a server has to let us in.
+const DOOR: Duration = Duration::from_secs(8);
 
 impl Web {
     async fn lead(&self, host: &str) -> Result<IpAddress, Trouble> {
@@ -63,21 +66,27 @@ impl Web {
             return talk(&mut socket, host, path, ask).await;
         }
         let name = CString::new(host).map_err(|_| Trouble::Address)?;
+        let mut session = self.secret(&mut socket, &name, ask.anyone).await?;
+        talk(&mut session, host, path, ask).await
+    }
+
+    /// Nobody else can follow from here. With `anyone`, it doesn't have to be
+    /// who it says it is.
+    async fn secret<'s, 'a>(&self, socket: &'s mut TcpSocket<'a>, host: &'s CStr, anyone: bool) -> Result<Session<'s, &'s mut TcpSocket<'a>>, Trouble> {
         let config = ClientSessionConfig {
-            server_name: Some(&name),
-            auth_mode: if ask.anyone { AuthMode::None } else { AuthMode::Required },
-            ca_chain: (!ask.anyone).then(|| self.roots.clone()),
+            server_name: Some(host),
+            auth_mode: if anyone { AuthMode::None } else { AuthMode::Required },
+            ca_chain: (!anyone).then(|| self.roots.clone()),
             min_version: TlsVersion::Tls1_2,
             ..ClientSessionConfig::new()
         };
         let refused = |e| {
-            println!("no secret with {host}: {e:?}");
+            println!("no secret with {host:?}: {e:?}");
             Trouble::Unreachable
         };
-        let mut session =
-            Session::new(self.tls.reference(), &mut socket, &SessionConfig::Client(config)).map_err(refused)?;
+        let mut session = Session::new(self.tls.reference(), socket, &SessionConfig::Client(config)).map_err(refused)?;
         session.connect().await.map_err(refused)?;
-        talk(&mut session, host, path, ask).await
+        Ok(session)
     }
 }
 
@@ -142,6 +151,20 @@ impl Net for Web {
         let (n, _) = with_timeout(wait, socket.recv_from(&mut answer)).await.ok()?.ok()?;
         answer.truncate(n);
         Some(answer)
+    }
+
+    async fn stay(&self, host: &str, with: &mut impl Conversation) -> Result<(), Trouble> {
+        let (mut rx, mut tx) = (vec![0; 16 * 1024], vec![0; 16 * 1024]);
+        let mut socket = TcpSocket::new(self.stack, &mut rx, &mut tx);
+        let name = CString::new(host).map_err(|_| Trouble::Address)?;
+        let mut session = with_timeout(DOOR, async {
+            let at = self.lead(host).await?;
+            socket.connect((at, 443)).await.map_err(|_| Trouble::Unreachable)?;
+            self.secret(&mut socket, &name, false).await
+        })
+        .await
+        .map_err(|_| Trouble::Slow)??;
+        with.over(&mut session).await
     }
 
     async fn find(&self, host: &str) -> Option<Ipv4Addr> {

@@ -10,10 +10,12 @@
 
 mod api;
 mod desk;
+mod find;
 mod podcasts;
 
 pub use api::{Failed, challenge, load, parse, shared};
 pub use desk::{Desk, RETURN};
+pub use find::Found;
 pub use podcasts::{Episode, Show, episodes, followed, fresh};
 
 use alloc::boxed::Box;
@@ -28,6 +30,7 @@ use shell::assets::LIKED_SONGS;
 use shell::{Account, Cover, Event, MAX_LISTS, MAX_PEOPLE};
 
 use crate::art::{Shelf, Size, Sleeves};
+use crate::base64::for_address;
 use crate::boxed::{at_once, boxed};
 use crate::form::escape;
 use crate::link::{Album, Line, News, tell};
@@ -35,7 +38,7 @@ use crate::memory::{pack, unpack};
 use crate::net::Net;
 use crate::sonos::{Kind, LIKED, Playable};
 use crate::{Key, Memory, json, qr};
-use api::{MAY, Me, ask, checked, get, letters, look_up, me, recent, trade};
+use api::{MAY, Me, ask, checked, get, look_up, me, recent, trade};
 use desk::{App, Guest, PAGE, Task};
 
 /// Covers of playlists.
@@ -62,8 +65,8 @@ impl List {
         number(&self.uri)
     }
 
-    fn playable(&self) -> Playable {
-        Playable { kind: self.kind, uri: self.uri.clone(), title: self.title.clone() }
+    fn playable(&self, first: usize) -> Playable {
+        Playable { kind: self.kind, uri: self.uri.clone(), title: self.title.clone(), first }
     }
 }
 
@@ -130,7 +133,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
 
     fn renew(&mut self) {
         let bytes: Vec<u8> = (0..8).flat_map(|_| (self.random)().to_le_bytes()).collect();
-        self.desk.with(|d| d.secret = letters(&bytes));
+        self.desk.with(|d| d.secret = for_address(&bytes));
     }
 
     fn save(&self) {

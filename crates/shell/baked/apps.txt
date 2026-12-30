@@ -26,16 +26,20 @@ permissions = ["network"]
 [[tools]]
 name = "set_volume"
 about = "Set how loud the speakers are"
-parameters = { percent = "0 to 100" }
+parameters = { percent = "0 to 100. A bit is 10 more or less than it is now" }
 
 [[tools]]
 name = "group_rooms"
 about = "Choose which rooms play together"
-parameters = { rooms = "Names of the rooms" }
+parameters = { rooms = "Names of all the rooms that should play, with commas between them" }
 
 [[tools]]
 name = "pause"
 about = "Pause whatever is playing"
+
+[[tools]]
+name = "resume"
+about = "Go on with what is paused"
 
 # spotify
 name = "Spotify"
@@ -65,11 +69,12 @@ optional = true
 [[tools]]
 name = "play_music"
 about = "Play a song, album, artist or playlist"
-parameters = { search = "What to look for" }
+parameters = { search = "What to look for. For a song also its artist", kind = "song, album, artist or playlist" }
 
 [[tools]]
 name = "skip"
-about = "Go to the next song"
+about = "Go to the next song, or to the one before"
+parameters = { way = "next or previous" }
 
 # podcasts
 name = "Podcasts"
@@ -82,6 +87,11 @@ needs = ["speakers"]
 permissions = ["network"]
 shares = "spotify"
 
+[[tools]]
+name = "play_podcast"
+about = "Play the newest episode of a podcast they follow"
+parameters = { name = "Name of the podcast" }
+
 # ambiance
 name = "Ambiance"
 tagline = "Rain and waves"
@@ -90,6 +100,11 @@ group = "listen"
 order = 34
 shows = "sounds"
 needs = ["speakers"]
+
+[[tools]]
+name = "play_sound"
+about = "Play a sound like rain or waves, to relax or sleep to"
+parameters = { sound = "Name of the sound", minutes = "How long. 60 unless they say" }
 
 # timer
 name = "Timer"
@@ -116,6 +131,16 @@ group = "time"
 order = 45
 role = "alarm"
 
+[[tools]]
+name = "set_alarm"
+about = "Set an alarm"
+parameters = { time = "Like 07:30. “Halv åtte” is 07:30, as in German and Dutch", days = "once, daily, weekdays, weekends, or the names of the days" }
+
+[[tools]]
+name = "cancel_alarm"
+about = "Switch off an alarm"
+parameters = { time = "Which one, like 07:30. Empty for the next one" }
+
 # lights
 name = "Lights"
 tagline = "Your lamps"
@@ -123,6 +148,11 @@ about = "IKEA lamps on a TRÅDFRI gateway."
 group = "around"
 order = 47
 permissions = ["network"]
+
+[[tools]]
+name = "set_lights"
+about = "Switch or dim lights and plugs"
+parameters = { lights = "Names of lights or rooms, with commas between them", how = "on, off or 0 to 100 percent" }
 
 # departures
 name = "Departures"
@@ -132,21 +162,31 @@ group = "around"
 order = 50
 permissions = ["network"]
 
+[[tools]]
+name = "next_departures"
+about = "Look up when the next buses, trams and trains leave"
+parameters = { stop = "Name of the stop" }
+
 # assistant
 name = "Assistant"
 tagline = "Ask out loud"
-about = "Talk to your knob."
+about = "Hold the knob and talk. It answers, or does it."
 group = "around"
 order = 60
 role = "assistant"
-pretends = true
 permissions = ["network", "microphone"]
 
 [[settings]]
 key = "api_key"
 label = "OpenAI key"
 kind = "secret"
-help = "Stays on the knob"
+help = "What you say goes to OpenAI, from when you hold the knob until you stop talking. They charge your account a little for each question."
+example = "sk-…"
+steps = [
+  "Create a key at https://platform.openai.com/api-keys",
+  "Add some credit at https://platform.openai.com/settings/organization/billing",
+  "Copy the key and paste it here",
+]
 
 # settings
 name = "Settings"

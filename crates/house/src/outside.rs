@@ -10,7 +10,7 @@ use core::net::SocketAddrV4;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use shell::gfx::sky::{Clouds, Glow, Look};
-use shell::{Clock, Event, Sky, USUAL_DAY, Weather};
+use shell::{Clock, DAYS, Event, Sky, USUAL_DAY, Weather};
 
 use crate::json;
 use crate::aside::aside;
@@ -104,6 +104,36 @@ pub fn weather(forecast: &str, minute: u16, sun: Option<(u16, u16)>) -> Option<W
         sun,
         look: None,
     })
+}
+
+/// What it's going to be like for two days, six hours at a time, for the
+/// assistant.
+pub fn ahead(forecast: &str, zone: &Zone) -> String {
+    const HOUR: i64 = 3600;
+    let mut out = String::new();
+    let mut parts = 0;
+    for hour in json::items(json::inside(forecast, "timeseries").unwrap_or("[]")) {
+        let Some(at) = json::text(hour, "time").and_then(|t| zone::moment(&t)) else { continue };
+        let (from, _) = clock(at * 1000, zone);
+        let starts = from.since_midnight as i64 / 1000 / HOUR;
+        if parts > 0 && starts % 6 != 0 {
+            continue;
+        }
+        let Some(then) = json::inside(hour, "next_6_hours") else { continue };
+        let Some((sky, _)) = json::text(then, "symbol_code").map(|s| kind(&s)) else { continue };
+        let ends = (starts + 6) % 24;
+        let day = DAYS[from.weekday as usize % 7];
+        out += &format!(
+            "{day} {starts:02}:00 to {ends:02}:00: {sky:?}, {}°C, {} mm. ",
+            round(json::number(hour, "air_temperature").unwrap_or(0.0)),
+            json::number(then, "precipitation_amount").unwrap_or(0.0)
+        );
+        parts += 1;
+        if parts == 9 {
+            break;
+        }
+    }
+    out
 }
 
 /// When it rises and sets, in minutes since midnight, if it does both.
@@ -231,6 +261,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
             tell(News::Place(place.name.clone())).await;
             // The weather of another town is no weather.
             seen_at = None;
+            town.expect(String::new());
             tell(Event::Weather(None)).await;
         }
         let online = net.address().is_some();
@@ -255,8 +286,9 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
             let (north, east) = place.at;
             let forecast = get(net, &format!("{FORECAST}?lat={north:.2}&lon={east:.2}")).await;
             let minute = (now.since_midnight / 60_000) as u16;
-            let found = forecast.and_then(|f| weather(&f, minute, sun_of.and_then(|s| s.1)));
+            let found = forecast.as_ref().and_then(|f| weather(f, minute, sun_of.and_then(|s| s.1)));
             if let Some(mut w) = found {
+                town.expect(ahead(&forecast.unwrap_or_default(), &here));
                 w.look = skies.get(w.sky, w.night, w.wind);
                 tell(Event::Weather(Some(w))).await;
                 (seen_at, failed) = (Some(Instant::now()), 0);
@@ -268,6 +300,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
         }
         if seen_at.is_some_and(|t| t.elapsed() > STALE) {
             seen_at = None;
+            town.expect(String::new());
             tell(Event::Weather(None)).await;
         }
         // Until the next minute, when it could be another day or summer.

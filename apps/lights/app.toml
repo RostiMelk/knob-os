@@ -4,3 +4,8 @@ about = "IKEA lamps on a TRÅDFRI gateway."
 group = "around"
 order = 47
 permissions = ["network"]
+
+[[tools]]
+name = "set_lights"
+about = "Switch or dim lights and plugs"
+parameters = { lights = "Names of lights or rooms, with commas between them", how = "on, off or 0 to 100 percent" }

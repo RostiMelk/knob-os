@@ -85,10 +85,13 @@ pub(super) struct State {
     pub signed_in: bool,
     /// To ask with, and until when.
     works: Option<(String, Instant)>,
-    lists: Vec<List>,
+    pub lists: Vec<List>,
     /// What they were until just now. Someone may still be looking at these.
     before: Vec<List>,
     started: Option<List>,
+    /// What the assistant found last, and how many songs come before what it was
+    /// looking for.
+    pub found: Option<(List, usize)>,
     link: Link,
     pub shows: Vec<Show>,
     /// Of the show someone looked at last.
@@ -117,6 +120,7 @@ impl Desk {
             lists: Vec::new(),
             before: Vec::new(),
             started: None,
+            found: None,
             link: Link::None,
             shows: Vec::new(),
             episodes: Vec::new(),
@@ -171,12 +175,14 @@ impl Desk {
         if episode.is_some() {
             return episode;
         }
-        let list = self.with(|s| {
-            s.started = s.lists.iter().chain(&s.before).find(|l| l.id() == id).cloned();
-            s.started.clone()
+        let (list, first) = self.with(|s| {
+            let found = s.found.take().filter(|(list, _)| list.id() == id);
+            let started = found.or_else(|| Some((s.lists.iter().chain(&s.before).find(|l| l.id() == id)?.clone(), 0)));
+            s.started = started.as_ref().map(|(list, _)| list.clone());
+            started
         })?;
         self.bell.signal(());
-        Some(list.playable())
+        Some(list.playable(first))
     }
 
     /// Answers a phone at this address of ours.

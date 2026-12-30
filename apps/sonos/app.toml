@@ -10,13 +10,17 @@ permissions = ["network"]
 [[tools]]
 name = "set_volume"
 about = "Set how loud the speakers are"
-parameters = { percent = "0 to 100" }
+parameters = { percent = "0 to 100. A bit is 10 more or less than it is now" }
 
 [[tools]]
 name = "group_rooms"
 about = "Choose which rooms play together"
-parameters = { rooms = "Names of the rooms" }
+parameters = { rooms = "Names of all the rooms that should play, with commas between them" }
 
 [[tools]]
 name = "pause"
 about = "Pause whatever is playing"
+
+[[tools]]
+name = "resume"
+about = "Go on with what is paused"

@@ -11,11 +11,12 @@ use sha2::{Digest, Sha256};
 use super::desk::{Desk, RETURN};
 use super::{List, kind};
 use crate::art::Size;
+use crate::base64::for_address;
 use crate::form::escape;
 use crate::json;
 use crate::net::{Answer, Ask, Net, Trouble};
 use crate::sonos::Kind;
-use crate::zone::days;
+use crate::zone::moment;
 
 /// What the knob asks people for. The last is where their podcasts are.
 pub(super) const MAY: [&str; 4] = ["playlist-read-private", "playlist-read-collaborative", "user-read-recently-played", "user-library-read"];
@@ -46,18 +47,7 @@ pub(super) fn authorize(app: &str, secret: &str, us: Ipv4Addr) -> String {
 
 /// Shows that we have the secret, without showing it.
 pub fn challenge(secret: &str) -> String {
-    letters(&Sha256::digest(secret.as_bytes()))
-}
-
-/// Base 64, the kind that can be in an address.
-pub(super) fn letters(bytes: &[u8]) -> String {
-    const ALL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::new();
-    for some in bytes.chunks(3) {
-        let n = some.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - some.len()));
-        (0..=some.len()).for_each(|i| out.push(ALL[(n >> (18 - 6 * i)) as usize & 63] as char));
-    }
-    out
+    for_address(&Sha256::digest(secret.as_bytes()))
 }
 
 /// Trades something for a token.
@@ -209,13 +199,6 @@ pub(super) fn recent(answer: &str) -> Vec<(i64, List)> {
         out.push((json::own(item, "played_at").and_then(json::plain).and_then(|t| moment(&t)).unwrap_or(0), list));
     }
     out
-}
-
-/// `2026-12-30T18:04:59.123Z`, in seconds since 1970.
-fn moment(text: &str) -> Option<i64> {
-    let part = |range: core::ops::Range<usize>| text.get(range)?.parse::<u8>().ok();
-    let day = days(text.get(..4)?.parse().ok()?, part(5..7)?, part(8..10)?);
-    Some(((day * 24 + part(11..13)? as i64) * 60 + part(14..16)? as i64) * 60 + part(17..19)? as i64)
 }
 
 /// The smallest that isn't smaller than it's drawn. They come from large to

@@ -7,3 +7,8 @@ shows = "podcasts"
 needs = ["speakers"]
 permissions = ["network"]
 shares = "spotify"
+
+[[tools]]
+name = "play_podcast"
+about = "Play the newest episode of a podcast they follow"
+parameters = { name = "Name of the podcast" }

@@ -110,6 +110,15 @@ pub struct Manifest {
     pub gives: &'static [Ability],
     pub shows: Option<Shows>,
     pub role: Option<Role>,
+    pub tools: &'static [Tool],
+}
+
+/// Something the assistant can do with an app.
+pub struct Tool {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// What each is called, and what it's for. All of them are texts.
+    pub parameters: &'static [(&'static str, &'static str)],
 }
 
 include!(concat!(env!("OUT_DIR"), "/registry.rs"));

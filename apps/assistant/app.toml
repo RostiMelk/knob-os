@@ -1,14 +1,19 @@
 name = "Assistant"
 tagline = "Ask out loud"
-about = "Talk to your knob."
+about = "Hold the knob and talk. It answers, or does it."
 group = "around"
 order = 60
 role = "assistant"
-pretends = true
 permissions = ["network", "microphone"]
 
 [[settings]]
 key = "api_key"
 label = "OpenAI key"
 kind = "secret"
-help = "Stays on the knob"
+help = "What you say goes to OpenAI, from when you hold the knob until you stop talking. They charge your account a little for each question."
+example = "sk-…"
+steps = [
+  "Create a key at https://platform.openai.com/api-keys",
+  "Add some credit at https://platform.openai.com/settings/organization/billing",
+  "Copy the key and paste it here",
+]

@@ -1,19 +1,11 @@
 //! The timer's sound, made up on the spot: a marimba going up a chord and
 //! resting, over and over. A WAV, because every speaker plays those.
 
-use alloc::format;
-use alloc::string::String;
 use alloc::vec::Vec;
-use core::net::Ipv4Addr;
 
 use shell::RING_MS;
 
 pub const PATH: &str = "/timer.wav";
-
-/// Where a speaker gets it from a knob at that address.
-pub fn address(knob: Ipv4Addr) -> String {
-    format!("http://{knob}{PATH}")
-}
 
 const RATE: usize = 22_050;
 /// When each note starts, in milliseconds, and its pitch in Hz.
@@ -35,7 +27,7 @@ pub fn head() -> [u8; 44] {
 
 /// The start of a WAV of that many bytes, up to where the sound begins. One
 /// channel, 16 bits.
-fn wav(rate: usize, length: usize) -> [u8; 44] {
+pub(crate) fn wav(rate: usize, length: usize) -> [u8; 44] {
     let mut h = *b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\x02\0\x10\0data\0\0\0\0";
     let mut put = |at: usize, v: usize| h[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes());
     put(4, length - 8);

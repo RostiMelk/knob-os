@@ -158,6 +158,11 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
+        name: "assistant-says", apps: Apps::These(&[Assistant]), app: Assistant, ms: 5600, from: 300, shots: &[1900, 5500],
+        input: &[(100, PRESS), (160, Up)],
+        ..BASE
+    },
+    Scenario {
         name: "timer-pull", ms: 3400, from: 500, shots: &[720, 1296, 1900, 2800],
         input: &[(100, PRESS), (160, Up), (600, PRESS), (780, DRAG_DOWN), (790, Up), (1200, RIGHT), (1260, RIGHT), (1500, PRESS), (1560, Up), (2500, PRESS), (2680, DRAG_DOWN), (2690, Up)],
         ..BASE

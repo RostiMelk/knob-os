@@ -34,10 +34,11 @@ fn main() {
         writeln!(
             o,
             "Manifest {{ id: {:?}, name: {:?}, tagline: {:?}, \
-             gives: &[{}], shows: {}, role: {} }},",
+             gives: &[{}], shows: {}, role: {}, tools: &[{}] }},",
             m.id, m.name, m.tagline, list(&m.gives),
             m.shows.map_or("None".into(), |s| format!("Some(Shows::{s:?})")),
             m.role.map_or("None".into(), |r| format!("Some(Role::{r:?})")),
+            m.tools.iter().map(tool).collect::<String>(),
         )
         .unwrap();
     }
@@ -57,4 +58,9 @@ fn main() {
     if std::fs::read_to_string("baked/apps.txt").unwrap_or_default() != manifest::texts(&all) {
         println!("cargo::error=apps have changed: run `cargo run -p bake`");
     }
+}
+
+fn tool(t: &manifest::Tool) -> String {
+    let parameters = t.parameters.iter().map(|(name, about)| format!("({name:?}, {about:?}),")).collect::<String>();
+    format!("Tool {{ name: {:?}, about: {:?}, parameters: &[{parameters}] }},", t.name, t.about)
 }

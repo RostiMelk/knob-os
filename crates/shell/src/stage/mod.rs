@@ -52,7 +52,6 @@ pub const SHEET_RADIUS: i32 = 36;
 // Colors with a meaning. Everything else is white over the backdrop.
 pub const ORANGE: u16 = rgb(0xff9f0a);
 pub const GREEN: u16 = rgb(0x30d158);
-pub const RED: u16 = rgb(0xff453a);
 const THIN: u16 = rgb(0xffdaff);
 /// Behind everything when nothing plays.
 pub const PLAIN: u16 = rgb(0x101010);

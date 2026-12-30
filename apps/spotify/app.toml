@@ -25,8 +25,9 @@ optional = true
 [[tools]]
 name = "play_music"
 about = "Play a song, album, artist or playlist"
-parameters = { search = "What to look for" }
+parameters = { search = "What to look for. For a song also its artist", kind = "song, album, artist or playlist" }
 
 [[tools]]
 name = "skip"
-about = "Go to the next song"
+about = "Go to the next song, or to the one before"
+parameters = { way = "next or previous" }

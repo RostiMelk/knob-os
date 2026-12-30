@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_time::Duration;
+use embedded_io_async::{Read, Write};
 
 pub struct Ask<'a> {
     pub method: &'a str,
@@ -73,8 +74,20 @@ pub trait Net {
     /// Where a name leads.
     async fn find(&self, host: &str) -> Option<Ipv4Addr>;
 
+    /// Has a longer conversation with a server that proves who it is.
+    async fn stay(&self, _host: &str, _with: &mut impl Conversation) -> Result<(), Trouble> {
+        Err(Trouble::Refused)
+    }
+
     /// Ours, while there's a network.
     fn address(&self) -> Option<Ipv4Addr>;
+}
+
+/// What's said over a connection, until there's nothing left to say. A read can
+/// be given up at any time and loses nothing.
+#[allow(async_fn_in_trait)]
+pub trait Conversation {
+    async fn over<T: Read + Write>(&mut self, io: &mut T) -> Result<(), Trouble>;
 }
 
 /// Packets to and from one place, any of which can get lost.
