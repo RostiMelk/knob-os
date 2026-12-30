@@ -8,13 +8,11 @@
 //! is bare little-endian RGB565.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::Engine;
 
-use house::sky;
 use resvg::{tiny_skia, usvg};
-use shell::services::Sky;
 
 struct Glyph {
     code: u16,
@@ -26,26 +24,62 @@ struct Glyph {
     coverage: Vec<u8>,
 }
 
-/// The shell's own icons, in the order of `shell::assets`.
-const ICONS: [&str; 22] = [
-    "arrow-left", "check", "download", "sun-medium", "motion", "music", "play", "ring", "speaker",
-    "wifi", "x", "wifi-high", "wifi-low", "list-music",
-    "user-round", "skip-back", "skip-forward", "audio-lines",
-    "battery-low", "battery-medium", "battery-full", "battery-charging",
+/// The shell's own icons, by what it calls them.
+const ICONS: [(&str, &str); 22] = [
+    ("BACK", "arrow-left"),
+    ("CHECK", "check"),
+    ("DOWNLOAD", "download"),
+    ("LIGHT", "sun-medium"),
+    ("MOTION", "motion"),
+    ("MUSIC", "music"),
+    ("PLAY", "play"),
+    ("RING", "ring"),
+    ("SPEAKER", "speaker"),
+    ("WIFI", "wifi"),
+    ("CROSS", "x"),
+    ("WIFI_FAIR", "wifi-high"),
+    ("WIFI_WEAK", "wifi-low"),
+    ("LIST", "list-music"),
+    ("PERSON", "user-round"),
+    ("PREVIOUS", "skip-back"),
+    ("NEXT", "skip-forward"),
+    ("SOUND", "audio-lines"),
+    ("BATTERY_LOW", "battery-low"),
+    ("BATTERY_MEDIUM", "battery-medium"),
+    ("BATTERY_FULL", "battery-full"),
+    ("CHARGING", "battery-charging"),
 ];
 
 /// And the ones that say what it's like outside.
-const SKY: [&str; 14] = [
-    "sun", "moon", "cloud", "cloud-sun", "cloud-moon", "cloud-rain", "cloud-drizzle", "cloud-snow", "cloud-fog",
-    "cloud-lightning", "sunrise", "sunset", "wind", "droplets",
+const SKY: [(&str, &str); 14] = [
+    ("SUN", "sun"),
+    ("MOON", "moon"),
+    ("CLOUD", "cloud"),
+    ("CLOUD_SUN", "cloud-sun"),
+    ("CLOUD_MOON", "cloud-moon"),
+    ("RAIN", "cloud-rain"),
+    ("DRIZZLE", "cloud-drizzle"),
+    ("SNOW", "cloud-snow"),
+    ("FOG", "cloud-fog"),
+    ("LIGHTNING", "cloud-lightning"),
+    ("SUNRISE", "sunrise"),
+    ("SUNSET", "sunset"),
+    ("WIND", "wind"),
+    ("DROPLETS", "droplets"),
 ];
+
+/// Where a font starts to have icons for characters.
+const FIRST_ICON: u32 = 0xE000;
+const FIRST_SKY: u32 = 0xE100;
 
 /// As large as four of them fit around a clock.
 const NUMERALS: f32 = 200.0;
 
-/// How wide app icons are on the knob; `shell::assets` has to agree.
-const ICON: usize = 120;
-/// And on the page, for screens with two pixels per point.
+/// How wide app icons, logos and covers are on the knob.
+const TILE: usize = 120;
+/// And covers in a list.
+const THUMB: usize = 42;
+/// How wide app icons are on the page, for screens with two pixels per point.
 const PAGE_ICON: usize = 96;
 
 const EXTRA: &str = "£°·×ÄÅÆÉÖØÜßàáâäåæçèéêëíîïñóôöøúûüý–—‘’“”•…€";
@@ -79,13 +113,14 @@ fn main() {
     save("numerals.font", text_font(&ttf("GoogleSansFlex-Numerals.ttf"), NUMERALS, 0.0, "12369"));
     save("degrees.font", text_font(&ttf("GoogleSansFlex-Degrees.ttf"), 132.0, -4.0, "0123456789-°"));
 
-    let icons: Vec<_> = ICONS.iter().map(|i| root.join(format!("assets/icons/{i}.svg"))).collect();
-    save("icons_18.font", icon_font(&icons, 0xE000, 18));
-    save("icons_26.font", icon_font(&icons, 0xE000, 26));
-    save("icons_38.font", icon_font(&icons, 0xE000, 38));
-
-    let sky: Vec<_> = SKY.iter().map(|i| root.join(format!("assets/icons/{i}.svg"))).collect();
-    save("sky_26.font", icon_font(&sky, 0xE100, 26));
+    for size in [18, 26, 38] {
+        save(&format!("icons_{size}.font"), icon_font(&root, &ICONS, FIRST_ICON, size));
+    }
+    save("sky_26.font", icon_font(&root, &SKY, FIRST_SKY, 26));
+    let icons = (FIRST_ICON..).zip(ICONS).chain((FIRST_SKY..).zip(SKY));
+    let mut names = format!("pub const TILE: i32 = {TILE};\npub const THUMB: i32 = {THUMB};\n");
+    names.extend(icons.map(|(code, (name, _))| format!("pub const {name}: &str = \"\\u{{{code:x}}}\";\n")));
+    save("names.rs", names.into_bytes());
 
     let (font, places) = ticks();
     save("ticks.font", font);
@@ -94,7 +129,7 @@ fn main() {
     let apps = manifest::load(&root.join("apps")).unwrap_or_else(|e| panic!("{e}"));
     let icons: Vec<_> = apps.iter().map(|a| Picture::load(&a.folder.join("icon.png"))).collect();
     // One under the other, in launcher order.
-    save("apps.565", icons.iter().flat_map(|i| i.shrink(ICON).to_565()).collect());
+    save("apps.565", icons.iter().flat_map(|i| i.shrink(TILE).to_565()).collect());
     let ids: Vec<_> = apps.iter().map(|a| a.id.as_str()).collect();
     save("apps.txt", ids.join(" ").into_bytes());
     // For the installer page.
@@ -120,9 +155,9 @@ fn main() {
     // On a real one they're painted when the weather changes.
     let demo = root.join("crates/demo/baked");
     fs::create_dir_all(&demo).unwrap();
-    for (name, sky, night) in [("sky_day", Sky::Partly, false), ("sky_night", Sky::Snow, true)] {
+    for (name, jpeg) in [("sky_day", sky::PARTLY_DAY), ("sky_night", sky::SNOW_NIGHT)] {
         let mut px = vec![0; sky::PIXELS];
-        sky::paint(sky::picture(sky, night), &mut px).unwrap();
+        sky::paint(jpeg, &mut px).unwrap();
         fs::write(demo.join(format!("{name}.565")), px.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<_>>()).unwrap();
     }
     save("liked.565", Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap()).to_565());
@@ -144,7 +179,7 @@ fn main() {
     let mut covers: Vec<_> = fs::read_dir(root.join("assets/covers")).unwrap().map(|f| f.unwrap().path()).collect();
     covers.sort();
     let covers: Vec<_> = covers.iter().map(|path| Picture::load(path)).collect();
-    for (name, size) in [("covers", LOGO), ("thumbs", shell::THUMB as usize)] {
+    for (name, size) in [("covers", TILE), ("thumbs", THUMB)] {
         let px: Vec<u8> = covers.iter().flat_map(|c| c.shrink(size).to_565()).collect();
         fs::write(demo.join(format!("{name}.565")), px).unwrap();
     }
@@ -211,13 +246,13 @@ fn sharpen(v: u8) -> u8 {
     ((v as f32 / 255.0).powf(0.8) * 255.0).round() as u8
 }
 
-fn icon_font(files: &[PathBuf], first: u32, size: u32) -> Vec<u8> {
-    let icons: String = (0..files.len()).map(|i| char::from_u32(first + i as u32).unwrap()).collect();
+fn icon_font(root: &Path, all: &[(&str, &str)], first: u32, size: u32) -> Vec<u8> {
+    let icons: String = (0..all.len()).map(|i| char::from_u32(first + i as u32).unwrap()).collect();
     let glyphs = with_ascii(&icons, |c| {
-        let file = &files[(c as u32 - first) as usize];
-        let svg = fs::read_to_string(file).unwrap().replace("currentColor", "#fff");
+        let name = all[(c as u32 - first) as usize].1;
+        let svg = fs::read_to_string(root.join(format!("assets/icons/{name}.svg"))).unwrap().replace("currentColor", "#fff");
         let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
-            .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut map = tiny_skia::Pixmap::new(size, size).unwrap();
         let k = size as f32 / tree.size().width();
         resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut map.as_mut());
@@ -311,15 +346,13 @@ fn ticks() -> (Vec<u8>, String) {
     (pack(glyphs.len(), LINE, LINE, glyphs), places + "]\n")
 }
 
-const LOGO: usize = 120;
-
 /// Already the right size and on their own ground, so every pixel stays as it is.
 fn logo(path: &Path) -> Vec<u8> {
     let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).unwrap())).read_info().unwrap();
     let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut bytes).unwrap();
     let kind = (info.width as usize, info.height as usize, info.color_type);
-    assert_eq!(kind, (LOGO, LOGO, png::ColorType::Rgb), "{}", path.display());
+    assert_eq!(kind, (TILE, TILE, png::ColorType::Rgb), "{}", path.display());
     bytes.chunks(3).flat_map(|p| rgb565(p[0] as u32, p[1] as u32, p[2] as u32).to_le_bytes()).collect()
 }
 
@@ -339,8 +372,8 @@ impl Picture {
         let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut bytes).unwrap_or_else(|e| wrong(&e));
         let each = info.color_type.samples();
-        if info.width != info.height || info.width < LOGO as u32 || each < 3 {
-            wrong(&format!("has to be a square color picture at least {LOGO} pixels wide"));
+        if info.width != info.height || info.width < TILE as u32 || each < 3 {
+            wrong(&format!("has to be a square color picture at least {TILE} pixels wide"));
         }
         // Anything see-through goes onto black, like the launcher.
         let alpha = |p: &[u8]| if each == 4 { p[3] as f32 / 255.0 } else { 1.0 };
@@ -353,11 +386,11 @@ impl Picture {
 
     fn draw(svg: &str) -> Picture {
         let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
-        let mut map = tiny_skia::Pixmap::new(LOGO as u32, LOGO as u32).unwrap();
-        let scale = LOGO as f32 / tree.size().width();
+        let mut map = tiny_skia::Pixmap::new(TILE as u32, TILE as u32).unwrap();
+        let scale = TILE as f32 / tree.size().width();
         resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut map.as_mut());
         let px = map.pixels().iter().map(|p| [p.red(), p.green(), p.blue()].map(|v| (v as f32 / 255.0).powf(2.2))).collect();
-        Picture { size: LOGO, px }
+        Picture { size: TILE, px }
     }
 
     /// Every new pixel is the average of what it covers.

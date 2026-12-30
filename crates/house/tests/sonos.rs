@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 mod common;
 
 use embassy_futures::block_on;

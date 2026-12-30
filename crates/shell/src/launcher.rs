@@ -2,8 +2,9 @@ use gfx::{H, Image, List, W, Zoom};
 
 use crate::anim::{Spring, lerp, stretch};
 use crate::app::{MODULES, Module, Modules};
+use crate::assets::TILE;
 use crate::services::{Action, Haptic, Services, State};
-use crate::stage::{Carousel, TILE, TILE_Y};
+use crate::stage::{Carousel, TILE_Y};
 use crate::{FLICK, assets, stage};
 
 /// Between apps, and before they've closed in on each other.

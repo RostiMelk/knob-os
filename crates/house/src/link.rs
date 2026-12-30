@@ -38,7 +38,7 @@ pub enum News {
     SignIn(&'static Code),
     Account(Account),
     /// Who's signed in, and of each a title and a line about it.
-    Playlists { who: String, lists: Vec<(String, String)> },
+    Playlists { who: String, lists: Vec<(u32, String, String)> },
     Cover(u8, Image),
     Refused,
     Queue { at: usize, of: usize },
@@ -174,8 +174,11 @@ fn deliver(shell: &mut Shell, news: News) {
             return shell.event(Event::Networks(&some[..n]));
         }
         News::Playlists { who, lists } => {
-            let (some, n) = listed::<MAX_LISTS>(lists);
-            return shell.event(Event::Playlists { who, lists: &some[..n] });
+            let mut some = [(0, Listed { title: "", about: "" }); MAX_LISTS];
+            for (to, (id, title, about)) in some.iter_mut().zip(lists) {
+                *to = (*id, Listed { title, about });
+            }
+            return shell.event(Event::Playlists { who, lists: &some[..lists.len().min(MAX_LISTS)] });
         }
         News::SongCover(i, cover) => Event::SongCover(*i, *cover),
         News::Queue { at, of } => Event::Queue { at: *at, of: *of },

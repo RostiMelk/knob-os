@@ -6,12 +6,11 @@ description = "Turns fonts, icons and logos into what the renderer reads straigh
 
 [dependencies]
 fontdue = "0.9"
-house = { path = "../house" }
 manifest = { path = "../manifest" }
 base64 = "0.22"
 png = "0.18"
 serde_json = "1"
-shell = { path = "../shell" }
+sky = { path = "../sky" }
 resvg = { version = "0.51", default-features = false }
 
 [lints]

@@ -15,7 +15,6 @@ pub mod outside;
 pub mod portal;
 pub mod power;
 pub mod preferences;
-pub mod sky;
 pub mod sonos;
 pub mod spotify;
 pub mod xml;

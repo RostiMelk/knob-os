@@ -14,7 +14,6 @@ use shell::services::{Clock, Sky, Weather};
 use crate::json;
 use crate::link::{News, tell};
 use crate::net::{Ask, Net};
-use crate::sky;
 use crate::zone::{self, Date, Zone};
 use crate::Memory;
 
@@ -115,6 +114,23 @@ pub fn sun(answer: &str) -> Option<(u16, u16)> {
     Some((of("sunrise")?, of("sunset")?)).filter(|(rise, set)| rise < set)
 }
 
+/// Several kinds of weather share one.
+pub fn picture(like: Sky, night: bool) -> &'static [u8] {
+    match (like, night) {
+        (Sky::Clear | Sky::Fair, false) => sky::CLEAR_DAY,
+        (Sky::Clear | Sky::Fair, true) => sky::CLEAR_NIGHT,
+        (Sky::Partly, false) => sky::PARTLY_DAY,
+        (Sky::Cloudy, false) => sky::CLOUDY_DAY,
+        (Sky::Partly | Sky::Cloudy, true) => sky::CLOUDY_NIGHT,
+        (Sky::Fog, _) => sky::FOG,
+        (Sky::Drizzle | Sky::Rain | Sky::Showers, false) => sky::RAIN_DAY,
+        (Sky::Drizzle | Sky::Rain | Sky::Showers, true) => sky::RAIN_NIGHT,
+        (Sky::Thunder, _) => sky::THUNDER,
+        (Sky::Snow | Sky::SnowShowers | Sky::Sleet, false) => sky::SNOW_DAY,
+        (Sky::Snow | Sky::SnowShowers | Sky::Sleet, true) => sky::SNOW_NIGHT,
+    }
+}
+
 /// Pictures the interface may be looking at. The one before the last is free
 /// again: they change hours apart.
 #[derive(Default)]
@@ -125,8 +141,8 @@ struct Pictures {
 }
 
 impl Pictures {
-    fn get(&mut self, sky: Sky, night: bool) -> Option<Image> {
-        let jpeg = sky::picture(sky, night);
+    fn get(&mut self, like: Sky, night: bool) -> Option<Image> {
+        let jpeg = picture(like, night);
         if !self.shows.is_some_and(|s| core::ptr::eq(s, jpeg)) {
             self.last ^= 1;
             self.shows = None;

@@ -209,7 +209,10 @@ fn what_someone_played_lately_comes_first_and_is_forgotten_in_time() {
     assert_eq!(titles(&block_on(s.lists()).unwrap())[0], album);
     // Four weeks without it is long enough.
     *net.heard.borrow_mut() = vec![(31, shared)];
+    let (first, dropped) = (all[2].id(), all[1].id());
     assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 2 (Playlist · Ida)", album, "Ida 1 (Playlist · Ida)"]);
+    // Someone may have tapped one just before.
+    assert_eq!([first, dropped, 1].map(|id| spotify::start(id).map(|l| l.title)), [Some("An album".into()), Some("Discover Weekly".into()), None]);
 }
 
 #[test]

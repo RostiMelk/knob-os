@@ -1,8 +1,8 @@
-//! Pictures of the sky, painted by `scripts/gen_weather_art.py`: as JPEGs all
-//! of them together take less room than one does on the screen.
+#![no_std]
+//! Pictures of the sky. As JPEGs all of them together take less room than one
+//! does on the screen.
 
-use shell::gfx::{H, W};
-use shell::services::Sky;
+use gfx::{H, W};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -16,22 +16,17 @@ macro_rules! sky {
     };
 }
 
-/// Several kinds of weather share one.
-pub fn picture(sky: Sky, night: bool) -> &'static [u8] {
-    match (sky, night) {
-        (Sky::Clear | Sky::Fair, false) => sky!("clear-day"),
-        (Sky::Clear | Sky::Fair, true) => sky!("clear-night"),
-        (Sky::Partly, false) => sky!("partly-day"),
-        (Sky::Cloudy, false) => sky!("cloudy-day"),
-        (Sky::Partly | Sky::Cloudy, true) => sky!("cloudy-night"),
-        (Sky::Fog, _) => sky!("fog"),
-        (Sky::Drizzle | Sky::Rain | Sky::Showers, false) => sky!("rain-day"),
-        (Sky::Drizzle | Sky::Rain | Sky::Showers, true) => sky!("rain-night"),
-        (Sky::Thunder, _) => sky!("thunder"),
-        (Sky::Snow | Sky::SnowShowers | Sky::Sleet, false) => sky!("snow-day"),
-        (Sky::Snow | Sky::SnowShowers | Sky::Sleet, true) => sky!("snow-night"),
-    }
-}
+pub const CLEAR_DAY: &[u8] = sky!("clear-day");
+pub const CLEAR_NIGHT: &[u8] = sky!("clear-night");
+pub const PARTLY_DAY: &[u8] = sky!("partly-day");
+pub const CLOUDY_DAY: &[u8] = sky!("cloudy-day");
+pub const CLOUDY_NIGHT: &[u8] = sky!("cloudy-night");
+pub const FOG: &[u8] = sky!("fog");
+pub const RAIN_DAY: &[u8] = sky!("rain-day");
+pub const RAIN_NIGHT: &[u8] = sky!("rain-night");
+pub const THUNDER: &[u8] = sky!("thunder");
+pub const SNOW_DAY: &[u8] = sky!("snow-day");
+pub const SNOW_NIGHT: &[u8] = sky!("snow-night");
 
 /// Each pixel's place in the order they round up in, so that a slow change of
 /// color doesn't turn into bands.

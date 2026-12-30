@@ -5,7 +5,7 @@
 use shell::assets::{LIKED_SONGS, STATIONS};
 use shell::services::{Account, Clock, Cover, first_song, Listed, MAX_SONGS, Power, Sky, Source, State, Weather};
 use shell::gfx::{Code, H, Image, W};
-use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell, THUMB};
+use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell, THUMB, TILE};
 
 /// What the home has in it. The odd ones are where layouts break.
 #[derive(Clone, Copy, PartialEq)]
@@ -45,25 +45,25 @@ const LONG_SONG: (&str, &str, u32) = (
     5999,
 );
 
-const fn listed(title: &'static str, about: &'static str) -> Listed<'static> {
-    Listed { title, about }
+const fn listed(id: u32, title: &'static str, about: &'static str) -> (u32, Listed<'static>) {
+    (id, Listed { title, about })
 }
 
-const LISTS: [Listed; 8] = [
-    listed("Liked Songs", "On your speakers\u{2019} account"),
-    listed("Discover Weekly", "Made for Ida"),
-    listed("Sunday Morning", "Playlist · Ida"),
-    listed("Kitchen Disco", "Playlist · Ida"),
-    listed("Long Drive North", "Playlist · Jonas"),
-    listed("Fjord", "Album · Jonas"),
-    listed("Focus", "Playlist · Jonas"),
-    listed("Rainy Days", "Playlist · Ida"),
+const LISTS: [(u32, Listed); 8] = [
+    listed(1, "Liked Songs", "On your speakers\u{2019} account"),
+    listed(2, "Discover Weekly", "Made for Ida"),
+    listed(3, "Sunday Morning", "Playlist · Ida"),
+    listed(4, "Kitchen Disco", "Playlist · Ida"),
+    listed(5, "Long Drive North", "Playlist · Jonas"),
+    listed(6, "Fjord", "Album · Jonas"),
+    listed(7, "Focus", "Playlist · Jonas"),
+    listed(8, "Rainy Days", "Playlist · Ida"),
 ];
-const MANY_LISTS: [Listed; 4] = [
-    listed("Songs we sang in the car on the way to the cabin", "Playlist · Maximilian Alexander the Third"),
-    listed("\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Playlist · Ida"),
-    listed("x", "Playlist · Ida"),
-    listed("Everything I have ever liked, in no order at all", "Playlist · Ida"),
+const MANY_LISTS: [(u32, Listed); 4] = [
+    listed(9, "Songs we sang in the car on the way to the cabin", "Playlist · Maximilian Alexander the Third"),
+    listed(10, "\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Playlist · Ida"),
+    listed(11, "x", "Playlist · Ida"),
+    listed(12, "Everything I have ever liked, in no order at all", "Playlist · Ida"),
 ];
 
 /// In the order of `assets/covers`.
@@ -165,7 +165,7 @@ fn cover(i: usize) -> Option<Cover> {
         let each = side as usize * side as usize * 2;
         Some(Image::new(side, side, all.0.chunks_exact(each).nth(i % SONGS.len())?))
     };
-    Some(Cover { small: picture(ART.1, THUMB as u16)?, large: picture(ART.0, 120) })
+    Some(Cover { small: picture(ART.1, THUMB as u16)?, large: picture(ART.0, TILE as u16) })
 }
 
 fn art(i: usize) -> Option<Image> {
@@ -320,11 +320,11 @@ impl Home {
         self.data != Data::Stranger
     }
 
-    fn share(&self, shell: &mut Shell, who: &str, lists: &[Listed]) {
+    fn share(&self, shell: &mut Shell, who: &str, lists: &[(u32, Listed)]) {
         shell.event(Event::Account(Account::Someone));
         shell.event(Event::Playlists { who, lists });
-        for (i, list) in lists.iter().enumerate() {
-            let cover = if list.title == LISTS[0].title { Some(LIKED_SONGS) } else { art(i) };
+        for (i, (id, _)) in lists.iter().enumerate() {
+            let cover = if *id == LISTS[0].0 { Some(LIKED_SONGS) } else { art(i) };
             if let Some(cover) = cover {
                 shell.event(Event::Cover(i as u8, cover));
             }
@@ -359,7 +359,7 @@ impl Home {
             }
             Action::Songs(around) => {
                 let first = first_song(around);
-                let mut songs = [listed("", ""); MAX_SONGS];
+                let mut songs = [Listed { title: "", about: "" }; MAX_SONGS];
                 let n = songs.len().min(self.queued() - first);
                 for (i, song) in songs[..n].iter_mut().enumerate() {
                     let (title, by, _) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[(first + i) % SONGS.len()] };

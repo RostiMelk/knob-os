@@ -17,12 +17,11 @@ use gfx::{Align, Arc, Code, Image, List, Rect, W, rgb};
 
 use crate::anim::{Spring, coast, lerp};
 use crate::app::Ability;
-use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, ICONS_38, TEXT_16, TEXT_18, TEXT_22, TITLE_28};
+use crate::assets::{self, THUMB, TILE, DIGITS_84, ICONS_18, ICONS_26, ICONS_38, TEXT_16, TEXT_18, TEXT_22, TITLE_28};
 use crate::services::{Action, Haptic, Playback, Services, Source, State};
 use crate::text::{Str, fit};
 use crate::{BLACK, FLICK, WHITE};
 
-pub const TILE: i32 = 120;
 pub const TILE_Y: i32 = 162;
 const PILL_Y: i32 = 68;
 pub const PILL_TEXT: i32 = 172;
@@ -609,8 +608,6 @@ impl Rows {
     }
 }
 
-/// How wide a cover in a list is.
-pub const THUMB: i32 = 42;
 const SONG_W: i32 = 268;
 
 fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Option<Image>, on: bool) {

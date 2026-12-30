@@ -98,8 +98,8 @@ pub async fn run<N: Net, M: Memory>(
             let now = Instant::now().as_millis();
             let due = Timer::after(Duration::from_millis(sonos.due().saturating_sub(now)));
             match select3(asked(), got.wait(), due).await {
-                Either3::First(Action::PlayList(i)) => {
-                    if let Some(list) = spotify::start(i as usize) {
+                Either3::First(Action::PlayList(id)) => {
+                    if let Some(list) = spotify::start(id) {
                         sonos.play_list(&list, Instant::now().as_millis()).await;
                     }
                 }

@@ -27,9 +27,9 @@ pub enum Action {
     /// Go on this one, by its place in `Event::Networks`. One past the last is
     /// for a network that keeps its name to itself.
     Join(u8),
-    /// By its place in `Event::Playlists`. If that can't be, send
+    /// By its number in `Event::Playlists`. If that can't be, send
     /// `Event::Refused`.
-    PlayList(u8),
+    PlayList(u32),
     /// Someone looks at the songs around this place in the queue. Send them in
     /// `Event::Songs`, and then their covers, the nearest first.
     Songs(usize),
@@ -100,9 +100,9 @@ pub enum Event<'a> {
     /// Leads a phone to where people sign in to Spotify.
     SignIn(&'static Code),
     Account(Account),
-    /// Everyone's. Their covers come after them.
-    /// Who's signed in, and what they have.
-    Playlists { who: &'a str, lists: &'a [Listed<'a>] },
+    /// Who's signed in, and what they have, each with a number that stays with
+    /// it wherever it goes. Their covers come after them.
+    Playlists { who: &'a str, lists: &'a [(u32, Listed<'a>)] },
     /// Of the playlist in that place.
     Cover(u8, Image),
     /// The speakers don't do Spotify.
@@ -188,6 +188,7 @@ impl Queue {
 
 #[derive(Clone, Copy)]
 pub struct Playlist {
+    pub id: u32,
     pub title: Str<48>,
     pub about: Str<48>,
     pub art: Option<Image>,
@@ -496,7 +497,7 @@ impl Services {
                 code: None,
                 account: Account::Unknown,
                 who: Str::new(),
-                lists: [Playlist { title: Str::new(), about: Str::new(), art: None }; MAX_LISTS],
+                lists: [Playlist { id: 0, title: Str::new(), about: Str::new(), art: None }; MAX_LISTS],
                 count: 0,
                 refused: false,
             },
@@ -604,11 +605,11 @@ impl Services {
             Event::Playlists { who, lists: all } => {
                 self.music.who = Str::from(who);
                 self.music.count = all.len().min(MAX_LISTS);
-                for (to, list) in self.music.lists.iter_mut().zip(all) {
+                for (to, (id, list)) in self.music.lists.iter_mut().zip(all) {
                     let title = Str::from(list.title);
                     // Asked again, it's mostly the same.
                     let art = to.art.filter(|_| to.title.as_str() == title.as_str());
-                    *to = Playlist { title, about: Str::from(list.about), art };
+                    *to = Playlist { id: *id, title, about: Str::from(list.about), art };
                 }
             }
             Event::Cover(i, art) => {
@@ -725,11 +726,11 @@ impl Services {
     }
 
     pub fn play_list(&mut self, i: usize) {
-        let Playlist { title, art, .. } = self.music.lists[i];
+        let Playlist { id, title, art, .. } = self.music.lists[i];
         self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: "", art, length: 0, state: State::Loading }, self.now);
         self.music.refused = false;
         self.queue.of = 0;
-        self.act(Action::PlayList(i as u8));
+        self.act(Action::PlayList(id));
     }
 
     /// Has the songs around one ready to be shown. `anew` if they could be

@@ -85,6 +85,8 @@ struct Desk {
     /// Only who has this can use what Spotify gives the phone.
     secret: String,
     lists: Vec<List>,
+    /// What they were until just now. Someone may still be looking at these.
+    before: Vec<List>,
     guest: Guest,
     /// Someone has signed in with this app, so it's the right one.
     proven: bool,
@@ -93,7 +95,7 @@ struct Desk {
 }
 
 const EMPTY: Desk =
-    Desk { app: App::None, secret: String::new(), lists: Vec::new(), guest: Guest::None, proven: false, works: None };
+    Desk { app: App::None, secret: String::new(), lists: Vec::new(), before: Vec::new(), guest: Guest::None, proven: false, works: None };
 static DESK: Mutex<CriticalSectionRawMutex, RefCell<Desk>> =
     Mutex::new(RefCell::new(EMPTY));
 static CAME: Channel<CriticalSectionRawMutex, Came, 2> = Channel::new();
@@ -130,9 +132,16 @@ pub struct List {
     pub cover: String,
 }
 
-/// The playlist in a place, for the speakers to play.
-pub fn start(i: usize) -> Option<List> {
-    let list = desk(|d| d.lists.get(i).cloned())?;
+impl List {
+    /// Short for where it is.
+    pub fn id(&self) -> u32 {
+        self.uri.bytes().fold(0x811c_9dc5, |hash, b| (hash ^ b as u32).wrapping_mul(0x0100_0193))
+    }
+}
+
+/// The playlist with that number, for the speakers to play.
+pub fn start(id: u32) -> Option<List> {
+    let list = desk(|d| d.lists.iter().chain(&d.before).find(|l| l.id() == id).cloned())?;
     _ = CAME.try_send(Came::Started(list.clone()));
     Some(list)
 }
@@ -440,6 +449,12 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     /// What everyone played lately, the latest first. Until that's a few, also
     /// what else they have.
     pub async fn lists(&mut self) -> Result<Vec<List>, Failed> {
+        let lists = self.gather().await?;
+        desk(|d| d.before = core::mem::replace(&mut d.lists, lists.clone()));
+        Ok(lists)
+    }
+
+    async fn gather(&mut self) -> Result<Vec<List>, Failed> {
         let mut own = Vec::<List>::new();
         let mut later = false;
         for mut person in core::mem::take(&mut self.people) {
@@ -755,8 +770,7 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, random: fn() -> u32) -> 
 /// Gets the playlists and then their covers. Returns when to do it again.
 async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Shelf) -> Duration {
     let Ok(lists) = spotify.lists().await else { return TRY_AGAIN };
-    desk(|d| d.lists = lists.clone());
-    tell(News::Playlists { who: spotify.names(), lists: lists.iter().map(|l| (l.title.clone(), l.about.clone())).collect() }).await;
+    tell(News::Playlists { who: spotify.names(), lists: lists.iter().map(|l| (l.id(), l.title.clone(), l.about.clone())).collect() }).await;
     if !spotify.people.is_empty() {
         tell(News::Account(Account::Someone)).await;
     }

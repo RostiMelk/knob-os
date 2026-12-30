@@ -842,7 +842,7 @@ fn signed_in(lists: &[&str]) -> Hand {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::SignIn(&QR));
     h.shell.event(Event::Account(if lists.is_empty() { Account::Nobody } else { Account::Someone }));
-    let all: Vec<_> = lists.iter().map(|title| Listed { title, about: "" }).collect();
+    let all: Vec<_> = (0..).zip(lists).map(|(id, title)| (id, Listed { title, about: "" })).collect();
     h.shell.event(Event::Playlists { who: "Ida", lists: &all });
     h.shell.open(Module::Spotify);
     h.wait(500);

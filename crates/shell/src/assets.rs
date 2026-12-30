@@ -35,50 +35,15 @@ pub const TICKS: Font = Font::new(baked!("ticks.font"));
 pub static TICK_AT: [(i32, i32); 60] = include!("../baked/ticks.rs");
 
 pub fn app_icon(app: usize) -> Image {
-    const SIZE: usize = crate::stage::TILE as usize;
+    const SIZE: usize = TILE as usize;
     const BYTES: usize = SIZE * SIZE * 2;
     static ALL: &[u8] = baked!("apps.565");
     Image::new(SIZE as u16, SIZE as u16, &ALL[app * BYTES..][..BYTES])
 }
 
-// Icons are characters in the three icon fonts, in `bake`'s order.
-pub const BACK: &str = "\u{e000}";
-pub const CHECK: &str = "\u{e001}";
-pub const DOWNLOAD: &str = "\u{e002}";
-pub const LIGHT: &str = "\u{e003}";
-pub const MOTION: &str = "\u{e004}";
-pub const MUSIC: &str = "\u{e005}";
-pub const PLAY: &str = "\u{e006}";
-pub const RING: &str = "\u{e007}";
-pub const SPEAKER: &str = "\u{e008}";
-pub const WIFI: &str = "\u{e009}";
-pub const CROSS: &str = "\u{e00a}";
-pub const WIFI_FAIR: &str = "\u{e00b}";
-pub const WIFI_WEAK: &str = "\u{e00c}";
-pub const LIST: &str = "\u{e00d}";
-pub const PERSON: &str = "\u{e00e}";
-pub const PREVIOUS: &str = "\u{e00f}";
-pub const NEXT: &str = "\u{e010}";
-pub const SOUND: &str = "\u{e011}";
-pub const BATTERY_LOW: &str = "\u{e012}";
-pub const BATTERY_MEDIUM: &str = "\u{e013}";
-pub const BATTERY_FULL: &str = "\u{e014}";
-pub const CHARGING: &str = "\u{e015}";
-
-pub const SUN: &str = "\u{e100}";
-pub const MOON: &str = "\u{e101}";
-pub const CLOUD: &str = "\u{e102}";
-pub const CLOUD_SUN: &str = "\u{e103}";
-pub const CLOUD_MOON: &str = "\u{e104}";
-pub const RAIN: &str = "\u{e105}";
-pub const DRIZZLE: &str = "\u{e106}";
-pub const SNOW: &str = "\u{e107}";
-pub const FOG: &str = "\u{e108}";
-pub const LIGHTNING: &str = "\u{e109}";
-pub const SUNRISE: &str = "\u{e10a}";
-pub const SUNSET: &str = "\u{e10b}";
-pub const WIND: &str = "\u{e10c}";
-pub const DROPLETS: &str = "\u{e10d}";
+// How large a tile and a thumbnail are, and the icons, which are characters in
+// the fonts for them.
+include!("../baked/names.rs");
 
 pub struct Station {
     pub name: &'static str,
@@ -88,7 +53,7 @@ pub struct Station {
 }
 
 const fn station(name: &'static str, url: &'static str, logo: &'static [u8], color: u32) -> Station {
-    Station { name, url, logo: Image::new(120, 120, logo), color: gfx::rgb(color) }
+    Station { name, url, logo: Image::new(TILE as u16, TILE as u16, logo), color: gfx::rgb(color) }
 }
 
 pub static STATIONS: [Station; 12] = [
@@ -106,4 +71,4 @@ pub static STATIONS: [Station; 12] = [
     station("NRJ Norge", "https://live-bauerno.sharp-stream.com/kiss_no_mp3", baked!("nrj.565"), 0x280505),
 ];
 
-pub const LIKED_SONGS: Image = Image::new(120, 120, baked!("liked.565"));
+pub const LIKED_SONGS: Image = Image::new(TILE as u16, TILE as u16, baked!("liked.565"));

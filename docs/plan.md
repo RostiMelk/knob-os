@@ -91,6 +91,15 @@ Every knob gets the same firmware, plus a stored list such as `radio,sonos,timer
 
 The alternative is loading apps as separate files, as Flipper Zero does or through WebAssembly. That lets strangers publish apps, but it costs memory, a stable interface to maintain and a security boundary. The apps' interface code and pictures come to about 0.7 MB of a 3.5 MB slot, so there's no space reason to do it. The manifests leave the door open.
 
+### What's in front
+
+What plays decides, unless someone is using the knob. Start a song from a phone and Spotify comes to the front; start a station and it's Radio.
+
+- It waits until nobody has touched the knob for 5 seconds, or 20 if the music was already on when it was last used. The clock gives way at once.
+- Setup, an alarm, an update, a talking assistant and the Timer app with a timer running stay where they are.
+- While the knob's own room is quiet it shows what plays in another room, and controls that. Starting something here plays it at home, and a timer rings at home. A room someone chose stays for ten minutes.
+- The last app, station, timer length and brightness are remembered.
+
 ## Setting up a knob from the browser
 
 1. Choose apps on the page.

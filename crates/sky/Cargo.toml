@@ -1,0 +1,13 @@
+[package]
+name = "sky"
+version = "0.1.0"
+edition = "2024"
+description = "What it looks like outside, for the whole screen"
+
+[dependencies]
+gfx = { path = "../gfx" }
+# Without `scaled`, which the compiler for the knob's chip crashes on.
+zune-jpeg = { version = "0.5", default-features = false }
+
+[lints]
+workspace = true
