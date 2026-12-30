@@ -1,6 +1,7 @@
 use shell::alarms::{Alarm, Days};
 use shell::assets::STATIONS;
 use shell::gfx::list::{Cmd, Shape};
+use shell::gfx::sky::{ACROSS, Clouds, DOWN, Glow, Look};
 use shell::gfx::{Align, Code, Image, List, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
@@ -747,7 +748,28 @@ fn sunny() -> Weather {
         wind: 4,
         damp: 60,
         sun: Some((540, 910)),
-        image: None,
+        look: None,
+    }
+}
+
+#[test]
+fn the_sky_moves_unless_things_should_keep_still() {
+    static CLOUDS: Clouds = Clouds([[0; ACROSS]; DOWN]);
+    static GLOW: Glow = Glow([[0; _]; DOWN]);
+    static LOOK: Look = sky::look(Sky::Clear, false, 4, [&CLOUDS; 2], &GLOW);
+    for calm in [false, true] {
+        let mut h = left_alone();
+        h.shell.event(Event::Weather(Some(Weather { look: Some(&LOOK), ..sunny() })));
+        h.shell.services.prefer(Preferences { calm, ..Preferences::DEFAULT });
+        h.wait(21_000);
+        let mut drawn = || {
+            let mut l = Box::new(List::new());
+            h.wait(100);
+            h.shell.draw(&mut l);
+            l.cmds().iter().find_map(|c| if let Shape::Sky { sky, .. } = c.shape { Some(sky.t) } else { None }).expect("there's a sky")
+        };
+        let first = drawn();
+        assert_eq!(drawn() == first, calm);
     }
 }
 

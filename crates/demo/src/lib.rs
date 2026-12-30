@@ -4,7 +4,8 @@
 
 use shell::assets::LIKED_SONGS;
 use shell::knob::Host;
-use shell::gfx::{Code, H, Image, W, pixels};
+use shell::gfx::sky::{Clouds, Glow, Look};
+use shell::gfx::{Code, Image, pixels};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
     Access, Account, Action, Ask, Clock, Cover, Departure, Episode, Event, Listed, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
@@ -147,12 +148,20 @@ const BY_PHONE: &[(u32, Step)] =
     &[(600, Step::Code), (5000, Step::Phone), (9000, Step::Joining), (11_500, Step::Joined)];
 const KNOWN: &[(u32, Step)] = &[(2200, Step::Joined)];
 
-const fn sky(px: &'static [u16]) -> Option<Image> {
-    Some(Image::new(W as u16, H as u16, px))
+/// What `sky::paint` made of them. On a real one it does that when the weather changes.
+macro_rules! painted {
+    ($name:literal) => {
+        // SAFETY: any bytes are clouds, or light.
+        unsafe { core::mem::transmute(*include_bytes!(concat!("../baked/", $name))) }
+    };
 }
 
-static DAY: &[u16] = pixels!("../baked/sky_day.565");
-static NIGHT: &[u16] = pixels!("../baked/sky_night.565");
+static DAY_CLOUDS: [Clouds; 2] = painted!("day.clouds");
+static DAY_GLOW: Glow = painted!("day.glow");
+static DAY: Look = sky::look(Sky::Partly, false, 4, [&DAY_CLOUDS[0], &DAY_CLOUDS[1]], &DAY_GLOW);
+static NIGHT_CLOUDS: [Clouds; 2] = painted!("night.clouds");
+static NIGHT_GLOW: Glow = painted!("night.glow");
+static NIGHT: Look = sky::look(Sky::SnowShowers, true, 14, [&NIGHT_CLOUDS[0], &NIGHT_CLOUDS[1]], &NIGHT_GLOW);
 static COVERS: &[u16] = pixels!("../baked/covers.565");
 static THUMBS: &[u16] = pixels!("../baked/thumbs.565");
 static SHOW_COVERS: &[u16] = pixels!("../baked/shows.565");
@@ -174,12 +183,12 @@ fn art(i: usize) -> Option<Image> {
 
 const MILD: Weather = Weather {
     sky: Sky::Partly, night: false, degrees: 7, high: 9, low: 2, wind: 4, damp: 71,
-    sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(DAY),
+    sun: Some((9 * 60 + 18, 15 * 60 + 21)), look: Some(&DAY),
 };
 /// As cold and as wordy as it gets.
 const HARSH: Weather = Weather {
     sky: Sky::SnowShowers, night: true, degrees: -24, high: -18, low: -27, wind: 14, damp: 100,
-    sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(NIGHT),
+    sun: Some((9 * 60 + 18, 15 * 60 + 21)), look: Some(&NIGHT),
 };
 
 /// Line, where to, its color, and in how many minutes the next ones leave.

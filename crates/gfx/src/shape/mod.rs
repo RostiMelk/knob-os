@@ -4,6 +4,7 @@ pub mod arc;
 pub mod bar;
 pub mod code;
 pub mod round;
+pub mod sky;
 pub mod squircle;
 pub mod swarm;
 pub mod text;

@@ -11,7 +11,9 @@ use std::path::Path;
 
 use base64::Engine;
 use gfx::font::{Drawn, pack};
+use gfx::sky::{ACROSS, Clouds, DOWN, Glow};
 use resvg::{tiny_skia, usvg};
+use shell::Sky;
 
 /// The shell's own icons, by what it calls them.
 const ICONS: [(&str, &str); 28] = [
@@ -170,10 +172,14 @@ fn main() {
     // On a real one they're painted when the weather changes.
     let demo = root.join("crates/demo/baked");
     fs::create_dir_all(&demo).unwrap();
-    for (name, jpeg) in [("sky_day", sky::PARTLY_DAY), ("sky_night", sky::SNOW_NIGHT)] {
-        let mut px = vec![0; sky::PIXELS];
-        sky::paint(jpeg, &mut px).unwrap();
-        fs::write(demo.join(format!("{name}.565")), px.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<_>>()).unwrap();
+    for (name, like, night) in [("day", Sky::Partly, false), ("night", Sky::SnowShowers, true)] {
+        let mut clouds = vec![Clouds([[0; ACROSS]; DOWN]), Clouds([[0; ACROSS]; DOWN])];
+        let mut glow = Box::new(Glow([[0; _]; DOWN]));
+        let [far, near] = &mut clouds[..] else { unreachable!() };
+        sky::paint(like, night, [far, near], &mut glow);
+        let bytes = clouds.iter().flat_map(|c| c.0.as_flattened().to_vec());
+        fs::write(demo.join(format!("{name}.clouds")), bytes.collect::<Vec<_>>()).unwrap();
+        fs::write(demo.join(format!("{name}.glow")), glow.0.as_flattened()).unwrap();
     }
     save("liked.565", Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap()).to_565());
 

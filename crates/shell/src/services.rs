@@ -1,12 +1,13 @@
 //! What outlives an app's time on screen, shared by all of them.
 
 use gfx::Image;
+use gfx::sky::Look;
 
 use crate::alarms::{self, Alarms, DAY, WEEK};
 use crate::app::{Ability, Module, Modules, Role, Shows};
 use crate::assets::{STATIONS, TEXT_16};
 use crate::stations::Station;
-use crate::color::{average, tint};
+use crate::color::tint;
 use crate::host::*;
 use crate::stage::PLAIN;
 use crate::text::{Str, fit};
@@ -404,13 +405,7 @@ impl Services {
             }
             Event::Refused => p.turn(State::Stopped, now, stations),
             Event::Weather(Some(w)) => {
-                match w.image {
-                    // It would come out the same.
-                    Some(image) if self.weather.is_some_and(|old| old.image == Some(image)) => {}
-                    Some(image) => self.shade = average(&image),
-                    None if w.night => self.shade = gfx::rgb(0x1a2440),
-                    None => self.shade = gfx::rgb(0x3a76b6),
-                }
+                self.shade = w.look.map_or(gfx::rgb(if w.night { 0x1a2440 } else { 0x3a76b6 }), Look::shade);
                 self.weather = Some(w);
             }
             // These are for setup, and for the apps they're about.

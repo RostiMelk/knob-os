@@ -8,6 +8,7 @@ use crate::rim::Rim;
 use crate::shape::arc::Arc;
 use crate::shape::bar::Bar;
 use crate::shape::code::{self, Code};
+use crate::shape::sky::Sky;
 use crate::shape::squircle;
 use crate::shape::swarm::Swarm;
 use crate::{H, Rect, W};
@@ -61,8 +62,10 @@ pub enum Shape {
     Round { rect: Rect, radius: i32 },
     /// The shape of an app icon, in one color. In 1/16 px.
     Squircle { cx: i32, cy: i32, size: i32 },
-    /// All of the screen, 1:1.
-    Scene { image: Image },
+    /// All of the screen, over one color that shows through if it isn't there
+    /// entirely.
+    Sky { sky: Sky, over: u16, part: u8 },
+    SmallSky { cx: i32, cy: i32, size: i32, sky: Sky },
     /// Drawn 1:1, cut to a squircle.
     Picture { x: i32, y: i32, image: Image },
     /// The same at any size, in 1/16 px.
@@ -125,7 +128,7 @@ pub struct List {
     glass: Option<Glass>,
     /// Applied to everything pushed, for fading a whole layer.
     pub alpha: u8,
-    /// Added to every position, for sliding a whole layer. A scene, the rim and
+    /// Added to every position, for sliding a whole layer. The sky, the rim and
     /// glass stay where they are.
     pub offset: (i32, i32),
     /// After that, for a whole layer drawn smaller.
@@ -241,13 +244,29 @@ impl List {
         self.push(Shape::Scaled { cx, cy, size, image }, 0, alpha, squircle::bounds(cx, cy, size));
     }
 
-    pub fn scene(&mut self, image: Image, alpha: u32) {
-        assert!((image.w as i32, image.h as i32) == (W, H));
+    pub fn sky(&mut self, sky: Sky, alpha: u32) {
         if self.zoom == Zoom::NONE {
-            self.push(Shape::Scene { image }, 0, alpha, Rect::SCREEN);
-        } else {
-            self.put(self.zoom.x, self.zoom.y, W * self.zoom.size >> 4, image, alpha);
+            // That color is often all there is under it, and then it takes no
+            // blending.
+            let over = match self.cmds() {
+                [c] if c.shape == (Shape::Fill { rect: Rect::SCREEN }) && c.alpha == 32 => Some(c.color),
+                _ => None,
+            };
+            let Some(over) = over else {
+                return self.push(Shape::Sky { sky, over: 0, part: 32 }, 0, alpha, Rect::SCREEN);
+            };
+            let part = ((alpha.min(32) * self.alpha as u32 + 16) / 32) as u8;
+            if part > 0 {
+                self.len = 0;
+                let alpha = core::mem::replace(&mut self.alpha, 32);
+                self.push(Shape::Sky { sky, over, part }, 0, 32, Rect::SCREEN);
+                self.alpha = alpha;
+            }
+            return;
         }
+        let Zoom { x: cx, y: cy, size } = self.zoom;
+        let size = W * size >> 4;
+        self.push(Shape::SmallSky { cx, cy, size, sky }, 0, alpha, squircle::bounds(cx, cy, size));
     }
 
     /// `from` and `to` are the middles of its round ends, in 1/16 px like the
@@ -343,6 +362,7 @@ impl List {
         // that glass would have over the plain ground.
         let ground = match self.cmds().first() {
             Some(c) if c.shape == (Shape::Fill { rect: Rect::SCREEN }) => c.color,
+            Some(Cmd { shape: Shape::Sky { sky, .. }, .. }) => sky.look.shade(),
             _ => 0,
         };
         for c in &mut self.cmds[..self.len] {

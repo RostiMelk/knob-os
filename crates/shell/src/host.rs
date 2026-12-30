@@ -2,6 +2,7 @@
 //! other. The host carries out each `Action`, and says how things are with an
 //! `Event`.
 
+use gfx::sky::Look;
 use gfx::{Code, Image};
 
 use crate::alarms::{MOST_ALARMS, Set};
@@ -375,8 +376,8 @@ pub struct Weather {
     /// When it rises and sets, in minutes since midnight. Not every day has
     /// both; then it's `USUAL_DAY`.
     pub sun: Option<(u16, u16)>,
-    /// As large as the screen.
-    pub image: Option<Image>,
+    /// Without one it's a plain color.
+    pub look: Option<&'static Look>,
 }
 
 pub const MAX_ROOMS: usize = 8;

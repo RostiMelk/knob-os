@@ -49,6 +49,7 @@ dependencies = [
  "png",
  "resvg",
  "serde_json",
+ "shell",
  "sky",
 ]
 
@@ -146,6 +147,7 @@ version = "0.1.0"
 dependencies = [
  "gfx",
  "shell",
+ "sky",
 ]
 
 [[package]]
@@ -790,6 +792,7 @@ version = "0.1.0"
 dependencies = [
  "gfx",
  "manifest",
+ "sky",
 ]
 
 [[package]]
@@ -840,7 +843,7 @@ name = "sky"
 version = "0.1.0"
 dependencies = [
  "gfx",
- "zune-jpeg",
+ "shell",
 ]
 
 [[package]]

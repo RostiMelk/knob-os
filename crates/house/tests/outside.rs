@@ -1,4 +1,4 @@
-use house::outside::{clock, kind, sun, time, weather, picture};
+use house::outside::{clock, kind, sun, time, weather};
 use house::zone::{self, Date, days};
 use shell::Sky;
 
@@ -79,7 +79,7 @@ fn a_forecast_is_understood() {
 }
 
 #[test]
-fn every_kind_of_weather_has_a_picture() {
+fn every_kind_of_weather_has_a_name() {
     let kinds = [
         ("clearsky_day", Sky::Clear, Some(false)),
         ("fair_polartwilight", Sky::Fair, Some(true)),
@@ -92,12 +92,8 @@ fn every_kind_of_weather_has_a_picture() {
         ("heavysnow", Sky::Snow, None),
         ("partlycloudy_day", Sky::Partly, Some(false)),
     ];
-    let mut px = vec![0; sky::PIXELS];
     for (symbol, like, night) in kinds {
         assert_eq!(kind(symbol), (like, night), "{symbol}");
-        for night in [false, true] {
-            assert!(sky::paint(picture(like, night), &mut px).is_some());
-        }
     }
 }
 

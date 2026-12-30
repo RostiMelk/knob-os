@@ -4,12 +4,13 @@
 //! memory. From flash, a knob waits about as long for code as it draws. The two
 //! tile buffers are as small as they are to leave room for it.
 
-use crate::{Rect, W};
+use crate::Rect;
 use crate::effects::Effects;
-use crate::kernels::{blend_color, blend_pixels};
+use crate::kernels::blend_color;
 use crate::list::{Cmd, List, Shape};
+use crate::shape::squircle::Source;
 use crate::shape::swarm::Dots;
-use crate::shape::{arc, bar, code, round, squircle, swarm, text};
+use crate::shape::{arc, bar, code, round, sky, squircle, swarm, text};
 use crate::tile::Target;
 
 /// Without `fx`, glass is left out: it isn't seen through other glass.
@@ -38,16 +39,11 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&
             }
             Shape::Round { rect, radius } => round::draw(t, area, rect, radius, c.color, a),
             Shape::Squircle { cx, cy, size } => squircle::draw(t, area, cx, cy, size, c.color, a),
-            Shape::Scene { image } => {
-                let px = image.px;
-                for y in area.y0..area.y1 {
-                    let src = &px[(y * W + area.x0) as usize..(y * W + area.x1) as usize];
-                    blend_pixels(t.row(y, area.x0, area.x1), src, a);
-                }
-            }
+            Shape::Sky { sky, over, part } => sky::draw(t, area, &sky, (over, part as i32), a),
             Shape::Bar(bar) => bar::draw(t, area, &bar, c.color, a),
             Shape::Picture { x, y, image } => squircle::picture(t, area, x, y, image, a),
-            Shape::Scaled { cx, cy, size, image } => squircle::scaled(t, area, cx, cy, size, image, a),
+            Shape::Scaled { cx, cy, size, image } => squircle::scaled(t, area, cx, cy, size, &Source::Image(image), a),
+            Shape::SmallSky { cx, cy, size, sky } => squircle::scaled(t, area, cx, cy, size, &Source::Sky(sky), a),
             Shape::Text { x, y, words } => text::draw(t, area, words.font, x, y, list.text(words), c.color, a),
             Shape::SmallText { x, y, zoom, words } => {
                 text::small(t, area, words.font, x, y, zoom, list.text(words), c.color, a)
@@ -65,7 +61,7 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn hides(c: &Cmd, tile: Rect) -> bool {
     let inside = match c.shape {
-        Shape::Fill { .. } | Shape::Scene { .. } => Rect::SCREEN,
+        Shape::Fill { .. } | Shape::Sky { .. } => Rect::SCREEN,
         Shape::Round { rect, radius } | Shape::Frost { rect, radius } => {
             let across = Rect { y0: rect.y0 + radius, y1: rect.y1 - radius, ..rect };
             if across.contains(tile) { across } else { Rect { x0: rect.x0 + radius, x1: rect.x1 - radius, ..rect } }

@@ -1,9 +1,10 @@
 //! The shape of an app icon, in one color or as a picture's outline. Its middle
 //! and its width are in 1/16 px.
 
-use crate::Rect;
+use crate::{H, Rect, W};
 use crate::kernels::{self, blend_color, blend_pixels, mix};
 use crate::list::Image;
+use crate::shape::sky::{self, Sky};
 use crate::tile::Target;
 
 pub fn bounds(cx: i32, cy: i32, size: i32) -> Rect {
@@ -146,27 +147,65 @@ pub fn picture(t: &mut Target, area: Rect, x: i32, y: i32, image: Image, a: u32)
     }
 }
 
+/// What `scaled` can draw.
+pub enum Source {
+    Image(Image),
+    Sky(Sky),
+}
+
+impl Source {
+    fn sides(&self) -> (i32, i32) {
+        match self {
+            Source::Image(image) => (image.w as i32, image.h as i32),
+            Source::Sky(_) => (W, H),
+        }
+    }
+
+    /// A row of it, from `first` on, `part` of 32 on its way to the next one.
+    #[inline(never)]
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
+    fn row(&self, y: i32, part: u32, first: usize, out: &mut [u16]) {
+        match self {
+            Source::Image(image) => {
+                let ((w, h), n) = (self.sides(), out.len());
+                let line = |i: i32| &image.px[(i.min(h - 1) * w) as usize + first..][..n];
+                kernels::copy(out, line(y));
+                if part > 0 {
+                    blend_pixels(out, line(y + 1), part);
+                }
+            }
+            Source::Sky(sky) => {
+                // Soft enough for the nearest row to do.
+                let y = (y + (part > 15) as i32).min(H - 1);
+                let area = Rect::sized(first as i32, y, out.len() as i32, 1);
+                sky::draw(&mut Target::new(out, area), area, sky, (0, 32), 32);
+            }
+        }
+    }
+}
+
 /// Bilinear, for pictures caught between sizes or between pixels.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: Image, a: u32) {
+pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &Source, a: u32) {
     const MAX: usize = 360;
     /// Copies of the outermost pixel on either side, for the blend to run
     /// into. Enough for shrinking to a sixth.
     const PAD: usize = 8;
-    let (w, h) = (image.w as i32, image.h as i32);
+    let (w, h) = image.sides();
     if w as usize > MAX || size * 6 < w * 16 {
         return;
     }
-    let px = image.px;
-    let outline = outline_of(&image);
+    let outline = match image {
+        Source::Image(image) => outline_of(image),
+        Source::Sky(_) => &SQUIRCLE,
+    };
     // Source pixels per screen pixel, 16.16.
     let step = (w << 20) / size;
     let half = size / 2;
     let origin = |c: i32, p: i32| (((p * 16 + 8 - (c - half)) as i64 * step as i64) >> 4) as i32 - 32768;
     let u0 = origin(cx, area.x0);
     let at = |x: i32| u0 + (x - area.x0) * step;
-    let line = |i: i32| &px[(i.min(h - 1) * w) as usize..][..w as usize];
     // Lines `out` up with the target for the vector copy.
     let lead = area.x0 as usize & 7;
     let mut row = kernels::Line::new();
@@ -178,10 +217,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: Im
         let first = (at(x0) >> 16).clamp(0, w - 1) as usize & !7;
         let last = (((at(x1 - 1) >> 16) + 2).max(1) as usize).next_multiple_of(8).min(w as usize);
         let inner = first + PAD..last + PAD;
-        kernels::copy(&mut row[inner.clone()], &line(vi)[first..last]);
-        if vf > 0 {
-            blend_pixels(&mut row[inner], &line(vi + 1)[first..last], vf);
-        }
+        image.row(vi, vf, first, &mut row[inner]);
         let (left_end, right_end) = (row[first + PAD], row[last + PAD - 1]);
         row[first + PAD - 4..first + PAD].fill(left_end);
         row[last + PAD..last + PAD + 4].fill(right_end);

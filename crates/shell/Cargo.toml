@@ -10,5 +10,8 @@ gfx = { path = "../gfx" }
 [build-dependencies]
 manifest = { path = "../manifest" }
 
+[dev-dependencies]
+sky = { path = "../sky" }
+
 [lints]
 workspace = true

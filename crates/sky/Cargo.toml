@@ -6,8 +6,7 @@ description = "What it looks like outside, for the whole screen"
 
 [dependencies]
 gfx = { path = "../gfx" }
-# Without `scaled`, which the compiler for the knob's chip crashes on.
-zune-jpeg = { version = "0.5", default-features = false }
+shell = { path = "../shell" }
 
 [lints]
 workspace = true

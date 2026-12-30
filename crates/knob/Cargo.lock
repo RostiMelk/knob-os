@@ -618,6 +618,7 @@ version = "0.1.0"
 dependencies = [
  "gfx",
  "shell",
+ "sky",
 ]
 
 [[package]]
@@ -2721,7 +2722,7 @@ name = "sky"
 version = "0.1.0"
 dependencies = [
  "gfx",
- "zune-jpeg",
+ "shell",
 ]
 
 [[package]]

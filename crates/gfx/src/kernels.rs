@@ -229,6 +229,131 @@ pub unsafe fn look_up(out: &mut [u16], cells: &[u16], back: bool, table: &[u16],
     each(out, 0);
 }
 
+/// How a row of the sky gets its colors: for each of red, green and blue what's
+/// under it, dither and all, then what clouds, their light and the glow add,
+/// and how it's packed.
+#[repr(C, align(16))]
+pub struct Tint([[i16; 16]; 3]);
+
+impl Tint {
+    #[inline(always)]
+    pub fn new() -> Tint {
+        let mut t = Tint([[0; 16]; 3]);
+        for (to, pack) in t.0.iter_mut().zip([(0x1f00, 1 << 13), (0x1f80, 1 << 8), (0x1f00, 1 << 2)]) {
+            (to[11], to[12]) = pack;
+        }
+        t
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, channel: usize, under: impl Fn(usize) -> i16, clouds: i16, light: i16, glow: i16) {
+        let to = &mut self.0[channel];
+        for x in 0..4 {
+            let v = under(x);
+            (to[x], to[x + 4]) = (v, v);
+        }
+        (to[8], to[9], to[10]) = (clouds, light, glow);
+    }
+}
+
+/// Starts a row of the sky: no clouds, and the glow. Rows are eight places'
+/// thickness, eight's light, eight's glow, and so on. `out` and `glow` have to
+/// be aligned to 16 bytes, and there has to be room for a multiple of 16 places.
+#[inline]
+pub fn sky_glow(out: &mut [i16], glow: &[u8]) {
+    let blocks = glow.len().div_ceil(16);
+    assert!(out.len() >= blocks * 48 && (out.as_ptr() as usize | glow.as_ptr() as usize) & 15 == 0);
+    #[cfg(target_arch = "xtensa")]
+    unsafe {
+        knob_sky_glow(out.as_mut_ptr(), glow.as_ptr(), blocks)
+    };
+    #[cfg(not(target_arch = "xtensa"))]
+    for (to, glow) in out.as_chunks_mut::<24>().0.iter_mut().zip(glow.as_chunks::<8>().0) {
+        to[..16].fill(0);
+        to[16..].iter_mut().zip(glow).for_each(|(to, g)| *to = *g as i16);
+    }
+}
+
+/// Puts a layer of clouds over that, `part` of 256 on the way to the next
+/// place, or starts with them if they're the `first`. There have to be 24 more
+/// of them than it needs.
+#[inline]
+pub fn sky_clouds(out: &mut [i16], clouds: &[u8], part: i32, first: bool) {
+    let blocks = out.len() / 24;
+    assert!(clouds.len() >= blocks * 8 + 24 && out.as_ptr() as usize & 15 == 0);
+    #[cfg(target_arch = "xtensa")]
+    unsafe {
+        let draw = if first { knob_sky_clouds_first } else { knob_sky_clouds };
+        draw(out.as_mut_ptr(), clouds.as_ptr(), blocks, &[0xf0, part as u16, 1, 4096, 16, 256])
+    };
+    #[cfg(not(target_arch = "xtensa"))]
+    for (i, to) in out.as_chunks_mut::<24>().0[..blocks].iter_mut().enumerate() {
+        for k in 0..8 {
+            let at = |up: u32| {
+                let of = |i: usize| ((clouds[i] as i32) << up) & 0xf0;
+                let (a, b) = (of(i * 8 + k), of(i * 8 + k + 1));
+                a + ((b - a) * part >> 8)
+            };
+            let (thick, light) = (at(0), at(4));
+            let left = 256 - thick;
+            if first {
+                to[k + 16] = 0;
+            }
+            let mut over = |plane: usize, v: i32| {
+                let to = &mut to[k + plane * 8];
+                *to = if first { v } else { v + (*to as i32 * left >> 8) } as i16;
+            };
+            over(0, thick);
+            over(1, light);
+            over(2, 0);
+        }
+    }
+}
+
+/// Twice as wide, halfway between rows `a` and `b`, and four times as much.
+/// They're eight places longer than `out` needs. The glow only if it `shines`.
+#[inline]
+pub fn sky_widen(out: &mut [i16], a: &[i16], b: &[i16], shines: bool) {
+    let blocks = out.len() / 48;
+    assert!(a.len() >= (blocks + 1) * 24 && b.len() >= (blocks + 1) * 24);
+    assert!((out.as_ptr() as usize | a.as_ptr() as usize | b.as_ptr() as usize) & 15 == 0);
+    #[cfg(target_arch = "xtensa")]
+    unsafe {
+        let draw = if shines { knob_sky_widen_glow } else { knob_sky_widen };
+        draw(out.as_mut_ptr(), a.as_ptr(), b.as_ptr(), blocks)
+    };
+    #[cfg(not(target_arch = "xtensa"))]
+    for x in 0..blocks * 16 {
+        for plane in 0..2 + shines as usize {
+            let of = |i: usize| {
+                let i = i / 8 * 24 + plane * 8 + i % 8;
+                a[i] + b[i]
+            };
+            out[x / 8 * 24 + plane * 8 + x % 8] = of(x / 2) + of(x.div_ceil(2));
+        }
+    }
+}
+
+/// Such a wide row in color.
+#[inline]
+pub fn sky_tint(out: &mut [u16], wide: &[i16], tint: &Tint, shines: bool) {
+    let blocks = out.len() / 8;
+    assert!(wide.len() >= blocks * 24 && (out.as_ptr() as usize | wide.as_ptr() as usize) & 15 == 0);
+    #[cfg(target_arch = "xtensa")]
+    unsafe {
+        let draw = if shines { knob_sky_tint_glow } else { knob_sky_tint };
+        draw(out.as_mut_ptr(), wide.as_ptr(), blocks, tint, &8191)
+    };
+    #[cfg(not(target_arch = "xtensa"))]
+    for (x, to) in out[..blocks * 8].iter_mut().enumerate() {
+        *to = (tint.0.iter()).fold(0, |all, k| {
+            let part = |plane: usize| wide[x / 8 * 24 + plane * 8 + x % 8] as i32 * k[8 + plane] as i32 >> 10;
+            let v = (k[x % 8] as i32 + part(0) + part(1) + if shines { part(2) } else { 0 }).min(8191);
+            all | ((v & k[11] as i32) * k[12] as i32 >> 10) as u16
+        });
+    }
+}
+
 /// Reads `row` at `u` and every `step` from there, 16.16, blending between the
 /// two pixels on either side.
 ///
@@ -289,6 +414,13 @@ unsafe extern "C" {
     fn knob_expand(line: *mut u16, row: *const u16, blocks: usize, pack: *const Pack);
     fn knob_zip4(line: *mut u16, blocks: usize);
     fn knob_resample(out: *mut u16, row: *const u16, u: i32, step: i32, n: usize, spread: u32);
+    fn knob_sky_glow(out: *mut i16, glow: *const u8, blocks: usize);
+    fn knob_sky_clouds_first(out: *mut i16, clouds: *const u8, blocks: usize, k: *const [u16; 6]);
+    fn knob_sky_clouds(out: *mut i16, clouds: *const u8, blocks: usize, k: *const [u16; 6]);
+    fn knob_sky_widen(out: *mut i16, a: *const i16, b: *const i16, blocks: usize);
+    fn knob_sky_widen_glow(out: *mut i16, a: *const i16, b: *const i16, blocks: usize);
+    fn knob_sky_tint(out: *mut u16, wide: *const i16, blocks: usize, tint: *const Tint, most: *const i16);
+    fn knob_sky_tint_glow(out: *mut u16, wide: *const i16, blocks: usize, tint: *const Tint, most: *const i16);
     fn knob_look_up(out: *mut u16, cells: *const u16, pairs: usize, table: *const u16, flip: u32, step: isize);
 }
 
@@ -643,5 +775,312 @@ knob_look_up:
     addi.n a2, a2, 4
 1:  retw.n
     .size knob_look_up, . - knob_look_up
+
+    // Rows of the sky: thickness, light and glow, a vector of each.
+    .align 4
+    .global knob_sky_glow
+    .type knob_sky_glow, @function
+knob_sky_glow:
+    entry a1, 16
+    ee.zero.q q2
+    loopnez a4, 1f
+    ee.vld.128.ip q0, a3, 16
+    ee.zero.q q1
+    ee.vzip.8 q0, q1
+    ee.vst.128.ip q2, a2, 16
+    ee.vst.128.ip q2, a2, 16
+    ee.vst.128.ip q0, a2, 16
+    ee.vst.128.ip q2, a2, 16
+    ee.vst.128.ip q2, a2, 16
+    ee.vst.128.ip q1, a2, 16
+1:  retw.n
+    .size knob_sky_glow, . - knob_sky_glow
+
+    .align 4
+    .global knob_sky_clouds_first
+    .type knob_sky_clouds_first, @function
+knob_sky_clouds_first:
+    entry a1, 16
+    ssai 8
+    ee.vldbc.16.ip q7, a5, 2
+    ee.vldbc.16.ip q6, a5, 2
+    addi a8, a3, 1
+    ee.zero.q q4
+    loopnez a4, 1f
+    // Eight places in the low bytes, those one further in the high ones.
+    ee.ld.128.usar.ip q0, a3, 16
+    ee.vld.128.ip q1, a3, -16
+    ee.src.q q0, q0, q1
+    ee.ld.128.usar.ip q1, a8, 16
+    ee.vld.128.ip q2, a8, -16
+    ee.src.q q1, q1, q2
+    addi a3, a3, 8
+    addi a8, a8, 8
+    ee.vzip.8 q0, q1
+    ee.vldbc.16.ip q5, a5, 2
+    ee.andq q1, q0, q7
+    ee.vmul.u16 q2, q0, q5
+    ee.vldbc.16.ip q5, a5, 2
+    ee.andq q2, q2, q7
+    ee.vsubs.s16 q2, q2, q1
+    ee.vmul.s16 q2, q2, q6
+    ee.vmul.u16 q3, q0, q5
+    ee.vldbc.16.ip q5, a5, 2
+    ee.vadds.s16 q1, q1, q2
+    ee.andq q2, q3, q7
+    ee.vmul.u16 q3, q0, q5
+    ee.vldbc.16.ip q5, a5, 0
+    addi a5, a5, -6
+    ee.andq q3, q3, q7
+    ee.vsubs.s16 q3, q3, q2
+    ee.vmul.s16 q3, q3, q6
+    nop
+    ee.vadds.s16 q2, q2, q3
+    ee.vst.128.ip q1, a2, 16
+    ee.vst.128.ip q2, a2, 16
+    ee.vst.128.ip q4, a2, 16
+1:  retw.n
+    .size knob_sky_clouds_first, . - knob_sky_clouds_first
+
+    .align 4
+    .global knob_sky_clouds
+    .type knob_sky_clouds, @function
+knob_sky_clouds:
+    entry a1, 16
+    ssai 8
+    ee.vldbc.16.ip q7, a5, 2
+    ee.vldbc.16.ip q6, a5, 2
+    addi a8, a3, 1
+    loopnez a4, 1f
+    // Eight places in the low bytes, those one further in the high ones.
+    ee.ld.128.usar.ip q0, a3, 16
+    ee.vld.128.ip q1, a3, -16
+    ee.src.q q0, q0, q1
+    ee.ld.128.usar.ip q1, a8, 16
+    ee.vld.128.ip q2, a8, -16
+    ee.src.q q1, q1, q2
+    addi a3, a3, 8
+    addi a8, a8, 8
+    ee.vzip.8 q0, q1
+    ee.vldbc.16.ip q5, a5, 2
+    ee.andq q1, q0, q7
+    ee.vmul.u16 q2, q0, q5
+    ee.vldbc.16.ip q5, a5, 2
+    ee.andq q2, q2, q7
+    ee.vsubs.s16 q2, q2, q1
+    ee.vmul.s16 q2, q2, q6
+    ee.vmul.u16 q3, q0, q5
+    ee.vldbc.16.ip q5, a5, 2
+    ee.vadds.s16 q1, q1, q2
+    ee.andq q2, q3, q7
+    ee.vmul.u16 q3, q0, q5
+    ee.vldbc.16.ip q5, a5, 0
+    addi a5, a5, -6
+    ee.andq q3, q3, q7
+    ee.vsubs.s16 q3, q3, q2
+    ee.vmul.s16 q3, q3, q6
+    ee.vsubs.s16 q5, q5, q1
+    ee.vld.128.ip q0, a2, 0
+    ee.vadds.s16 q2, q2, q3
+    ee.vmul.s16 q0, q0, q5
+    nop
+    ee.vadds.s16 q0, q0, q1
+    ee.vst.128.ip q0, a2, 16
+    ee.vld.128.ip q0, a2, 16
+    ee.vld.128.ip q1, a2, 0
+    ee.vmul.s16 q0, q0, q5
+    ee.vmul.s16 q1, q1, q5
+    ee.vadds.s16 q0, q0, q2
+    ee.vst.128.ip q1, a2, -16
+    ee.vst.128.ip q0, a2, 32
+1:  retw.n
+    .size knob_sky_clouds, . - knob_sky_clouds
+
+    .align 4
+    .global knob_sky_widen
+    .type knob_sky_widen, @function
+knob_sky_widen:
+    entry a1, 16
+    // One lane on, for all of it.
+    addi a8, a3, 2
+    ee.ld.128.usar.ip q0, a8, 0
+    .irp to, q5, q6
+    ee.vld.128.ip \to, a3, 16
+    ee.vld.128.ip q1, a4, 16
+    nop
+    ee.vadds.s16 \to, \to, q1
+    .endr
+    addi a3, a3, 16
+    addi a4, a4, 16
+    loopnez a5, 1f
+    .irp to, q5, q6
+    ee.vld.128.ip q0, a3, 16
+    ee.vld.128.ip q1, a4, 16
+    ee.vadds.s16 q2, \to, \to
+    ee.vadds.s16 q0, q0, q1
+    ee.src.q q1, \to, q0
+    ee.vadds.s16 q1, \to, q1
+    ee.orq \to, q0, q0
+    ee.vzip.16 q2, q1
+    ee.vst.128.ip q2, a2, 48
+    ee.vst.128.ip q1, a2, -32
+    .endr
+    addi a3, a3, 16
+    addi a4, a4, 16
+    addi a2, a2, 64
+1:  retw.n
+    .size knob_sky_widen, . - knob_sky_widen
+
+    .align 4
+    .global knob_sky_widen_glow
+    .type knob_sky_widen_glow, @function
+knob_sky_widen_glow:
+    entry a1, 16
+    // One lane on, for all of it.
+    addi a8, a3, 2
+    ee.ld.128.usar.ip q0, a8, 0
+    .irp to, q5, q6, q7
+    ee.vld.128.ip \to, a3, 16
+    ee.vld.128.ip q1, a4, 16
+    nop
+    ee.vadds.s16 \to, \to, q1
+    .endr
+    loopnez a5, 1f
+    .irp to, q5, q6, q7
+    ee.vld.128.ip q0, a3, 16
+    ee.vld.128.ip q1, a4, 16
+    ee.vadds.s16 q2, \to, \to
+    ee.vadds.s16 q0, q0, q1
+    ee.src.q q1, \to, q0
+    ee.vadds.s16 q1, \to, q1
+    ee.orq \to, q0, q0
+    ee.vzip.16 q2, q1
+    ee.vst.128.ip q2, a2, 48
+    ee.vst.128.ip q1, a2, -32
+    .endr
+    addi a2, a2, 48
+1:  retw.n
+    .size knob_sky_widen_glow, . - knob_sky_widen_glow
+
+    .align 4
+    .global knob_sky_tint
+    .type knob_sky_tint, @function
+knob_sky_tint:
+    entry a1, 16
+    ssai 10
+    ee.vldbc.16 q7, a6
+    loopnez a4, 1f
+    ee.vld.128.ip q0, a3, 16
+    ee.vld.128.ip q1, a3, 32
+    ee.vld.128.ip q6, a5, 16
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vldbc.16.ip q4, a5, 4
+    ee.vmul.s16 q3, q0, q3
+    ee.vmul.s16 q4, q1, q4
+    ee.vadds.s16 q6, q6, q3
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vadds.s16 q6, q6, q4
+    ee.orq q4, q3, q3
+    ee.vldbc.16.ip q3, a5, 8
+    ee.vmin.s16 q6, q6, q7
+    ee.andq q6, q6, q4
+    ee.vmul.u16 q6, q6, q3
+    ee.vld.128.ip q5, a5, 16
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vldbc.16.ip q4, a5, 4
+    ee.vmul.s16 q3, q0, q3
+    ee.vmul.s16 q4, q1, q4
+    ee.vadds.s16 q5, q5, q3
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vadds.s16 q5, q5, q4
+    ee.orq q4, q3, q3
+    ee.vldbc.16.ip q3, a5, 8
+    ee.vmin.s16 q5, q5, q7
+    ee.andq q5, q5, q4
+    ee.vmul.u16 q5, q5, q3
+    nop
+    ee.orq q6, q6, q5
+    ee.vld.128.ip q5, a5, 16
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vldbc.16.ip q4, a5, 4
+    ee.vmul.s16 q3, q0, q3
+    ee.vmul.s16 q4, q1, q4
+    ee.vadds.s16 q5, q5, q3
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vadds.s16 q5, q5, q4
+    ee.orq q4, q3, q3
+    ee.vldbc.16.ip q3, a5, 8
+    ee.vmin.s16 q5, q5, q7
+    ee.andq q5, q5, q4
+    ee.vmul.u16 q5, q5, q3
+    addi a5, a5, -96
+    ee.orq q6, q6, q5
+    ee.vst.128.ip q6, a2, 16
+1:  retw.n
+    .size knob_sky_tint, . - knob_sky_tint
+
+    .align 4
+    .global knob_sky_tint_glow
+    .type knob_sky_tint_glow, @function
+knob_sky_tint_glow:
+    entry a1, 16
+    ssai 10
+    ee.vldbc.16 q7, a6
+    loopnez a4, 1f
+    ee.vld.128.ip q0, a3, 16
+    ee.vld.128.ip q1, a3, 16
+    ee.vld.128.ip q2, a3, 16
+    ee.vld.128.ip q6, a5, 16
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vldbc.16.ip q4, a5, 2
+    ee.vmul.s16 q3, q0, q3
+    ee.vmul.s16 q4, q1, q4
+    ee.vadds.s16 q6, q6, q3
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vadds.s16 q6, q6, q4
+    ee.vmul.s16 q3, q2, q3
+    ee.vldbc.16.ip q4, a5, 2
+    ee.vadds.s16 q6, q6, q3
+    ee.vldbc.16.ip q3, a5, 8
+    ee.vmin.s16 q6, q6, q7
+    ee.andq q6, q6, q4
+    ee.vmul.u16 q6, q6, q3
+    ee.vld.128.ip q5, a5, 16
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vldbc.16.ip q4, a5, 2
+    ee.vmul.s16 q3, q0, q3
+    ee.vmul.s16 q4, q1, q4
+    ee.vadds.s16 q5, q5, q3
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vadds.s16 q5, q5, q4
+    ee.vmul.s16 q3, q2, q3
+    ee.vldbc.16.ip q4, a5, 2
+    ee.vadds.s16 q5, q5, q3
+    ee.vldbc.16.ip q3, a5, 8
+    ee.vmin.s16 q5, q5, q7
+    ee.andq q5, q5, q4
+    ee.vmul.u16 q5, q5, q3
+    nop
+    ee.orq q6, q6, q5
+    ee.vld.128.ip q5, a5, 16
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vldbc.16.ip q4, a5, 2
+    ee.vmul.s16 q3, q0, q3
+    ee.vmul.s16 q4, q1, q4
+    ee.vadds.s16 q5, q5, q3
+    ee.vldbc.16.ip q3, a5, 2
+    ee.vadds.s16 q5, q5, q4
+    ee.vmul.s16 q3, q2, q3
+    ee.vldbc.16.ip q4, a5, 2
+    ee.vadds.s16 q5, q5, q3
+    ee.vldbc.16.ip q3, a5, 8
+    ee.vmin.s16 q5, q5, q7
+    ee.andq q5, q5, q4
+    ee.vmul.u16 q5, q5, q3
+    addi a5, a5, -96
+    ee.orq q6, q6, q5
+    ee.vst.128.ip q6, a2, 16
+1:  retw.n
+    .size knob_sky_tint_glow, . - knob_sky_tint_glow
 "#
 );

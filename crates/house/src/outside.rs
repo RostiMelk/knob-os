@@ -1,16 +1,17 @@
 //! The time and the weather. The weather is from MET Norway (CC BY 4.0), which
 //! has it for all of the world.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use core::net::SocketAddrV4;
 
 use embassy_time::{Duration, Instant, Timer};
-use shell::gfx::{Image, W};
+use shell::gfx::sky::{Clouds, Glow, Look};
 use shell::{Clock, Event, Sky, USUAL_DAY, Weather};
 
 use crate::json;
-use crate::art::Frame;
 use crate::aside::aside;
 use crate::link::tell;
 use crate::net::{Ask, Net};
@@ -99,7 +100,7 @@ pub fn weather(forecast: &str, minute: u16, sun: Option<(u16, u16)>) -> Option<W
         wind: round(json::number(first, "wind_speed").unwrap_or(0.0)).clamp(0, 99) as u8,
         damp: round(json::number(first, "relative_humidity").unwrap_or(0.0)).clamp(0, 100) as u8,
         sun,
-        image: None,
+        look: None,
     })
 }
 
@@ -113,43 +114,62 @@ pub fn sun(answer: &str) -> Option<(u16, u16)> {
     Some((of("sunrise")?, of("sunset")?)).filter(|(rise, set)| rise < set)
 }
 
-/// Several kinds of weather share one.
-pub fn picture(like: Sky, night: bool) -> &'static [u8] {
-    match (like, night) {
-        (Sky::Clear | Sky::Fair, false) => sky::CLEAR_DAY,
-        (Sky::Clear | Sky::Fair, true) => sky::CLEAR_NIGHT,
-        (Sky::Partly, false) => sky::PARTLY_DAY,
-        (Sky::Cloudy, false) => sky::CLOUDY_DAY,
-        (Sky::Partly | Sky::Cloudy, true) => sky::CLOUDY_NIGHT,
-        (Sky::Fog, _) => sky::FOG,
-        (Sky::Drizzle | Sky::Rain | Sky::Showers, false) => sky::RAIN_DAY,
-        (Sky::Drizzle | Sky::Rain | Sky::Showers, true) => sky::RAIN_NIGHT,
-        (Sky::Thunder, _) => sky::THUNDER,
-        (Sky::Snow | Sky::SnowShowers | Sky::Sleet, false) => sky::SNOW_DAY,
-        (Sky::Snow | Sky::SnowShowers | Sky::Sleet, true) => sky::SNOW_NIGHT,
+/// Memory for skies the interface may be looking at. The one before the last is
+/// free again: they change hours apart.
+#[derive(Default)]
+struct Skies {
+    places: [Option<Place>; 2],
+    last: usize,
+    shows: Option<(Sky, bool, u8)>,
+}
+
+/// It's never given back, though it can be painted over.
+struct Place {
+    clouds: &'static mut [Clouds; 2],
+    glow: &'static mut Glow,
+    look: Option<&'static mut Look>,
+}
+
+/// SAFETY: nobody may look at it any more by the time it changes.
+unsafe fn lend<T>(kept: &mut &'static mut T) -> &'static T {
+    unsafe { &*core::ptr::from_ref(&**kept) }
+}
+
+impl Place {
+    fn new() -> Place {
+        fn zeros<T>() -> &'static mut T {
+            const { assert!(align_of::<T>() <= align_of::<u128>()) };
+            // SAFETY: large enough, and clouds and light can be zeros.
+            unsafe { &mut *vec![0u128; size_of::<T>().div_ceil(16)].leak().as_mut_ptr().cast() }
+        }
+        Place { clouds: zeros(), glow: zeros(), look: None }
+    }
+
+    fn paint(&mut self, like: Sky, night: bool, wind: u8) {
+        let [far, near] = &mut *self.clouds;
+        aside(|| sky::paint(like, night, [far, near], self.glow));
+        // SAFETY: see `Skies`.
+        let ([far, near], glow) = unsafe { (lend(&mut self.clouds), lend(&mut self.glow)) };
+        let look = sky::look(like, night, wind, [far, near], glow);
+        match &mut self.look {
+            Some(old) => **old = look,
+            none => *none = Some(Box::leak(Box::new(look))),
+        }
     }
 }
 
-/// Pictures the interface may be looking at. The one before the last is free
-/// again: they change hours apart.
-#[derive(Default)]
-struct Pictures {
-    places: [Option<Frame>; 2],
-    last: usize,
-    shows: Option<&'static [u8]>,
-}
-
-impl Pictures {
-    fn get(&mut self, like: Sky, night: bool) -> Option<Image> {
-        let jpeg = picture(like, night);
-        if !self.shows.is_some_and(|s| core::ptr::eq(s, jpeg)) {
+impl Skies {
+    fn get(&mut self, like: Sky, night: bool, wind: u8) -> Option<&'static Look> {
+        // A little more or less wind isn't worth starting over for.
+        let wanted = (like, night, wind / 3);
+        if self.shows != Some(wanted) {
             self.last ^= 1;
-            self.shows = None;
-            let frame = self.places[self.last].get_or_insert_with(|| Frame::new(W as usize));
-            aside(|| sky::paint(jpeg, frame.px()))?;
-            self.shows = Some(jpeg);
+            self.shows = Some(wanted);
+            self.places[self.last].get_or_insert_with(Place::new).paint(like, night, wind);
         }
-        self.places[self.last].as_ref().map(Frame::image)
+        let look = self.places[self.last].as_mut()?.look.as_mut()?;
+        // SAFETY: as above.
+        Some(unsafe { lend(look) })
     }
 }
 
@@ -189,7 +209,7 @@ async fn ask_sun(net: &impl Net, zone: &Zone, date: Date, ahead: i32) -> Option<
 
 /// Keeps telling the time, and the weather while it can be had.
 pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
-    let mut pictures = Pictures::default();
+    let mut skies = Skies::default();
     // When this device was started, in ms since 1970, and when that was checked.
     let mut started: Option<(i64, Instant)> = None;
     let mut place = String::new();
@@ -226,7 +246,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
             let minute = (now.since_midnight / 60_000) as u16;
             let found = forecast.and_then(|f| weather(&f, minute, sun_of.and_then(|s| s.1)));
             if let Some(mut w) = found {
-                w.image = pictures.get(w.sky, w.night);
+                w.look = skies.get(w.sky, w.night, w.wind);
                 tell(Event::Weather(Some(w))).await;
                 (seen_at, failed) = (Some(Instant::now()), 0);
                 look_at = Instant::now() + CHECK_SKY;

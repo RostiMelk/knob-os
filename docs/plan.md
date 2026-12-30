@@ -183,6 +183,7 @@ The screen doesn't wait for any of it: the network gets the other core.
 The person this is for likes how the LVGL radio works day to day, so that's what a knob does when left alone:
 
 - **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after 20 seconds without a touch, or a minute if something is paused. A running timer shows instead.
+- **The weather moves.** Two layers of clouds drift at their own speed, faster in more wind, in front of the sun or the moon. Stars twinkle, rain and snow fall, thunder flashes. With less motion in Settings it keeps still.
 - **It wakes** with a tap or three clicks of the knob. One click only nudges the numerals, so bumping it does nothing. A swipe sideways changes between clock and weather; up and down do what they always do.
 - **When something plays**, from the radio or from Spotify, it goes to that app. Nobody has to open the right one first. A TV doesn't count.
 - **The light** goes from 80% to 10% after 20 seconds, but not while a timer runs.
@@ -210,6 +211,16 @@ Two bugs people met in the LVGL radio. The interface already handles its half, w
 - If no speaker takes it, send `Event::Unheard`. The alarm then says "Ringing only here", and the knob keeps buzzing.
 - Spoken answers should go to the same speakers, the same way. The answer is always on screen too.
 - Test with one room, a group, a member that isn't the coordinator, a stereo pair and a TV speaker.
+
+## A sky that moves in every frame
+
+A picture of the whole screen takes 6 ms just to fetch, so moving two of them past each other doesn't fit in a frame. `crates/gfx/src/shape/sky.rs` does it from very little instead:
+
+- The sky behind is a color for each row, with no memory to fetch.
+- Clouds are kept at half the screen's size, a byte for each place: how thick, and how much of that is lit. Both have 16 steps, dithered, and blending between neighbors hides them. `crates/sky` makes them from noise when the weather changes, so there are no pictures in the firmware.
+- The two layers, the light and the colors are put together eight pixels at a time, and only packed into the screen's 65,536 colors at the end. That's also when it's dithered, so there are no bands.
+
+A frame of it takes about 14 ms with all the text on top.
 
 ## Open questions
 

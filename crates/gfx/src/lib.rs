@@ -34,6 +34,7 @@ pub use list::{Align, Image, List, Zoom};
 pub use rim::Rim;
 pub use shape::arc::Arc;
 pub use shape::code::Code;
+pub use shape::sky;
 pub use shape::swarm::Swarm;
 
 pub const W: i32 = 360;
@@ -44,7 +45,7 @@ pub const fn rgb(c: u32) -> u16 {
 }
 
 /// 4x4 ordered dither, 0..16, hiding the steps RGB565 shows in smooth light.
-pub(crate) const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+pub const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 /// A file of little-endian RGB565, built in. The vector copy is quickest from a
 /// multiple of 16.

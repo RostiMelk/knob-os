@@ -4,18 +4,6 @@ use gfx::Image;
 
 use crate::stage::PLAIN;
 
-/// Of a picture of the sky, which is mostly one color.
-pub fn average(image: &Image) -> u16 {
-    let (mut sum, mut n) = ([0u32; 3], 0);
-    for px in image.px.iter().step_by(61) {
-        let c = *px as u32;
-        (0..3).for_each(|i| sum[i] += [c >> 11, c >> 5 & 63, c & 31][i]);
-        n += 1;
-    }
-    let [r, g, b] = sum.map(|v| (v / n.max(1)) as u16);
-    r << 11 | g << 5 | b
-}
-
 /// The most vivid color there's a good amount of, as dark as the stations'.
 pub fn tint(art: &Image) -> u16 {
     let colors = || {

@@ -157,6 +157,8 @@ pub struct Idle {
     turned: (i32, u32),
     /// What the hands point at, in ms since midnight.
     time: u32,
+    /// How long the sky has been moving.
+    sky: u32,
 }
 
 impl Idle {
@@ -171,6 +173,7 @@ impl Idle {
             numerals: [STILL; 4],
             turned: (0, 0),
             time: 0,
+            sky: 0,
         }
     }
 
@@ -275,8 +278,12 @@ impl Idle {
         for n in &mut self.numerals {
             busy |= n.step(by);
         }
+        let drifts = self.face == Face::Weather && !by.calm && s.weather.is_some_and(|w| w.look.is_some());
+        if drifts && !covered {
+            self.sky = self.sky.wrapping_add(by.ms);
+        }
         // The hands sweep.
-        busy | (self.face == Face::Clock && !covered)
+        busy | ((self.face == Face::Clock || drifts) && !covered)
     }
 
     /// How much of a face there is to see at a height on the screen, 0..=1, and
@@ -317,7 +324,9 @@ impl Idle {
     /// `seen` of it shows. `timer` draws that.
     pub fn draw(&self, l: &mut List, s: &Services, seen: f32, mut timer: impl FnMut(&mut List)) {
         let was = if self.since < CHANGE_MS { self.was } else { Face::App };
-        for face in [was, self.face] {
+        // The sky goes under what leaves, as there's no seeing through it.
+        let faces = if self.face == Face::Weather { [self.face, was] } else { [was, self.face] };
+        for face in faces {
             let at = |l: &mut List, y: i32| {
                 let (part, shift) = self.seen(face, y);
                 l.alpha = (part * seen * 32.0) as u8;
@@ -328,7 +337,7 @@ impl Idle {
                 Face::Clock => self.draw_clock(l, s, at),
                 Face::Weather => {
                     if let Some(w) = &s.weather {
-                        draw_weather(l, w, self.time, at);
+                        draw_weather(l, w, self.time, self.sky, at);
                     }
                 }
                 Face::Timer => {
@@ -437,11 +446,13 @@ fn draw_numeral(l: &mut List, which: usize, off: i32, ink: u16, at: &impl Fn(&mu
     }
 }
 
-fn draw_weather(l: &mut List, w: &Weather, time: u32, at: impl Fn(&mut List, i32)) {
-    if let Some(image) = w.image {
+fn draw_weather(l: &mut List, w: &Weather, time: u32, sky: u32, at: impl Fn(&mut List, i32)) {
+    if let Some(look) = w.look {
         at(l, MID);
         l.offset = (0, 0);
-        l.scene(image, 32);
+        // Clouds take their time. What falls doesn't.
+        let falls = look.falls.rain > 0 || look.falls.snow > 0;
+        l.sky(gfx::sky::Sky { look, t: if falls { sky } else { sky / 33 * 33 } }, 32);
     }
     let minute = (time / 60_000) as u16;
     let mut text = Str::<24>::new();

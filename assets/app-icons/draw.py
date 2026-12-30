@@ -178,15 +178,13 @@ def departures():
     i.ink(cut(circle(520,560,104),circle(520,560,58)),'2b2622')
     return i
 def podcasts():
-    # Headphones, nearly as large as the tile.
-    i=Icon('27dcbc','04707e')
-    i.over(blur(cover(circle(512,420,300)),160)*.35,hexc('ffffff'))
-    def band(outer): return cut(both(circle(512,590,outer),Y-700),circle(512,590,356))
-    i.glass(band(452),'ffffff','ffffff',a=(.62,.40),shadow='013a43',shade=.35,drop=18)
-    i.glass(band(404),'ffffff','e9faf5',a=(1,1),shadow='013a43',shade=.12,drop=6)
-    for s in (-1,1):
-        i.glass(box(512+s*250,760,130,360,65),'ff9a5a','f2541d',a=(1,1),shadow='013a43',shade=.4,drop=14)
-        i.glass(box(512+s*362,760,200,470,100),'ffffff','dcf2ec',a=(1,.97),shadow='013a43',shade=.5,drop=24)
+    # One episode after another.
+    i=Icon('1fc8a4','056a74')
+    i.glass(box(512,300,470,360,96),'ffffff','ffffff',a=(.30,.22),shadow='013a43',shade=.25,drop=14)
+    i.glass(box(512,400,600,420,110),'ffffff','ffffff',a=(.50,.38),shadow='013a43',shade=.3,drop=16)
+    i.glass(box(512,600,740,520,132),'ffffff','e2f6f1',a=(1,.97),shadow='013a43',shade=.45,drop=24)
+    for k,h in enumerate((90,210,320,180,260,130,70)):
+        x=512+(k-3)*84; i.glass(line(x,600-h/2+24,x,600+h/2-24,48),'1fc8a4','056a74',a=(1,1),shade=0,rim=.2)
     return i
 def assistant():
     # A voice, as light: where its colors overlap they add up.
