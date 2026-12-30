@@ -12,6 +12,7 @@ pub mod departures;
 pub mod form;
 pub mod http;
 pub mod json;
+pub mod lights;
 pub mod link;
 pub mod memory;
 pub mod net;

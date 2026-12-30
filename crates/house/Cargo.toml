@@ -5,11 +5,14 @@ edition = "2024"
 description = "The real home: speakers, networks and services, on any network stack"
 
 [dependencies]
+aes = { version = "0.8", default-features = false }
+ccm = { version = "0.5", default-features = false, features = ["alloc"] }
 edge-dhcp = { version = "0.8", default-features = false }
 embassy-futures = "0.1"
 embassy-sync = "0.9"
 embassy-time = "0.5"
 embedded-io-async = "0.7"
+hmac = { version = "0.12", default-features = false }
 log = { version = "0.4", default-features = false }
 qrcodegen-no-heap = "1.8"
 sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
@@ -20,7 +23,7 @@ zune-jpeg = { version = "0.5", default-features = false }
 
 [dev-dependencies]
 demo = { path = "../demo" }
-embassy-time = { version = "0.5", features = ["std"] }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
 critical-section = { version = "1", features = ["std"] }
 
 [lints]

@@ -73,6 +73,15 @@ pub trait Net {
     fn address(&self) -> Option<Ipv4Addr>;
 }
 
+/// Packets to and from one place, any of which can get lost.
+#[allow(async_fn_in_trait)]
+pub trait Wire {
+    async fn send(&self, packet: &[u8]) -> Result<(), Trouble>;
+
+    /// The next one, however long that takes.
+    async fn hear(&self, into: &mut [u8]) -> Result<usize, Trouble>;
+}
+
 /// Splits `scheme://host:port/path`. No port is 0, no path is `/`.
 pub fn split(url: &str) -> Option<(&str, &str, u16, &str)> {
     let (scheme, rest) = url.split_once("://")?;
