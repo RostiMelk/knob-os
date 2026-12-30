@@ -112,7 +112,8 @@ pub fn question(id: &str) -> String {
     )
 }
 
-/// One of each line and where it goes, by the line's number.
+/// One of each line and where it goes, by the line's number. The app puts the
+/// soonest first, and keeps this order for those that leave at the same time.
 pub fn parse(answer: &str) -> Option<Vec<Leaves>> {
     let mut all = Vec::<Leaves>::new();
     for call in json::items(json::inside(answer, "estimatedCalls")?) {
@@ -135,7 +136,6 @@ pub fn parse(answer: &str) -> Option<Vec<Leaves>> {
             all.push(Leaves { line, to, color, ink, at: times });
         }
     }
-    // So that they stay in place while someone looks.
     all.sort_by(|a, b| number(&a.line).cmp(&number(&b.line)).then_with(|| a.to.cmp(&b.to)));
     Some(all)
 }

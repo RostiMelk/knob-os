@@ -104,6 +104,20 @@ impl AppMain {
         }
     }
 
+    /// The soonest first, whichever line that is. Those at the same time stay in
+    /// the order they came in.
+    fn sort(&mut self, now: u32) {
+        let when = |l: &Line| l.next(now).next().map_or(u32::MAX, |(_, left)| left);
+        for i in 1..self.known {
+            for j in (1..=i).rev() {
+                if when(&self.lines[j - 1]) <= when(&self.lines[j]) {
+                    break;
+                }
+                self.lines.swap(j - 1, j);
+            }
+        }
+    }
+
     /// Those that something still leaves on.
     fn lines(&self, s: &Services) -> impl Iterator<Item = &Line> {
         let now = s.time();
@@ -178,7 +192,6 @@ impl App for AppMain {
                 let line = self.lines(s).nth(to).copied();
                 if to != at && let Some(line) = line {
                     self.line = line;
-                    self.rows.jump(to);
                     s.act(Haptic::Tick);
                 }
             }
@@ -235,10 +248,16 @@ impl App for AppMain {
             self.asked = Some(now);
             s.act(Action::Leaving(self.stop as u8));
         }
+        if let Some(now) = s.time() {
+            self.sort(now);
+        }
         let place = self.place(s);
-        // The last one of the day can leave while they look at it.
-        if self.page == Page::One && place.is_none() {
-            self.page = Page::List;
+        if self.page == Page::One {
+            match place {
+                Some(at) => self.rows.jump(at),
+                // The last one of the day can leave while they look at it.
+                None => self.page = Page::List,
+            }
         }
         self.lit.to = match self.page {
             Page::One => {

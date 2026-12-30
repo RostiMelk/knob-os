@@ -1720,6 +1720,34 @@ fn departures_count_down_and_make_way_for_the_next() {
 }
 
 #[test]
+fn the_soonest_departure_is_on_top_and_makes_way_once_it_left() {
+    let mut h = Hand::new("radio,departures");
+    let noon = LUNCH.since_midnight;
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::Stops(&["Home"]));
+    h.shell.open(Module::Departures);
+    h.wait(300);
+    let line = |line, to, at: [u32; 2]| Departure { line, to, color: 0, ink: 0xffff, at: [Some(noon + at[0]), Some(noon + at[1]), None] };
+    let night = [line("11", "Harbor", [5_580_000, 9_000_000]), line("11", "Hill", [6_780_000, 9_000_000]), line("12", "Hill", [310_000, 7_000_000])];
+    h.shell.event(Event::Leaving(0, Some(&night)));
+    h.wait(100);
+    let mut top = |after: u32| {
+        h.shell.event(Event::Time(Clock { since_midnight: noon + after, ..LUNCH }));
+        h.wait(100);
+        // The first row.
+        h.shell.input(Input::Down { x: 180, y: 102 });
+        h.shell.input(Input::Up);
+        h.wait(300);
+        let which = ["11", "12"].map(|line| says(&mut h, line));
+        h.tap();
+        h.wait(300);
+        which
+    };
+    assert_eq!(top(0), [false, true]);
+    assert_eq!(top(400_000), [true, false], "that one has left");
+}
+
+#[test]
 fn someone_who_looks_gets_the_latest_and_nobody_else_asks() {
     let mut h = at_the_stop();
     h.actions();
@@ -1740,7 +1768,7 @@ fn a_departure_can_be_kept_in_sight() {
     let mut h = at_the_stop();
     h.tap_on("South");
     assert!(says(&mut h, "31") && !says(&mut h, "North"));
-    h.shell.input(Input::Turn(-1));
+    h.shell.input(Input::Turn(1));
     h.wait(300);
     assert!(says(&mut h, "North") && says(&mut h, "4"));
     let new = Departure { line: "1", to: "East", color: 0, ink: 0xffff, at: [Some(LUNCH.since_midnight + 600_000), None, None] };
