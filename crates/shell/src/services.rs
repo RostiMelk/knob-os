@@ -296,6 +296,11 @@ impl Services {
         }
     }
 
+    /// How long nobody has to be there for the clock to come up.
+    pub fn rest_ms(&self) -> u32 {
+        self.preferences.rest as u32 * 1000
+    }
+
     pub fn prefer(&mut self, preferences: Preferences) {
         if self.preferences != preferences {
             self.preferences = preferences;

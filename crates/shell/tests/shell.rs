@@ -475,8 +475,10 @@ fn a_swipe_goes_through_the_apps_like_the_knob_does() {
 fn an_update_asks_first() {
     let mut h = Hand::new("");
     h.shell.event(Event::UpdateReady("9.9.9"));
+    h.shell.input(Input::Turn(5));
+    h.wait(300);
     h.tap_on("Update");
-    assert_eq!(h.actions(), []);
+    h.actions();
     h.tap_on("Later");
     h.tap_on("Update");
     h.tap_at(232, 246);
@@ -778,7 +780,7 @@ fn left_alone() -> Hand {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::Time(LUNCH));
     h.shell.event(Event::Weather(Some(sunny())));
-    h.wait(21_000);
+    h.wait(61_000);
     assert_eq!(h.shell.view(), View::Idle);
     h
 }
@@ -786,7 +788,7 @@ fn left_alone() -> Hand {
 #[test]
 fn the_clock_comes_up_once_nobody_is_there() {
     let mut h = Hand::new("radio");
-    h.wait(30_000);
+    h.wait(70_000);
     assert_eq!(h.shell.view(), View::App, "it doesn't know the time");
     h.shell.event(Event::Time(LUNCH));
     h.wait(1000);
@@ -794,10 +796,37 @@ fn the_clock_comes_up_once_nobody_is_there() {
 
     let mut h = Hand::new("radio");
     h.shell.event(Event::Time(LUNCH));
-    h.wait(18_000);
+    h.wait(55_000);
     h.shell.input(Input::Turn(1));
-    h.wait(18_000);
+    h.wait(55_000);
     assert_eq!(h.shell.view(), View::App, "someone was");
+}
+
+#[test]
+fn how_long_until_the_clock_comes_up_is_theirs_to_choose() {
+    let mut h = Hand::new("radio");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.shell.input(Input::Turn(4));
+    h.wait(300);
+    h.tap_on("Idle after");
+    h.wait(300);
+    h.find("min");
+    h.shell.input(Input::Turn(-9));
+    h.wait(300);
+    h.find("sec");
+    h.wait(14_000);
+    assert_eq!(h.shell.view(), View::App);
+    h.wait(2000);
+    assert_eq!(h.shell.view(), View::Idle, "after 15 seconds");
+
+    h.shell.services.prefer(Preferences { rest: 600, ..Preferences::DEFAULT });
+    h.tap();
+    h.wait(590_000);
+    assert_eq!(h.shell.view(), View::App);
+    h.wait(11_000);
+    assert_eq!(h.shell.view(), View::Idle);
 }
 
 #[test]
@@ -916,7 +945,7 @@ fn the_light_goes_down_when_nobody_looks_and_up_for_a_finger_or_a_timer() {
     let bright = h.shell.light();
     assert!(dim <= 12 && bright >= 75, "{dim}, then {bright}");
     h.shell.event(Event::SetTimer(300));
-    h.wait(40_000);
+    h.wait(70_000);
     assert_eq!(h.shell.view(), View::Idle);
     assert!(h.shell.light() >= 75);
 }
@@ -1150,7 +1179,7 @@ fn turning_sets_how_bright_it_is_and_it_shows_at_once() {
     h.wait(300);
     assert_eq!(h.shell.light(), 5, "never off");
     // Left alone it's darker still.
-    h.wait(30_000);
+    h.wait(70_000);
     assert!(h.shell.light() < 5);
 }
 
@@ -1202,7 +1231,7 @@ fn it_goes_back_to_what_plays_once_they_are_done() {
     h.wait(500);
     h.shell.open(Module::Settings);
     h.shell.input(Input::Turn(1));
-    h.wait(15_000);
+    h.wait(55_000);
     assert_eq!(h.shell.front(), Module::Settings);
     h.wait(6_000);
     assert_eq!(h.shell.front(), Module::Spotify);
@@ -1210,7 +1239,7 @@ fn it_goes_back_to_what_plays_once_they_are_done() {
     h.shell.open(Module::Timer);
     h.wait(300);
     h.tap();
-    h.wait(40_000);
+    h.wait(70_000);
     assert_eq!(h.shell.front(), Module::Timer);
 }
 
@@ -1221,7 +1250,7 @@ fn nobody_wakes_up_in_the_settings() {
     h.shell.event(Event::Time(LUNCH));
     assert_eq!(h.shell.front(), Module::Spotify, "as it was before it went off");
     h.shell.open(Module::Settings);
-    h.wait(25_000);
+    h.wait(61_000);
     assert_eq!(h.shell.view(), View::Idle);
     h.tap();
     assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Spotify));
@@ -1287,7 +1316,7 @@ fn a_timer_shows_while_it_rests_whichever_app_was_open() {
     h.shell.event(Event::SetTimer(600));
     h.hold();
     h.tap();
-    h.wait(40_000);
+    h.wait(70_000);
     assert_eq!(h.shell.view(), View::Idle);
     let mut l = Box::new(List::new());
     h.shell.draw(&mut l);

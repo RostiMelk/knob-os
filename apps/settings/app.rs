@@ -22,6 +22,7 @@ enum Item {
     Battery,
     Light,
     Clock,
+    Rest,
     Software,
     Speakers,
     Motion,
@@ -35,7 +36,7 @@ fn items(s: &Services) -> impl Iterator<Item = Item> {
         Speakers => s.has_rooms(),
         _ => true,
     };
-    [Wifi, Battery, Light, Clock, Software, Speakers, Motion].into_iter().filter(there)
+    [Wifi, Battery, Light, Clock, Rest, Software, Speakers, Motion].into_iter().filter(there)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -44,6 +45,8 @@ enum Page {
     Light,
     /// What it looks like while nothing plays.
     Clock,
+    /// How long until that.
+    Rest,
     /// For a phone to send a photo.
     Scan,
     /// There's an update; it asks first.
@@ -65,6 +68,16 @@ const CLOCK: f32 = 172.0;
 const CLOCK_Y: i32 = 134;
 const CLOCK_GAP: f32 = 182.0;
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xdfe8f5), ink: rgb(0x13243d), around: rgb(0x0a0f18) };
+
+/// `30`, `sec` or `2`, `min`
+fn spoken(seconds: u16) -> (u32, &'static str) {
+    if seconds < 60 { (seconds as u32, "sec") } else { (seconds as u32 / 60, "min") }
+}
+
+/// Which of the choices that is.
+fn rest(s: &Services) -> usize {
+    Preferences::RESTS.iter().position(|r| *r == s.preferences.rest).unwrap_or(0)
+}
 
 fn clock(i: i32) -> Watch {
     Watch::ALL[i.rem_euclid(Watch::ALL.len() as i32) as usize]
@@ -98,6 +111,14 @@ impl AppMain {
             },
             Item::Light => (assets::LIGHT, "Brightness", percent(s.preferences.light)),
             Item::Clock => (assets::CLOCK, "Clock", Str::from(s.preferences.watch.name())),
+            Item::Rest => {
+                let (number, unit) = spoken(s.preferences.rest);
+                let mut out = Str::new();
+                out.number(number);
+                out.push(" ");
+                out.push(unit);
+                (assets::NIGHT, "Idle after", out)
+            }
             Item::Software if s.system.update.is_empty() => (assets::DOWNLOAD, "Software", Str::from(VERSION)),
             Item::Software => {
                 let update = || Str::from(s.system.update.as_str());
@@ -114,6 +135,7 @@ impl AppMain {
             Item::Wifi => s.go = Some(Place::Networks),
             Item::Speakers => s.go = Some(Place::Speakers),
             Item::Light => self.page = Page::Light,
+            Item::Rest => self.page = Page::Rest,
             Item::Clock => {
                 self.clocks.jump(s.preferences.watch as i32);
                 self.hours = Hours::new();
@@ -140,8 +162,12 @@ impl App for AppMain {
         }
     }
 
-    fn enter(&mut self, _asked: bool, _s: &mut Services) {
+    fn enter(&mut self, _asked: bool, s: &mut Services) {
         self.page = Page::List;
+        // What they most likely came for.
+        if !s.system.update.is_empty() {
+            self.rows.jump(items(s).position(|i| i == Item::Software).unwrap_or(0));
+        }
     }
 
     fn turn(&mut self, by: i32, s: &mut Services) -> bool {
@@ -151,6 +177,14 @@ impl App for AppMain {
                 let light = (s.preferences.light as i32 + by * STEP).clamp(STEP, 100) as u8;
                 if light != s.preferences.light {
                     s.prefer(Preferences { light, ..s.preferences });
+                    s.act(Haptic::Tick);
+                }
+            }
+            Page::Rest => {
+                let choices = Preferences::RESTS;
+                let rest = choices[(rest(s) as i32 + by).clamp(0, choices.len() as i32 - 1) as usize];
+                if rest != s.preferences.rest {
+                    s.prefer(Preferences { rest, ..s.preferences });
                     s.act(Haptic::Tick);
                 }
             }
@@ -171,7 +205,7 @@ impl App for AppMain {
                     self.choose(item, s);
                 }
             }
-            Page::Light => self.page = Page::List,
+            Page::Light | Page::Rest => self.page = Page::List,
             Page::Clock => {
                 let side = x - W / 2;
                 if side.abs() > CLOCK as i32 / 2 && y < CLOCK_Y + CLOCK as i32 / 2 {
@@ -224,14 +258,14 @@ impl App for AppMain {
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
-        if matches!(self.page, Page::Light | Page::Update) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
+        if matches!(self.page, Page::Light | Page::Rest | Page::Update) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
     }
 
     fn swipe(&mut self, to: Swipe, _s: &mut Services) {
         if to == Swipe::Right {
             self.page = match self.page {
                 Page::Scan => Page::Clock,
-                Page::Offer | Page::Light => Page::List,
+                Page::Offer | Page::Light | Page::Rest => Page::List,
                 page => page,
             };
         }
@@ -280,6 +314,13 @@ impl App for AppMain {
                 stage::ticks(l, light as f32 * 0.6, WHITE, 32);
                 big_percent(l, light);
                 stage::line(l, 231, assets::TEXT_16, "Brightness", WHITE, stage::QUIET);
+            }
+            Page::Rest => {
+                let all = Preferences::RESTS.len();
+                stage::ticks(l, ((rest(s) + 1) * 60 / all) as f32, WHITE, 32);
+                let (number, unit) = spoken(s.preferences.rest);
+                stage::amount(l, number, unit);
+                stage::line(l, 231, assets::TEXT_16, "Until the clock comes up", WHITE, stage::QUIET);
             }
             Page::Clock => {
                 for (i, _, x, size) in stage::places(self.clocks.at.at, CLOCK_GAP, CLOCK, 0.72) {

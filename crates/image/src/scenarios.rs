@@ -294,6 +294,11 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
+        name: "settings-rest", app: Settings, ms: 2600, from: 300, shots: &[1000, 1300, 2500],
+        input: &[(300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up), (1100, LEFT), (1700, SPIN), (2100, PRESS), (2160, Up)],
+        ..BASE
+    },
+    Scenario {
         name: "crowded-settings", data: Data::Crowded, app: Settings, ms: 1000, from: 300, shots: &[250, 900],
         input: &[(400, down(180, 102)), (460, Up)],
         ..BASE
@@ -331,7 +336,7 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     // Left alone until the clock comes up, then the weather and back.
     Scenario {
-        name: "idle", leap: (1000, 20_000), ms: 7600, from: 1000, shots: &[1100, 1200, 1300, 1400, 1500, 1700, 2500, 3620, 3780, 3860, 3940, 4060, 4900, 7500],
+        name: "idle", leap: (1000, 60_000), ms: 7600, from: 1000, shots: &[1100, 1200, 1300, 1400, 1500, 1700, 2500, 3620, 3780, 3860, 3940, 4060, 4900, 7500],
         input: &[(3500, PRESS), (3600, DRAG_LEFT), (3610, Up), (5400, PRESS), (5500, Move { x: 270, y: 180 }), (5510, Up), (6600, PRESS), (6660, Up)],
         ..BASE
     },
@@ -342,12 +347,12 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
-        name: "idle-timer", leap: (2000, 20_000), ms: 5600, from: 1900, shots: &[3000, 5500],
+        name: "idle-timer", leap: (2000, 60_000), ms: 5600, from: 1900, shots: &[3000, 5500],
         input: &[(100, PRESS), (240, DRAG_DOWN), (250, Up), (900, PRESS), (960, Up), (4600, PRESS), (4660, Up)],
         ..BASE
     },
     Scenario {
-        name: "idle-night", data: Data::Crowded, leap: (1000, 20_000), ms: 4400, from: 1000, shots: &[2400, 4300],
+        name: "idle-night", data: Data::Crowded, leap: (1000, 60_000), ms: 4400, from: 1000, shots: &[2400, 4300],
         input: &[(3000, PRESS), (3100, DRAG_LEFT), (3110, Up)],
         ..BASE
     },
@@ -364,27 +369,27 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
-        name: "idle-track", app: Settings, leap: (1500, 20_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
+        name: "idle-track", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
         input: &[(300, down(180, 262)), (360, Up), (500, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
         ..BASE
     },
     Scenario {
-        name: "idle-sunburst", app: Settings, leap: (1500, 20_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
+        name: "idle-sunburst", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
         input: &[(300, down(180, 262)), (360, Up), (500, RIGHT), (520, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
         ..BASE
     },
     Scenario {
-        name: "idle-contour", app: Settings, leap: (1500, 20_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3400, 3700, 4500],
+        name: "idle-contour", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3400, 3700, 4500],
         input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (520, LEFT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
         ..BASE
     },
     Scenario {
-        name: "idle-photo", app: Settings, leap: (1500, 20_000), ms: 4600, from: 400, shots: &[1000, 1900, 2100, 3000, 4500],
+        name: "idle-photo", app: Settings, leap: (1500, 60_000), ms: 4600, from: 400, shots: &[1000, 1900, 2100, 3000, 4500],
         input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
         ..BASE
     },
     Scenario {
-        name: "idle-photo-night", data: Data::Crowded, app: Settings, leap: (1500, 20_000), ms: 3000, from: 1500, shots: &[2900],
+        name: "idle-photo-night", data: Data::Crowded, app: Settings, leap: (1500, 60_000), ms: 3000, from: 1500, shots: &[2900],
         input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
         ..BASE
     },

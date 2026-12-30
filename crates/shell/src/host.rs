@@ -478,6 +478,9 @@ pub struct Preferences {
     /// Things change place at once instead of moving there.
     pub calm: bool,
     pub watch: Watch,
+    /// With nothing on, the clock comes up this many seconds after someone was
+    /// last there. One of `RESTS`.
+    pub rest: u16,
     /// Whose music was on.
     pub app: Option<Module>,
     pub station: u8,
@@ -487,5 +490,6 @@ pub struct Preferences {
 }
 
 impl Preferences {
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, app: None, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
+    pub const RESTS: [u16; 6] = [15, 30, 60, 120, 300, 600];
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, rest: 60, app: None, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
 }

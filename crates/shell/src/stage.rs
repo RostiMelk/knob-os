@@ -813,6 +813,19 @@ pub fn clock(l: &mut List, y: i32, seconds: u32) {
     time(l, x, y, DIGITS_84, seconds, 32);
 }
 
+/// So many of something, as large as a clock.
+pub fn amount(l: &mut List, number: u32, unit: &str) {
+    let mut digits = Str::<4>::new();
+    digits.number(number);
+    let (big, small) = (DIGITS_84, TEXT_22);
+    let wide = big.measure(digits.as_str());
+    let x = (W - wide - 8 - small.measure(unit)) / 2;
+    let y = CLOCK_Y - big.line_height() / 2;
+    l.text_at(x, y, Align::Left, big, digits.as_str(), WHITE, 32);
+    // On the same line as the digits.
+    l.text_at(x + wide + 8, y + big.ink('0').y1 - small.ink('m').y1, Align::Left, small, unit, WHITE, QUIET);
+}
+
 /// A time of day, its hours and its minutes each as strong as they're told.
 /// Every digit gets as much room, so nothing moves while they turn.
 pub fn hours(l: &mut List, y: i32, minute: u16, alpha: [u32; 2]) {

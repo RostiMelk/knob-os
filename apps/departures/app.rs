@@ -346,7 +346,6 @@ impl AppMain {
 
 /// As large as a timer.
 fn draw_left(l: &mut List, at: u32, left: u32) {
-    const UNIT: &str = "min";
     let minutes = left / MINUTE;
     if minutes >= 60 {
         return stage::hours(l, stage::CLOCK_Y, (at / MINUTE) as u16, [32; 2]);
@@ -354,13 +353,5 @@ fn draw_left(l: &mut List, at: u32, left: u32) {
     if minutes == 0 {
         return stage::line(l, stage::CLOCK_Y, assets::TITLE_28, "Leaves now", WHITE, 32);
     }
-    let mut number = Str::<4>::new();
-    number.number(minutes);
-    let (big, small) = (assets::DIGITS_84, assets::TEXT_22);
-    let wide = big.measure(number.as_str());
-    let x = (W - wide - 8 - small.measure(UNIT)) / 2;
-    l.text_at(x, stage::CLOCK_Y - big.line_height() / 2, Align::Left, big, number.as_str(), WHITE, 32);
-    // On the same line as the digits.
-    let foot = stage::CLOCK_Y - big.line_height() / 2 + big.ink('0').y1;
-    l.text_at(x + wide + 8, foot - small.ink('m').y1, Align::Left, small, UNIT, WHITE, QUIET);
+    stage::amount(l, minutes, "min");
 }

@@ -88,9 +88,8 @@ impl View {
 const HINT_MS: u32 = 1500;
 /// How long after the last touch or turn the bar at the bottom stays.
 const BAR_MS: u32 = 2500;
-/// With nothing on, the clock comes up this long after someone was last there.
-const IDLE_MS: u32 = 20_000;
-/// And after something was paused, which they may be coming back to.
+/// The clock leaves at least this long for something that was paused, which they
+/// may be coming back to.
 const PAUSED_MS: u32 = 60_000;
 /// And while they're busy with their phone because of what the knob shows.
 const PATIENT_MS: u32 = 180_000;
@@ -630,7 +629,7 @@ impl Shell {
     fn left(&mut self) -> bool {
         let stays = self.apps.get(self.front).stays(&self.services);
         // A phone takes both hands, and a while.
-        let patience = if stays == Stays::Long { PATIENT_MS } else { IDLE_MS };
+        let patience = self.services.rest_ms().max(if stays == Stays::Long { PATIENT_MS } else { 0 });
         self.hand.is_none() && self.now.wrapping_sub(self.used_at) > patience
     }
 
@@ -684,7 +683,7 @@ impl Shell {
         let covered = !self.launcher.is_gone() || self.sheet.drawer.is_visible() || self.timer.drawer.is_visible() || self.alarm.is_visible();
         self.wanted &= self.idle.is_on();
         let may = s.clock.is_some() && !self.setup.is_on() && (self.wanted || !s.playback.shows() && stays != Stays::On);
-        let quiet = if s.playback.state == State::Paused { PAUSED_MS } else { IDLE_MS };
+        let quiet = s.rest_ms().max(if s.playback.state == State::Paused { PAUSED_MS } else { 0 });
         let rests = may && (self.idle.is_on() || left && !covered && !s.ring.is_some() && self.now.wrapping_sub(s.playback.quiet_since) > quiet);
         let covered = covered || self.hand.is_some();
         // A launcher that's all there has taken its place.
