@@ -12,7 +12,7 @@ mod api;
 mod desk;
 
 pub use api::{Failed, challenge, load, parse};
-pub use desk::Desk;
+pub use desk::{Desk, RETURN};
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -33,7 +33,7 @@ use crate::net::Net;
 use crate::sonos::{Kind, LIKED, Playable};
 use crate::{Key, Memory, json, qr};
 use api::{ask, checked, letters, look_up, recent, trade};
-use desk::{App, Guest, PAGE, RETURN, Task};
+use desk::{App, Guest, PAGE, Task};
 
 const MOST_PEOPLE: usize = 5;
 

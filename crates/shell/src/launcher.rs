@@ -3,7 +3,7 @@ use gfx::{H, Image, List, W, Zoom};
 use crate::anim::{Spring, Step, lerp, stretch};
 use crate::app::{MODULES, Module, Modules};
 use crate::assets::TILE;
-use crate::host::{Haptic, State};
+use crate::host::Haptic;
 use crate::services::Services;
 use crate::stage::{Carousel, TILE_Y};
 use crate::{FLICK, assets, stage};
@@ -218,7 +218,7 @@ impl Launcher {
         l.alpha = (part(t, 0.7, 1.0) * 32.0) as u8;
         let p = &s.playback;
         match (p.state, s.system.wifi.as_str()) {
-            (State::Playing | State::Loading, _) => stage::pill(l, assets::MUSIC, p.title.as_str()),
+            (state, _) if state.is_on() => stage::pill(l, assets::MUSIC, p.title.as_str()),
             (_, "") => stage::pill(l, assets::WIFI, "Not connected"),
             (_, wifi) => stage::pill(l, assets::WIFI, wifi),
         }

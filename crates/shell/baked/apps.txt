@@ -1,1 +1,108 @@
-radio sonos spotify timer assistant settings
+# radio
+name = "Radio"
+tagline = "Live stations"
+about = "Norwegian radio, one turn apart. Turn to browse, tap to play."
+order = 10
+shows = "stations"
+needs = ["speakers"]
+permissions = ["network"]
+
+[[tools]]
+name = "play_station"
+about = "Play a radio station"
+parameters = { station = "Name of the station" }
+
+# sonos
+name = "Sonos"
+tagline = "Speakers"
+about = "Plays the other apps on your Sonos speakers, one room or several, and turns the volume."
+screen = false
+order = 20
+gives = ["speakers"]
+permissions = ["network"]
+
+[[tools]]
+name = "set_volume"
+about = "Set how loud the speakers are"
+parameters = { percent = "0 to 100" }
+
+[[tools]]
+name = "group_rooms"
+about = "Choose which rooms play together"
+parameters = { rooms = "Names of the rooms" }
+
+[[tools]]
+name = "pause"
+about = "Pause whatever is playing"
+
+# spotify
+name = "Spotify"
+tagline = "Your music"
+about = "Turn through everyone’s playlists and tap to play one on your speakers. Sign in with your phone."
+order = 30
+shows = "spotify"
+needs = ["speakers"]
+permissions = ["network"]
+
+[[settings]]
+key = "client_id"
+label = "Client ID"
+kind = "text"
+help = "Five people can sign in with ours. Your own has room for five more, and needs Spotify Premium."
+example = "4f1c0b7a92de4c35a8e6d1037b5f29ce"
+length = 32
+steps = [
+  "Create an app at https://developer.spotify.com/dashboard",
+  "Give it this redirect address: `https://rostimelk.github.io/knob-os/callback/`",
+  "Copy its Client ID and paste it here",
+]
+optional = true
+
+[[tools]]
+name = "play_music"
+about = "Play a song, album, artist or playlist"
+parameters = { search = "What to look for" }
+
+[[tools]]
+name = "skip"
+about = "Go to the next song"
+
+# timer
+name = "Timer"
+tagline = "Turn to set"
+about = "A kitchen timer. Rings over whatever app is open."
+order = 40
+role = "timer"
+
+[[tools]]
+name = "set_timer"
+about = "Start a countdown"
+parameters = { seconds = "How long" }
+
+[[tools]]
+name = "cancel_timer"
+about = "Stop the countdown"
+
+# assistant
+name = "Assistant"
+tagline = "Ask out loud"
+about = "Talk to your knob. It can use every other app you install."
+order = 50
+role = "assistant"
+pretends = true
+permissions = ["network", "microphone"]
+
+[[settings]]
+key = "api_key"
+label = "OpenAI key"
+kind = "secret"
+help = "Stays on the knob"
+
+# settings
+name = "Settings"
+tagline = "Wi-Fi, updates"
+about = "Wi-Fi, speakers, brightness, battery and updates."
+order = 100
+system = true
+permissions = ["network"]
+

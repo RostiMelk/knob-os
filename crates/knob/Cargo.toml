@@ -12,12 +12,10 @@ esp-hal = { version = "1.3", features = ["esp32s3", "unstable"] }
 esp-println = { version = "0.19", features = ["esp32s3"] }
 embassy-executor = "0.10"
 embassy-net = { version = "0.9", features = ["dhcpv4", "dns", "tcp", "udp", "multicast", "medium-ethernet", "proto-ipv4"] }
-embassy-sync = "0.9"
 embassy-time = "0.5"
 embassy-futures = "0.1"
 esp-alloc = "0.12"
 embedded-storage = "0.3"
-embedded-io-async = "0.7"
 esp-nvs = "0.6"
 esp-radio = { version = "1.0.0-rc.0", features = ["esp32s3", "wifi", "unstable"] }
 esp-rtos = { version = "0.5", features = ["esp32s3", "embassy", "esp-radio", "esp-alloc"] }

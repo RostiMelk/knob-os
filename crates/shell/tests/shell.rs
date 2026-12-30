@@ -219,13 +219,13 @@ fn a_timer_rings_over_any_app_until_tapped() {
     h.tap();
     assert!(!h.shell.services.timer.ringing);
     assert_eq!(h.shell.front(), Module::Radio);
-    assert_eq!(h.actions(), [Action::Speakers(Order::Ring(1)), Action::Speakers(Order::Hush)], "the tap must not reach the app underneath");
+    assert_eq!(h.actions(), [Action::Speakers(Order::Ring), Action::Speakers(Order::Hush)], "the tap must not reach the app underneath");
 }
 
 #[test]
 fn a_fast_spin_sends_only_the_last_volume() {
     let mut h = Hand::new("spotify,sonos");
-    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, length: 0, state: State::Playing });
+    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, state: State::Playing });
     h.shell.event(Event::Volume(20));
     for _ in 0..40 {
         h.shell.input(Input::Turn(1));
@@ -388,7 +388,7 @@ fn stopping_the_alarm_twice_leaves_the_app_alone() {
     }
     h.wait(500);
     assert!(!h.shell.services.timer.ringing);
-    assert_eq!(h.actions(), [Action::Speakers(Order::Ring(1)), Action::Speakers(Order::Hush)]);
+    assert_eq!(h.actions(), [Action::Speakers(Order::Ring), Action::Speakers(Order::Hush)]);
     h.tap();
     assert_eq!(h.actions(), [Action::Speakers(Order::PlayStation(0))], "it hears again after that");
 }
@@ -551,7 +551,7 @@ fn a_short_flick_changes_station_and_a_drag_brought_back_does_not() {
 
     let mut h = Hand::new("spotify,sonos");
     h.shell.open(Module::Spotify);
-    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing });
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, state: State::Playing });
     h.actions();
     h.shell.input(Input::Down { x: 180, y: 180 });
     for x in (50..180).rev().step_by(16).chain((50..=180).step_by(16)).chain([180]) {
@@ -583,7 +583,7 @@ fn a_long_list_of_speakers_follows_the_finger() {
 fn when_the_next_song_never_comes_the_old_one_returns() {
     let mut h = Hand::new("spotify,sonos");
     h.shell.open(Module::Spotify);
-    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing });
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, state: State::Playing });
     h.drag(-70, 0, 130);
     h.actions();
     h.wait(5000);
@@ -595,7 +595,7 @@ fn when_the_next_song_never_comes_the_old_one_returns() {
 #[test]
 fn a_song_paused_long_ago_does_not_hold_on_to_the_knob() {
     let mut h = Hand::new("radio,sonos,spotify");
-    let song = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing };
+    let song = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, state: State::Playing };
     h.shell.event(song);
     h.shell.event(Event::State(State::Paused));
     for _ in 0..200 {
@@ -616,7 +616,7 @@ fn a_song_paused_long_ago_does_not_hold_on_to_the_knob() {
 #[test]
 fn when_the_speaker_has_nothing_left_neither_has_the_knob() {
     let mut h = Hand::new("sonos,spotify");
-    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing });
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, state: State::Playing });
     h.shell.event(Event::State(State::Stopped));
     assert_eq!(h.shell.services.playback.source, Source::Nothing);
 }
@@ -628,7 +628,7 @@ fn a_timer_rings_in_every_room_and_says_so_when_it_cannot() {
     h.shell.event(Event::Rooms(&["Kitchen", "Office", "Bath"], 0b011));
     h.shell.event(Event::SetTimer(1));
     h.wait(1500);
-    assert_eq!(h.actions(), [Action::Speakers(Order::Ring(0b011))]);
+    assert_eq!(h.actions(), [Action::Speakers(Order::Ring)]);
     assert!(!says(&mut h, "Ringing only here"));
     h.shell.event(Event::Unheard);
     assert!(says(&mut h, "Ringing only here"));
@@ -721,7 +721,7 @@ fn a_finger_on_an_open_sheet_leaves_its_glass_alone() {
 #[test]
 fn an_alarm_over_an_open_sheet_leaves_it_something_to_stand_on() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
-    h.shell.services.timer.start(3000);
+    h.shell.services.start_timer(3000);
     h.tap_on("Kitchen");
     assert_eq!(h.shell.view(), View::Speakers);
     while !h.shell.services.timer.ringing {
@@ -733,7 +733,7 @@ fn an_alarm_over_an_open_sheet_leaves_it_something_to_stand_on() {
     }
 }
 
-const SONG: Event = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Playing };
+const SONG: Event = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, state: State::Playing };
 const LUNCH: Clock = Clock { since_midnight: 12 * 3_600_000, weekday: 2, day: 30 };
 
 fn sunny() -> Weather {
@@ -814,7 +814,7 @@ fn a_tap_or_a_real_turn_wakes_it_and_a_bump_does_not() {
 #[test]
 fn music_that_starts_elsewhere_opens_its_app_but_a_tv_does_not() {
     let mut h = left_alone();
-    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, length: 0, state: State::Playing });
+    h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, state: State::Playing });
     h.shell.event(Event::State(State::Playing));
     h.wait(1000);
     assert_eq!(h.shell.view(), View::Idle);
@@ -852,12 +852,11 @@ fn the_light_goes_down_when_nobody_looks_and_up_for_a_finger_or_a_timer() {
 fn a_title_too_long_to_keep_is_still_the_same_song() {
     let mut h = Hand::new("spotify");
     let title = "La la la ".repeat(20);
-    let song = Event::Track { source: Source::Spotify, title: &title, by: "B", art: None, length: 100, state: State::Playing };
+    let song = Event::Track { source: Source::Spotify, title: &title, by: "B", art: None, state: State::Playing };
     h.shell.event(song);
-    static COVER: [u16; 1] = [0];
-    h.shell.event(Event::Around([Some(shell::gfx::Image::new(1, 1, &COVER)), None]));
+    let songs = h.shell.services.playback.songs;
     h.shell.event(song);
-    assert!(h.shell.services.playback.around[0].is_some(), "a new song would have others around it");
+    assert_eq!(h.shell.services.playback.songs, songs);
 }
 
 static QR: Code = Code { side: 21, rows: [0; 41] };
@@ -1155,7 +1154,7 @@ fn it_offers_the_station_and_the_timer_from_last_time() {
 #[test]
 fn a_song_that_is_only_paused_leaves_the_clock_up() {
     let mut h = left_alone();
-    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, length: 100, state: State::Paused });
+    h.shell.event(Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, state: State::Paused });
     h.wait(3000);
     assert_eq!(h.shell.view(), View::Idle);
 }
@@ -1211,4 +1210,48 @@ fn the_bar_is_tapped_where_it_is_seen() {
     let mut h = Hand::new("timer");
     h.tap_at(180, 308);
     assert!(!h.shell.services.timer.running);
+}
+
+#[test]
+fn choosing_the_app_that_is_already_there_starts_it_over() {
+    let mut h = signed_in(&["A", "B"]);
+    h.shell.event(SONG);
+    h.shell.event(Event::State(State::Playing));
+    h.wait(500);
+    h.tap_on("Playlists");
+    h.wait(500);
+    // Only put back, it's as it was.
+    h.all_apps();
+    h.drag(0, 120, 200);
+    h.wait(800);
+    assert!(!says(&mut h, "Playlists"));
+    h.all_apps();
+    h.tap();
+    h.wait(800);
+    assert_eq!(h.shell.view(), View::App);
+    assert!(says(&mut h, "Playlists"));
+}
+
+#[test]
+fn a_new_timer_answers_the_one_that_rings() {
+    let mut h = Hand::new("timer");
+    h.shell.event(Event::SetTimer(1));
+    h.wait(1500);
+    h.shell.event(Event::SetTimer(60));
+    assert!(!h.shell.services.timer.ringing && h.shell.services.timer.running);
+    assert!(h.actions().contains(&Action::Speakers(Order::Hush)));
+}
+
+#[test]
+fn an_update_stays_in_sight() {
+    let mut h = Hand::new("radio,sonos");
+    h.shell.event(Event::Time(Clock { since_midnight: 0, weekday: 0, day: 1 }));
+    h.shell.event(Event::UpdateReady("9.9.9"));
+    h.shell.open(Module::Settings);
+    h.wait(500);
+    h.tap_on("Update");
+    h.tap_at(232, 246);
+    h.shell.event(Event::Updating(10));
+    h.wait(120_000);
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Settings));
 }

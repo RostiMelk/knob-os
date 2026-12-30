@@ -22,12 +22,15 @@ pub enum Stays {
     On,
 }
 
-/// One full-screen app. Only the one in front gets input and time.
+/// One full-screen app. Only the one in front gets input and time, and the
+/// timer's while it can be seen.
 pub trait App {
     /// News, also while it isn't in front.
     fn event(&mut self, _e: &Event, _s: &mut Services) {}
     /// `asked` is whether someone chose it, or it's just the one that's there.
     fn enter(&mut self, _asked: bool, _s: &mut Services) {}
+    /// Another app took its place, or the launcher shows. It can come back from
+    /// behind that as it was, without `enter`.
     fn leave(&mut self, _s: &mut Services) {}
     /// Whether it had a use for the turn; if not, it's the volume's.
     fn turn(&mut self, _by: i32, _s: &mut Services) -> bool {
@@ -72,11 +75,10 @@ pub trait App {
 }
 
 /// Something one app offers and another can lean on. Radio doesn't know what
-/// a Sonos is, only that it needs somewhere to send a stream.
+/// a Sonos is, only that it needs something to play on.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ability {
-    Streams,
-    Volume,
+    Speakers,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -85,11 +87,10 @@ pub enum Shows {
     Spotify,
 }
 
-/// A shortcut besides the launcher.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Opens {
-    Hold,
-    PullDown,
+pub enum Role {
+    Timer,
+    Assistant,
 }
 
 /// The part of a manifest the knob itself needs.
@@ -100,8 +101,7 @@ pub struct Manifest {
     pub gives: &'static [Ability],
     pub needs: &'static [Ability],
     pub shows: Option<Shows>,
-    pub opens: Option<Opens>,
-    pub tools: &'static [&'static str],
+    pub role: Option<Role>,
 }
 
 include!(concat!(env!("OUT_DIR"), "/registry.rs"));
@@ -172,8 +172,8 @@ impl Modules {
         self.iter().find(|m| m.manifest().shows == Some(what))
     }
 
-    pub fn opened_by(self, how: Opens) -> Option<Module> {
-        self.iter().find(|m| m.manifest().opens == Some(how))
+    pub fn acting_as(self, role: Role) -> Option<Module> {
+        self.iter().find(|m| m.manifest().role == Some(role))
     }
 
     pub fn offers(self, a: Ability) -> bool {

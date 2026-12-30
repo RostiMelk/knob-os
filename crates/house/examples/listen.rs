@@ -81,7 +81,7 @@ fn main() {
         for news in sonos.news() {
             match news {
                 News::Rooms(names, bits) => println!("rooms {names:?}, together {bits:#b}"),
-                News::Track { source, title, by, length, .. } => println!("{source:?}: {title} by {by}, {length} s"),
+                News::Track { source, title, by, .. } => println!("{source:?}: {title} by {by}"),
                 News::Plain(Event::State(s)) => println!("{s:?}"),
                 News::Plain(Event::Volume(v)) => println!("volume {v}"),
                 _ => {}

@@ -28,10 +28,7 @@ const BACK: &str = "/callback";
 const GUEST: &str = "/signed-in";
 
 /// Where Spotify sends people. The app has to list the same.
-pub const RETURN: &str = match option_env!("SPOTIFY_RETURN") {
-    Some(at) => at,
-    None => "https://rostimelk.github.io/knob-os/callback/",
-};
+pub const RETURN: &str = "https://rostimelk.github.io/knob-os/callback/";
 
 /// What Spotify gives someone to ask with works for an hour.
 const WORKS: Duration = Duration::from_secs(3600);

@@ -26,7 +26,6 @@ pub struct Manifest {
     pub tagline: String,
     /// On the installer page.
     pub about: String,
-    pub version: String,
     /// Lower comes first in the launcher.
     #[serde(default = "last")]
     pub order: u32,
@@ -50,9 +49,9 @@ pub struct Manifest {
     /// here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shows: Option<Shows>,
-    /// A shortcut to it, besides its place in the launcher.
+    /// What it is to the rest of the interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opens: Option<Opens>,
+    pub role: Option<Role>,
     #[serde(default)]
     pub permissions: Vec<Permission>,
     /// What the installer page asks for.
@@ -63,15 +62,15 @@ pub struct Manifest {
     pub tools: Vec<Tool>,
     #[serde(skip)]
     pub folder: PathBuf,
+    #[serde(skip)]
+    text: String,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Ability {
-    /// Plays any stream it's given.
-    Streams,
-    /// Has a volume to turn.
-    Volume,
+    /// Plays what it's told to, and has a volume to turn.
+    Speakers,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
@@ -83,11 +82,12 @@ pub enum Shows {
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "kebab-case")]
-pub enum Opens {
-    /// Pressing the screen for a moment, from anywhere.
-    Hold,
-    /// A swipe down. It lies over the app that was there.
-    PullDown,
+pub enum Role {
+    /// Where someone sets the timer, and sees how far it is. A swipe down lays it
+    /// over any other app.
+    Timer,
+    /// Opens when someone holds the screen for a moment, wherever they are.
+    Assistant,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
@@ -100,6 +100,8 @@ pub enum Permission {
 #[derive(Deserialize, Serialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Setting {
+    /// The page saves the answer for the knob as `app.key`. `TYPED` in
+    /// `crates/knob/src/store.rs` says what becomes of it there.
     pub key: String,
     pub label: String,
     pub kind: SettingKind,
@@ -154,7 +156,7 @@ pub fn load(apps: &Path) -> Result<Vec<Manifest>, String> {
         let text = fs::read_to_string(&file).map_err(|e| wrong(&e))?;
         let mut m: Manifest = toml::from_str(&text).map_err(|e| wrong(&e))?;
         m.id = folder.file_name().unwrap().to_string_lossy().into_owned();
-        m.folder = folder.clone();
+        (m.folder, m.text) = (folder.clone(), text);
         m.check().map_err(|e| wrong(&e))?;
         all.push(m);
     }
@@ -171,8 +173,8 @@ pub fn load(apps: &Path) -> Result<Vec<Manifest>, String> {
         }
     }
     for (i, m) in all.iter().enumerate() {
-        if all[..i].iter().any(|o| m.shows.is_some() && o.shows == m.shows || m.opens.is_some() && o.opens == m.opens) {
-            return Err(format!("{} wants what another app already has: {:?} {:?}", m.id, m.shows, m.opens));
+        if all[..i].iter().any(|o| m.shows.is_some() && o.shows == m.shows || m.role.is_some() && o.role == m.role) {
+            return Err(format!("{} wants what another app already has: {:?} {:?}", m.id, m.shows, m.role));
         }
     }
     if !all.iter().any(|m| m.system && m.screen) {
@@ -182,6 +184,12 @@ pub fn load(apps: &Path) -> Result<Vec<Manifest>, String> {
         return Err("at most 32 apps fit in the installed set".into());
     }
     Ok(all)
+}
+
+/// All of the manifests as they're written, to see whether something was made
+/// from these.
+pub fn texts(all: &[Manifest]) -> String {
+    all.iter().map(|m| format!("# {}\n{}\n", m.id, m.text)).collect()
 }
 
 impl Manifest {

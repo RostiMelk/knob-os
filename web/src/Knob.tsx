@@ -1,7 +1,7 @@
 import { type PointerEvent, type Ref, type RefObject, useEffect, useImperativeHandle, useRef } from "react";
 
 import { Emulator, type View } from "./emulator";
-import { type Finish, Ring, type RingHandle } from "./Ring";
+import { Ring, type RingHandle } from "./Ring";
 
 export type Gesture = "turn" | "tap" | "hold" | "up" | "down";
 
@@ -48,12 +48,11 @@ const COAST = 160;
 interface Props {
   ref: Ref<KnobHandle>;
   modules: number;
-  finish: Finish;
   /** Something else that turns along. */
   wheel: RefObject<RingHandle | null>;
 }
 
-export function Knob({ ref, modules, finish, wheel }: Props) {
+export function Knob({ ref, modules, wheel }: Props) {
   const whole = useRef<HTMLDivElement>(null);
   const ring = useRef<RingHandle>(null);
   const glass = useRef<HTMLCanvasElement>(null);
@@ -311,7 +310,7 @@ export function Knob({ ref, modules, finish, wheel }: Props) {
         }
       }}
     >
-      <Ring ref={ring} finish={finish} />
+      <Ring ref={ring} />
       <div
         className="knob-grip"
         onPointerDown={(e) => {

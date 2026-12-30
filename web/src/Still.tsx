@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { scene } from "./emulator";
-import { type Finish, Ring } from "./Ring";
+import { Ring } from "./Ring";
 
 export interface Screen {
   /** Which scenario, and how far into it, in ms. */
@@ -16,7 +16,7 @@ let queue = Promise.resolve();
 const breath = () => new Promise((r) => setTimeout(r));
 
 /** A knob that doesn't move, with a screen drawn by the firmware's own code. */
-export function Still({ scene: name, at, says, finish }: Screen & { finish: Finish }) {
+export function Still({ scene: name, at, says }: Screen) {
   const glass = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function Still({ scene: name, at, says, finish }: Screen & { finish: Fini
 
   return (
     <div className="knob still" role="img" aria-label={says}>
-      <Ring finish={finish} />
+      <Ring />
       <canvas ref={glass} className="knob-glass" width={360} height={360} />
     </div>
   );

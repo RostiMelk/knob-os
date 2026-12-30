@@ -1,4 +1,3 @@
-import type { Finish } from "./Ring";
 import { type Screen, Still } from "./Still";
 
 const STEPS: { title: string; text: string; screen: Screen }[] = [
@@ -34,14 +33,14 @@ const STEPS: { title: string; text: string; screen: Screen }[] = [
   },
 ];
 
-export function Guide({ finish }: { finish: Finish }) {
+export function Guide() {
   return (
     <section className="guide">
       <h2 className="title">Then the knob takes over</h2>
       <ol>
         {STEPS.map(({ title, text, screen }) => (
           <li key={title}>
-            <Still {...screen} finish={finish} />
+            <Still {...screen} />
             <h3>{title}</h3>
             <p>{text}</p>
           </li>

@@ -1,9 +1,8 @@
 name = "Timer"
 tagline = "Turn to set"
 about = "A kitchen timer. Rings over whatever app is open."
-version = "0.1.0"
 order = 40
-opens = "pull-down"
+role = "timer"
 
 [[tools]]
 name = "set_timer"

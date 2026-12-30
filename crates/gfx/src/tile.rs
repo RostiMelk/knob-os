@@ -4,11 +4,15 @@ use crate::Rect;
 
 pub struct Target<'a> {
     pub px: &'a mut [u16],
-    pub stride: usize,
     pub rect: Rect,
+    stride: usize,
 }
 
 impl Target<'_> {
+    pub fn new(px: &mut [u16], rect: Rect) -> Target<'_> {
+        Target { px, rect, stride: rect.w() as usize }
+    }
+
     /// The pixels of row `y` from `x0` to `x1`, screen coordinates.
     #[inline(always)]
     pub fn row(&mut self, y: i32, x0: i32, x1: i32) -> &mut [u16] {

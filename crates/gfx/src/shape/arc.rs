@@ -3,7 +3,7 @@
 use crate::kernels::{blend_color, mix_spread, spread};
 use crate::tile::{Disc, Target};
 use crate::trig::{self, Root};
-use crate::{H, Rect, W};
+use crate::Rect;
 
 /// Around the middle of the screen. Radii are 1/16 px, angles are turns (see
 /// `trig`); a sweep of 65536 closes the ring.
@@ -18,7 +18,24 @@ pub struct Arc {
 impl Arc {
     /// `at` is where its circle's middle is, in px. Round ends included.
     pub fn bounds(&self, at: (i32, i32)) -> Rect {
-        self.around(self.start, self.sweep).shift(at.0 - W / 2, at.1 - H / 2).intersect(Rect::SCREEN)
+        let r = (self.outer >> 4) + 2;
+        let mut b = Rect { x0: at.0 - r, y0: at.1 - r, x1: at.0 + r, y1: at.1 + r };
+        if self.sweep < 65536 {
+            let mid = (self.outer + self.inner) / 2;
+            let pad = ((self.outer - self.inner) >> 5) + 2;
+            let part = |turn: u16| {
+                let (dx, dy) = trig::direction(turn);
+                let (x, y) = (at.0 + (dx * mid >> 18), at.1 + (dy * mid >> 18));
+                Rect { x0: x - pad, y0: y - pad, x1: x + pad + 1, y1: y + pad + 1 }
+            };
+            let (start, end) = (self.start as u32, self.start as u32 + self.sweep);
+            b = part(start as u16).union(part(end as u16));
+            // It also reaches every compass point the arc passes.
+            for quarter in (start / 16384 + 1..).map(|q| q * 16384).take_while(|&q| q < end) {
+                b = b.union(part(quarter as u16));
+            }
+        }
+        b.intersect(Rect::SCREEN)
     }
 
     /// Several boxes, so the empty middle isn't sent.
@@ -30,30 +47,6 @@ impl Arc {
             each(Arc { start: self.start.wrapping_add(done as u16), sweep, ..*self }.bounds(at));
             done += sweep;
         }
-    }
-
-    fn around(&self, start: u16, sweep: u32) -> Rect {
-        if sweep >= 65536 {
-            let r = (self.outer >> 4) + 2;
-            return Rect { x0: W / 2 - r, y0: H / 2 - r, x1: W / 2 + r, y1: H / 2 + r };
-        }
-        let mid = (self.outer + self.inner) / 2;
-        let pad = ((self.outer - self.inner) >> 5) + 2;
-        let mut b = Rect { x0: W, y0: H, x1: 0, y1: 0 };
-        let mut add = |turn: u16| {
-            let (dx, dy) = trig::direction(turn);
-            let (x, y) = (W / 2 + (dx * mid >> 18), H / 2 + (dy * mid >> 18));
-            b = b.union(Rect { x0: x - pad, y0: y - pad, x1: x + pad + 1, y1: y + pad + 1 });
-        };
-        add(start);
-        add(start.wrapping_add(sweep as u16));
-        // The box also reaches every compass point the arc passes.
-        let mut quarter = (start as u32 / 16384 + 1) * 16384;
-        while quarter < start as u32 + sweep {
-            add(quarter as u16);
-            quarter += 16384;
-        }
-        b
     }
 }
 

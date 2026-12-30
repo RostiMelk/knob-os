@@ -1,10 +1,9 @@
 name = "Spotify"
 tagline = "Your music"
 about = "Turn through everyone’s playlists and tap to play one on your speakers. Sign in with your phone."
-version = "0.1.0"
 order = 30
 shows = "spotify"
-gives = ["volume"]
+needs = ["speakers"]
 permissions = ["network"]
 
 [[settings]]

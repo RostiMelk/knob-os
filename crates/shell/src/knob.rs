@@ -4,7 +4,8 @@
 //! for i in 0..knob.frame(ms): knob.render(i) into knob.buffer(i), start DMA
 //! ```
 //!
-//! where drawing tile `i` has to wait for tile `i - 2` to leave its buffer.
+//! where drawing tile `i` has to wait for tile `i - 2` to leave its buffer, and
+//! `frame` for all of them: it works in one too.
 
 use gfx::Rect;
 use gfx::engine::{Engine, TILE_PX};
@@ -21,7 +22,7 @@ pub trait Host {
 #[repr(C, align(64))]
 struct Buffer([u16; TILE_PX]);
 
-/// 200 KB, so it's best not on a stack.
+/// 144 KB, so it's best not on a stack.
 pub struct Knob<H> {
     pub engine: Engine,
     pub shell: Shell,

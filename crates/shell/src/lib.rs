@@ -38,7 +38,7 @@ use gfx::{List, Rect, W, Zoom, rgb};
 
 use anim::{Spring, Step, fade};
 pub use app::{MODULES, Module, Modules};
-use app::{Apps, Opens, Stays};
+use app::{Apps, Role, Stays};
 pub use assets::{THUMB, TILE};
 use drawer::Drawer;
 pub use host::*;
@@ -253,7 +253,9 @@ impl Shell {
         }
         self.sheet.drawer.close();
         self.timer.close();
-        if self.swap(to, asked) && !from_icon {
+        if asked && to == self.front && from_icon {
+            self.apps.get(to).enter(true, &mut self.services);
+        } else if self.swap(to, asked) && !from_icon {
             self.rise.jump(0.0);
             self.rise.to = 1.0;
         }
@@ -346,7 +348,7 @@ impl Shell {
             }
             Place::Networks => {
                 self.clear_away();
-                self.setup.choose(false, &mut self.services);
+                self.setup.choose(&mut self.services);
             }
             Place::Speakers => self.sheet.open(Page::Speakers, &mut self.services),
             Place::Songs => self.sheet.open(Page::Songs, &mut self.services),
@@ -363,15 +365,13 @@ impl Shell {
         }
     }
 
-    /// The one that can be pulled down over others.
     fn timer(&self) -> Option<Module> {
-        self.services.modules.opened_by(Opens::PullDown)
+        self.services.modules.acting_as(Role::Timer)
     }
 
-    /// If that can be done now. An app with a shortcut of its own is left the
-    /// way it was opened.
+    /// If it can be pulled down now. The assistant is left the way it was opened.
     fn timer_app(&self) -> Option<Module> {
-        self.timer().filter(|_| self.front.manifest().opens.is_none())
+        self.timer().filter(|_| self.front.manifest().role.is_none())
     }
 
     fn plays(&mut self) -> bool {
@@ -463,7 +463,7 @@ impl Shell {
                 self.services.hush();
                 self.stopped_at = Some(self.now);
                 if stage::LEFT.holds(x, y) {
-                    self.services.timer.start(SNOOZE_MS);
+                    self.services.start_timer(SNOOZE_MS);
                 }
             }
             Grip::Undecided if late => {}
@@ -533,7 +533,7 @@ impl Shell {
             && hand.grip == Grip::Undecided
             && hand.touch.held(now)
             && !self.services.timer.ringing
-            && let Some(app) = self.services.modules.opened_by(Opens::Hold)
+            && let Some(app) = self.services.modules.acting_as(Role::Assistant)
             && self.front != app
         {
             hand.grip = Grip::Held;
@@ -629,7 +629,7 @@ impl Shell {
             self.called = false;
             return;
         }
-        let busy = self.hand.is_some() || self.setup.is_on() || s.timer.ringing || s.system.progress.is_some();
+        let busy = self.hand.is_some() || self.setup.is_on() || s.timer.ringing;
         let stays = self.apps.get(self.front).stays(&self.services);
         if busy || stays == Stays::On {
             return;
@@ -783,6 +783,8 @@ impl Shell {
         });
     }
 }
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub(crate) const WHITE: u16 = rgb(0xffffff);
 pub(crate) const BLACK: u16 = 0;

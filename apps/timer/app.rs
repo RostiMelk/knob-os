@@ -25,7 +25,7 @@ impl AppMain {
     }
 
     fn minutes(&self, s: &Services) -> i32 {
-        self.minutes.unwrap_or(s.preferences.minutes as i32)
+        self.minutes.unwrap_or(s.preferences.minutes as i32).clamp(1, MAX_MINUTES)
     }
 }
 
@@ -53,7 +53,7 @@ impl App for AppMain {
         if s.timer.left == 0 {
             let minutes = self.minutes(s);
             s.prefer(Preferences { minutes: minutes as u8, ..s.preferences });
-            s.timer.start(minutes as u32 * MINUTE);
+            s.start_timer(minutes as u32 * MINUTE);
         } else if !s.timer.running && stage::LEFT.holds(x, y) {
             s.timer.dismiss();
         } else {

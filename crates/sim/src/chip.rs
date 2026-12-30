@@ -1,6 +1,7 @@
 //! The emulated ESP32-S3 with a panel on the end of its SPI bus.
 
 use gfx::Rect;
+use gfx::engine::WIRE_MHZ;
 use image::scenarios::Scenario;
 use lx7::{Cpu, elf::Elf};
 use shell::Input;
@@ -8,8 +9,7 @@ use shell::Input;
 use crate::Screen;
 
 const MHZ: f64 = 240.0;
-/// Four data lines at 50 MHz.
-const BYTES_PER_US: f64 = 25.0;
+const BYTES_PER_US: f64 = WIRE_MHZ as f64 / 2.0;
 /// Setting the panel's window and queueing the transfer, measured on a knob.
 const WINDOW_US: f64 = 43.0;
 const LIMIT: u64 = 200_000_000;
@@ -122,11 +122,11 @@ impl Chip {
                 *cycles as f64 / frames as f64 / MHZ / 1000.0, *cycles as f64 * 100.0 / total as f64
             );
         }
-        let s = self.cpu.stats();
+        let cpu = &self.cpu;
         out += &format!(
             "whole run: {:.2} cycles per instruction, {:.0}% waiting for memory, {} data and {} code misses\n",
-            s.cycles as f64 / s.instructions as f64, s.memory_stall as f64 * 100.0 / s.cycles as f64,
-            s.dcache_misses, s.icache_misses
+            cpu.cycles as f64 / cpu.instructions as f64, cpu.memory_stall as f64 * 100.0 / cpu.cycles as f64,
+            cpu.dcache.missed, cpu.icache.missed
         );
         out
     }

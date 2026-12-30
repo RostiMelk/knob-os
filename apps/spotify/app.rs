@@ -91,7 +91,7 @@ impl AppMain {
     }
 
     fn listening(s: &Services) -> bool {
-        AppMain::has_song(s) && matches!(s.playback.state, State::Playing | State::Loading)
+        AppMain::has_song(s) && s.playback.state.is_on()
     }
 
     fn choosing(&self, s: &Services) -> bool {
@@ -121,7 +121,7 @@ impl AppMain {
     fn play(&mut self, i: usize, s: &mut Services) {
         let Playlist { id, title, art, .. } = self.lists[i];
         self.refused = false;
-        s.queue.of = 0;
+        s.queue.clear();
         s.expect(Source::Spotify, title.as_str(), "", art);
         s.act(Order::PlayList(id));
     }
@@ -401,12 +401,7 @@ impl App for AppMain {
             return stage::caption(l, "Nothing playing", "Start something on your phone");
         }
         stage::tiles(l, self.row.at.at, FAR, SMALL, s.press, |i| {
-            let cover = match i {
-                -1 => p.around[0],
-                0 => p.art,
-                1 => p.around[1],
-                _ => None,
-            };
+            let cover = p.art.filter(|_| i == 0).or_else(|| s.queue.next(i)?.cover?.large);
             Some(cover.unwrap_or(stand_in))
         });
         if !self.row.held() {

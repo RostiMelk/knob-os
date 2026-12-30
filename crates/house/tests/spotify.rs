@@ -281,3 +281,9 @@ fn a_playlist_without_a_cover_or_with_a_strange_name_is_fine() {
     let got: Vec<_> = all.iter().map(|l| (l.title.as_str(), l.cover.as_str())).collect();
     assert_eq!(got, [("\"a, b\" ]}", ""), ("c", "http://i/1")]);
 }
+
+#[test]
+fn whoever_makes_an_app_at_spotify_is_told_the_right_address() {
+    let manifest = std::fs::read_to_string("../../apps/spotify/app.toml").unwrap();
+    assert!(manifest.contains(&format!("`{}`", house::spotify::RETURN)), "it's in `steps`");
+}

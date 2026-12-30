@@ -4,8 +4,8 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { useRef, useState } from "react";
 
 import { AppIcon } from "./AppIcon";
-import { type AppManifest, apps, bits, inWords, missing, openedBy, optional, system } from "./apps";
-import type { Finish, RingHandle } from "./Ring";
+import { type AppManifest, apps, bits, inRole, inWords, missing, optional, system } from "./apps";
+import type { RingHandle } from "./Ring";
 import { Guide } from "./Guide";
 import { Install } from "./Install";
 import { type Gesture, Knob, type KnobHandle } from "./Knob";
@@ -13,13 +13,15 @@ import { Wall } from "./Wall";
 import { Wheel } from "./Wheel";
 
 const START = "radio,sonos,timer";
+/** Of the ring. `page.css` has their colors. */
+type Finish = "blue" | "black";
 const FINISHES: { value: Finish; label: string }[] = [
   { value: "blue", label: "Blue" },
   { value: "black", label: "Black" },
 ];
 
-const HOLDS = openedBy("hold");
-const PULLS = openedBy("pull-down");
+const HOLDS = inRole("assistant");
+const PULLS = inRole("timer");
 
 const GESTURES = ["Turn", "Tap", "Hold", "Swipe"] as const;
 type Shown = (typeof GESTURES)[number];
@@ -106,7 +108,7 @@ export function App() {
   };
 
   return (
-    <main>
+    <main data-finish={finish}>
       <section className="hero">
         <h1>A small OS for a round knob</h1>
         <p>Radio and Spotify on your Sonos speakers. Timers, the time and the weather.</p>
@@ -114,7 +116,7 @@ export function App() {
           <Button label="Choose your apps" size="lg" variant="primary" href="#apps" />
           <Button label="See the code" size="lg" variant="secondary" href="https://github.com/RostiMelk/knob-os" />
         </div>
-        <Wall finish={finish} />
+        <Wall />
       </section>
 
       <div className="page" id="apps">
@@ -122,7 +124,6 @@ export function App() {
         <div className="device">
           <Knob
             ref={knob}
-            finish={finish}
             wheel={wheel}
             modules={bits(chosen)}
           />
@@ -183,11 +184,11 @@ export function App() {
             />
           ))}
         </List>
-        <Install chosen={chosen} finish={finish} />
+        <Install chosen={chosen} />
       </section>
       </div>
 
-      <Guide finish={finish} />
+      <Guide />
     </main>
   );
 }

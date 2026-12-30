@@ -56,15 +56,15 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&
 }
 
 fn hides(c: &Cmd, tile: Rect) -> bool {
-    match c.shape {
-        Shape::Fill { rect, .. } => c.alpha == 32 && rect.contains(tile),
-        Shape::Scene { .. } => c.alpha == 32,
+    let inside = match c.shape {
+        Shape::Fill { .. } | Shape::Scene { .. } => Rect::SCREEN,
         Shape::Round { rect, radius } | Shape::Frost { rect, radius } => {
-            c.alpha == 32
-                && (Rect { x0: rect.x0 + radius, x1: rect.x1 - radius, ..rect }.contains(tile)
-                    || Rect { y0: rect.y0 + radius, y1: rect.y1 - radius, ..rect }.contains(tile))
+            let across = Rect { y0: rect.y0 + radius, y1: rect.y1 - radius, ..rect };
+            if across.contains(tile) { across } else { Rect { x0: rect.x0 + radius, x1: rect.x1 - radius, ..rect } }
         }
-        Shape::Squircle { cx, cy, size } => c.alpha == 32 && squircle::inside(cx, cy, size).contains(tile),
-        _ => false,
-    }
+        Shape::Squircle { cx, cy, size } => squircle::inside(cx, cy, size),
+        _ => return false,
+    };
+    // Its bounds can be smaller, where a layer was cut off.
+    c.alpha == 32 && inside.contains(tile) && c.bounds.contains(tile)
 }

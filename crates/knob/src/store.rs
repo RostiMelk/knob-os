@@ -27,6 +27,8 @@ const OURS: (usize, usize) = (0xff_0000, 0x1_0000);
 /// each: `apps=radio,sonos,timer`, `spotify.client_id=1234`. It has one sector
 /// to itself.
 const CHOSEN: u32 = 0xfe_f000;
+/// What people type there for each app, in the manifests' own words.
+const TYPED: [(&str, Key); 2] = [("spotify.client_id", Key::SpotifyApp), ("assistant.api_key", Key::Openai)];
 const SPACE: esp_nvs::Key = named("knob");
 
 const fn named(name: &str) -> esp_nvs::Key {
@@ -141,8 +143,10 @@ impl Store {
         {
             store.move_in(radio);
         }
-        if let Some(id) = chosen.get("spotify.client_id") {
-            store.set(Key::SpotifyApp, id);
+        for (setting, key) in TYPED {
+            if let Some(value) = chosen.get(setting) {
+                store.set(key, value);
+            }
         }
         (store, chosen.modules())
     }

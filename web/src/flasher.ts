@@ -69,20 +69,10 @@ export async function choose(): Promise<Plugged | undefined> {
   return port && { port, flipped: port.getInfo().usbVendorId === OTHER_CHIP };
 }
 
-export async function install(port: SerialPort, choice: Choice, progress: (part: number) => void): Promise<void> {
+export async function install(port: SerialPort, { apps, settings }: Choice, progress: (part: number) => void): Promise<void> {
   const [bootloader, layout, firmware] = await Promise.all(
     ["bootloader.bin", "partitions.bin", "knob.bin"].map(file) as [Promise<Uint8Array>, Promise<Uint8Array>, Promise<Uint8Array>],
   );
-  await flash(port, { bootloader, layout, firmware }, choice, progress);
-}
-
-export interface Files {
-  bootloader: Uint8Array;
-  layout: Uint8Array;
-  firmware: Uint8Array;
-}
-
-export async function flash(port: SerialPort, files: Files, { apps, settings }: Choice, progress: (part: number) => void) {
   const transport = new Transport(port);
   try {
     const loader = new ESPLoader({ transport, baudrate: SPEED });
@@ -93,13 +83,13 @@ export async function flash(port: SerialPort, files: Files, { apps, settings }: 
       throw new Problem("That’s the knob’s other chip. Turn the plug over at the knob and try again.");
     }
     // Something else's settings make no sense to it. Its own, and the radio's, stay.
-    const known = same(files.layout, await loader.readFlash(LAYOUT, files.layout.length));
+    const known = same(layout, await loader.readFlash(LAYOUT, layout.length));
     const parts = [
-      { address: BOOTLOADER, data: files.bootloader },
-      { address: LAYOUT, data: files.layout },
+      { address: BOOTLOADER, data: bootloader },
+      { address: LAYOUT, data: layout },
       ...(known ? [] : [blank(RADIO_SETTINGS), blank(SETTINGS)]),
       { address: CHOSEN, data: new TextEncoder().encode(chosen(apps, settings)) },
-      { address: FIRST_SLOT, data: files.firmware },
+      { address: FIRST_SLOT, data: firmware },
       // Last: until then, a knob that uses its other slot can still start.
       blank(STARTS),
     ];

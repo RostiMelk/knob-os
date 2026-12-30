@@ -15,6 +15,10 @@ pub const MAX_TILES: usize = 96;
 /// Opening another window on the panel costs about as much as this many
 /// pixels, so boxes this close together are sent as one.
 const WINDOW_PX: i32 = 1500;
+/// How fast the panel takes them, four bits at a time.
+pub const WIRE_MHZ: u32 = 50;
+/// How long it shows a frame: there are 60 a second.
+pub const FRAME_US: u32 = 16_667;
 
 pub struct Engine {
     lists: [List; 2],
@@ -84,7 +88,7 @@ impl Engine {
     /// Draws tile `i` into `px`, in the panel's byte order.
     pub fn render(&mut self, i: usize, px: &mut [u16]) -> Rect {
         let rect = self.tiles[i];
-        let mut target = Target { px, stride: rect.w() as usize, rect };
+        let mut target = Target::new(px, rect);
         let list = &self.lists[self.now];
         raster::draw(&mut target, list, list.cmds(), &self.dots, Some(&self.effects));
         kernels::swap_bytes(&mut px[..rect.area() as usize]);

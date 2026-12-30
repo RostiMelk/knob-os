@@ -2,7 +2,6 @@
 //! everyone's playlists, and the covers of what they play.
 
 use alloc::string::String;
-use core::pin::{Pin, pin};
 
 use embassy_futures::join::join3;
 use embassy_futures::select::{Either, Either3, select, select3};
@@ -49,24 +48,15 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, spotify: &Desk) {
     let playing = async {
         let mut url = wanted.wait().await;
         loop {
-            let picture = unless(pin!(covers.playing(&url)), &url, &wanted).await;
-            let shown = match picture {
-                Ok(Some(picture)) => {
-                    got.signal((url.clone(), picture));
-                    true
+            url = match select(covers.playing(&url), wanted.wait()).await {
+                Either::First(picture) => {
+                    if let Some(picture) = picture {
+                        got.signal((url, picture));
+                    }
+                    wanted.wait().await
                 }
-                Ok(None) => false,
-                Err(next) => {
-                    url = next;
-                    continue;
-                }
+                Either::Second(next) => next,
             };
-            let mut next = wanted.wait().await;
-            // One that can't be shown isn't worth another try each second.
-            while !shown && next == url {
-                next = wanted.wait().await;
-            }
-            url = next;
         }
     };
     let lined_up = async {
@@ -76,20 +66,4 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, spotify: &Desk) {
         }
     };
     join3(speakers, playing, lined_up).await;
-}
-
-/// What comes of `work` for `url`, or what's `wanted` instead by now.
-async fn unless<T>(
-    mut work: Pin<&mut impl Future<Output = T>>,
-    url: &str,
-    wanted: &Signal<NoopRawMutex, String>,
-) -> Result<T, String> {
-    loop {
-        match select(work.as_mut(), wanted.wait()).await {
-            Either::First(done) => return Ok(done),
-            // It's asked for each second until it's there.
-            Either::Second(same) if same == url => {}
-            Either::Second(next) => return Err(next),
-        }
-    }
 }

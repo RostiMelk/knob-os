@@ -1,4 +1,4 @@
-use crate::cache::{Access, Cache};
+use crate::cache::Cache;
 use crate::decode::{Insn, Op, branch_const, decode};
 use crate::elf::Elf;
 use crate::pie;
@@ -6,8 +6,6 @@ use crate::pie;
 /// Cycle costs. Load, multiply and branch figures are CCOUNT measurements on
 /// an ESP32-S3 (esphome-libs/micro-flac#65); the FPU latency is the one that
 /// reproduces Espressif's published esp-dsp numbers (`tests/calibration.rs`).
-/// `psram_line` comes from the ~84 MB/s sequential read people measure on
-/// octal PSRAM at 80 MHz.
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
     pub load_use: u64,
@@ -19,9 +17,10 @@ pub struct Timing {
     pub taken: u64,
     pub divide: u64,
     pub window_spill: u64,
-    pub psram_line: u64,
-    pub writeback: u64,
-    pub flash_line: u64,
+    /// 32 bytes of code from flash.
+    pub code_line: u64,
+    /// 64 bytes of data from flash. Nobody has measured it by itself.
+    pub data_line: u64,
 }
 
 impl Default for Timing {
@@ -35,9 +34,8 @@ impl Default for Timing {
             taken: 2,
             divide: 12,
             window_spill: 24,
-            psram_line: 180,
-            writeback: 120,
-            flash_line: 420,
+            code_line: 420,
+            data_line: 180,
         }
     }
 }
@@ -50,19 +48,9 @@ pub enum Fault {
     OutOfCycles { pc: u32 },
 }
 
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Stats {
-    pub cycles: u64,
-    pub instructions: u64,
-    pub dcache_misses: u64,
-    pub icache_misses: u64,
-    pub memory_stall: u64,
-}
-
 pub const DRAM: u32 = 0x3fc8_0000;
 pub const IRAM: u32 = 0x4037_0000;
 pub const DROM: u32 = 0x3c00_0000;
-pub const PSRAM: u32 = 0x3d00_0000;
 pub const IROM: u32 = 0x4200_0000;
 const STACK_TOP: u32 = DRAM + 0x8_0000 - 64;
 /// Returning here ends a `call`.
@@ -72,7 +60,6 @@ const EXIT: u32 = IRAM;
 #[derive(Clone, Copy)]
 enum Place {
     Dram,
-    Psram,
     Drom,
     Iram,
     Irom,
@@ -81,8 +68,6 @@ enum Place {
 struct Region {
     base: u32,
     mem: Vec<u8>,
-    /// Behind the data cache.
-    cached: bool,
 }
 
 const CODE: [Place; 2] = [Place::Iram, Place::Irom];
@@ -108,7 +93,7 @@ pub struct Cpu {
     lbeg: u32,
     lend: u32,
     lcount: u32,
-    regions: [Region; 5],
+    regions: [Region; 4],
     text: [(u32, Vec<Insn>); 2],
     pub dcache: Cache,
     pub icache: Cache,
@@ -123,14 +108,13 @@ pub struct Cpu {
 impl Cpu {
     pub fn new(elf: &Elf) -> Result<Cpu, String> {
         let region = |place: Place| {
-            let (base, size, cached) = match place {
-                Place::Dram => (DRAM, 0x8_0000, false),
-                Place::Psram => (PSRAM, 0x80_0000, true),
-                Place::Drom => (DROM, 0x80_0000, true),
-                Place::Iram => (IRAM, 0x4_0000, false),
-                Place::Irom => (IROM, 0x20_0000, false),
+            let (base, size) = match place {
+                Place::Dram => (DRAM, 0x8_0000),
+                Place::Drom => (DROM, 0x80_0000),
+                Place::Iram => (IRAM, 0x4_0000),
+                Place::Irom => (IROM, 0x20_0000),
             };
-            Region { base, mem: vec![0; size], cached }
+            Region { base, mem: vec![0; size] }
         };
         let mut cpu = Cpu {
             ar: vec![0; REGS].into_boxed_slice().try_into().unwrap(),
@@ -149,7 +133,7 @@ impl Cpu {
             lend: 0,
             lcount: 0,
             // In the order of `Place`, which is also how often each is hit.
-            regions: [Place::Dram, Place::Psram, Place::Drom, Place::Iram, Place::Irom].map(region),
+            regions: [Place::Dram, Place::Drom, Place::Iram, Place::Irom].map(region),
             text: [(IRAM, vec![]), (IROM, vec![])],
             dcache: Cache::new(32 << 10, 8, 64),
             icache: Cache::new(32 << 10, 8, 32),
@@ -199,16 +183,6 @@ impl Cpu {
         out
     }
 
-    pub fn stats(&self) -> Stats {
-        Stats {
-            cycles: self.cycles,
-            instructions: self.instructions,
-            dcache_misses: self.dcache.misses,
-            icache_misses: self.icache.misses,
-            memory_stall: self.memory_stall,
-        }
-    }
-
     #[inline]
     fn locate(&self, addr: u32, len: usize) -> Option<(usize, usize)> {
         self.regions.iter().enumerate().find_map(|(i, r)| {
@@ -223,28 +197,23 @@ impl Cpu {
     }
 
     #[inline]
-    fn touch(&mut self, region: usize, addr: u32, write: bool) {
-        if !self.regions[region].cached {
-            return;
-        }
-        if let Access::Miss { writeback } = self.dcache.access(addr, write) {
-            let cost = self.timing.psram_line + if writeback { self.timing.writeback } else { 0 };
-            self.cycles += cost;
-            self.memory_stall += cost;
-        }
+    fn wait(&mut self, cycles: u64) {
+        self.cycles += cycles;
+        self.memory_stall += cycles;
     }
 
     #[inline]
     fn read<const N: usize>(&mut self, pc: u32, addr: u32) -> Result<[u8; N], Fault> {
         let (r, o) = self.locate(addr, N).ok_or(Fault::BadAddress { pc, addr })?;
-        self.touch(r, addr, false);
+        if r == Place::Drom as usize && self.dcache.misses(addr) {
+            self.wait(self.timing.data_line);
+        }
         Ok(self.regions[r].mem[o..o + N].try_into().unwrap())
     }
 
     #[inline]
     fn write<const N: usize>(&mut self, pc: u32, addr: u32, v: [u8; N]) -> Result<(), Fault> {
         let (r, o) = self.locate(addr, N).ok_or(Fault::BadAddress { pc, addr })?;
-        self.touch(r, addr, true);
         self.regions[r].mem[o..o + N].copy_from_slice(&v);
         Ok(())
     }
@@ -365,10 +334,9 @@ impl Cpu {
         let side = (pc >= IROM) as usize;
         let o = pc.wrapping_sub(self.text[side].0) as usize;
         if side == 1
-            && let Access::Miss { .. } = self.icache.access(pc, false)
+            && self.icache.misses(pc)
         {
-            self.cycles += self.timing.flash_line;
-            self.memory_stall += self.timing.flash_line;
+            self.wait(self.timing.code_line);
         }
         let Some(&i) = self.text[side].1.get(o) else {
             return Err(Fault::BadAddress { pc, addr: pc });
@@ -444,10 +412,9 @@ impl Cpu {
                 let (r, o) = self.locate(to, 4).ok_or(Fault::BadAddress { pc, addr: to })?;
                 let v = u32::from_le_bytes(self.regions[r].mem[o..o + 4].try_into().unwrap());
                 if to >= IROM
-                    && let Access::Miss { .. } = self.icache.access(to, false)
+                    && self.icache.misses(to)
                 {
-                    self.cycles += t.flash_line;
-                    self.memory_stall += t.flash_line;
+                    self.wait(t.code_line);
                 }
                 self.set_late(i.r, v, t.load_use);
             }

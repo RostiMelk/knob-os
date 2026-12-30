@@ -245,7 +245,7 @@ fn the_timer_rings_on_every_speaker_in_a_group() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Order::Ring(0b011));
+    t.perform(Order::Ring);
     // Over the music, which nobody touches.
     assert_eq!(t.asked(), ["Bathroom clip", "Kitchen clip"]);
     t.perform(Order::Hush);
@@ -259,10 +259,10 @@ fn a_timer_nobody_plays_is_told() {
     home.speakers.borrow_mut().iter_mut().for_each(|s| s.takes_clips = false);
     let mut t = Try::new(&home, &notes);
     t.wait(0);
-    t.perform(Order::Ring(0b011));
+    t.perform(Order::Ring);
     assert!(t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
     home.speakers.borrow_mut()[2].takes_clips = true;
-    t.perform(Order::Ring(0b011));
+    t.perform(Order::Ring);
     assert!(!t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
 }
 
@@ -272,7 +272,11 @@ fn asks_nothing_without_a_network_and_looks_again_after() {
     *home.offline.borrow_mut() = true;
     let mut t = Try::new(&home, &notes);
     t.perform(Order::PlayStation(0));
-    assert!(t.wait(5_000).is_empty() && t.asked().is_empty());
+    // The knob already shows it as if it were about to play.
+    assert_eq!(state(&t.wait(5_000)), Some(State::Stopped));
+    t.perform(Order::Ring);
+    assert!(t.wait(0).iter().any(|n| matches!(n, News::Plain(Event::Unheard))));
+    assert!(t.asked().is_empty());
     *home.offline.borrow_mut() = false;
     assert_eq!(rooms(&t.wait(1_000)).unwrap().1, 0b011);
     // Someone regrouped while it was away.
@@ -300,7 +304,7 @@ fn a_speaker_that_goes_away_stops_being_shown_as_playing() {
 
 fn now(uri: &str, about: &str) -> Now {
     let answer = format!(
-        "<TrackDuration>1:02:03</TrackDuration><TrackMetaData>{}</TrackMetaData><TrackURI>{}</TrackURI>",
+        "<TrackMetaData>{}</TrackMetaData><TrackURI>{}</TrackURI>",
         escape(about),
         escape(uri)
     );
@@ -323,7 +327,6 @@ fn names_where_sound_comes_from() {
     }
     assert!(now("x-sonos-htastream:R:spdif", "").known);
     assert!(!now(SPOTIFY, "NOT_IMPLEMENTED").known);
-    assert_eq!(now(SPOTIFY, &song("a", "b")).length, 3723);
 }
 
 #[test]
@@ -480,7 +483,7 @@ fn a_timer_rings_at_home_wherever_the_music_is() {
     let mut t = Try::new(&home, &notes);
     t.wait(1_000);
     t.asked();
-    t.perform(Order::Ring(OFFICE));
+    t.perform(Order::Ring);
     assert_eq!(t.asked(), ["Bathroom clip", "Kitchen clip"]);
 }
 

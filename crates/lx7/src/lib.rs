@@ -13,4 +13,4 @@ pub mod decode;
 pub mod elf;
 pub mod pie;
 
-pub use cpu::{Cpu, Fault, Stats, Timing};
+pub use cpu::{Cpu, Fault, Timing};

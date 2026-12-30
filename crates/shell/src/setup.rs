@@ -9,7 +9,7 @@ use gfx::trig::{cos, sin};
 use gfx::{Arc, Code, H, List, Rect, Swarm, W, rgb};
 
 use crate::anim::{Spring, Step, lerp};
-use crate::app::Opens;
+use crate::app::Role;
 use crate::host::{Access, Haptic, MAX_NETWORKS, Network, Order, Own, Progress, Seek};
 use crate::services::Services;
 use crate::stage::{self, End, Row, Rows};
@@ -105,10 +105,8 @@ impl Setup {
         self.page.is_some()
     }
 
-    /// Shows the networks. The host is asked for them, unless it was the one to
-    /// start this.
-    pub fn choose(&mut self, first: bool, s: &mut Services) {
-        self.first = first;
+    pub fn choose(&mut self, s: &mut Services) {
+        self.first = false;
         self.count = 0;
         self.look(s);
     }
@@ -174,8 +172,8 @@ impl Setup {
     /// The first gesture from here on that this knob has a use for.
     fn practice(&mut self, from: Gesture, s: &Services) {
         let next = match from {
-            Gesture::Down if s.modules.opened_by(Opens::PullDown).is_none() => return self.practice(Gesture::Hold, s),
-            Gesture::Hold if s.modules.opened_by(Opens::Hold).is_none() => return self.end(),
+            Gesture::Down if s.modules.acting_as(Role::Timer).is_none() => return self.practice(Gesture::Hold, s),
+            Gesture::Hold if s.modules.acting_as(Role::Assistant).is_none() => return self.end(),
             g => g,
         };
         self.go(Page::Try(next));
@@ -194,13 +192,22 @@ impl Setup {
         }
     }
 
+    /// Of the list that's on this page. The networks end with one for those that
+    /// don't say their name.
+    fn row_count(&self, s: &Services) -> usize {
+        match self.page {
+            Some(Page::Speakers) => s.playback.room_count,
+            Some(Page::Choose) if self.count > 0 => self.count + 1,
+            _ => 0,
+        }
+    }
+
     pub fn input(&mut self, i: Input, s: &mut Services) {
         match i {
             Input::Turn(by) => {
-                match self.page {
-                    Some(Page::Speakers) => self.rows.turn(by, s.playback.room_count, s),
-                    Some(Page::Choose) if self.count > 0 => self.rows.turn(by, self.count + 1, s),
-                    _ => {}
+                let rows = self.row_count(s);
+                if rows > 0 {
+                    self.rows.turn(by, rows, s);
                 }
                 self.did(Gesture::Turn, s);
             }
@@ -212,17 +219,13 @@ impl Setup {
             }
             Input::Up => {
                 let Some(t) = self.touch.take() else { return };
-                let scrolls = match self.page {
-                    Some(Page::Speakers) => s.playback.room_count,
-                    Some(Page::Choose) => self.count + 1,
-                    _ => 0,
-                };
+                let rows = self.row_count(s);
                 match t.swipe(self.now) {
                     None if t.still => self.tap(t.at.0, t.at.1, s),
                     None | Some(Swipe::Left) => {}
                     Some(Swipe::Right) => self.back(s),
-                    Some(Swipe::Up) if scrolls > 0 => self.rows.turn(3, scrolls, s),
-                    Some(Swipe::Down) if scrolls > 0 => self.rows.turn(-3, scrolls, s),
+                    Some(Swipe::Up) if rows > 0 => self.rows.turn(3, rows, s),
+                    Some(Swipe::Down) if rows > 0 => self.rows.turn(-3, rows, s),
                     Some(Swipe::Up) => self.did(Gesture::Up, s),
                     Some(Swipe::Down) => self.did(Gesture::Down, s),
                 }
@@ -234,17 +237,14 @@ impl Setup {
         let Some(page) = self.page else { return };
         match page {
             Page::Speakers => {
-                let Some(room) = self.rows.tap(y, s.playback.room_count) else { return };
+                let Some(room) = self.rows.tap(y, self.row_count(s)) else { return };
                 s.act(Order::Room(room as u8));
                 self.practice(Gesture::Turn, s);
             }
             Page::Try(_) if SKIP.holds(x, y) => self.end(),
             Page::Choose if !self.first && stage::BACK.holds(x, y) => self.back(s),
             Page::Choose => {
-                if self.count == 0 {
-                    return;
-                }
-                let Some(i) = self.rows.tap(y, self.count + 1) else { return };
+                let Some(i) = self.rows.tap(y, self.row_count(s)) else { return };
                 let known = self.all[..self.count].get(i);
                 let (name, access) = known.map_or((Str::new(), Access::Locked), |n| (n.0, n.2));
                 if access == Access::Here {

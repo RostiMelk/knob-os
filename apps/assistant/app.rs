@@ -2,7 +2,7 @@ use gfx::{List, Rim, W};
 
 use crate::anim::{Spring, Step};
 use crate::app::{App, Stays};
-use crate::host::Ask;
+use crate::host::{Ask, Event};
 use crate::services::{Place, Services, Talk};
 use crate::touch::Swipe;
 use crate::{WHITE, assets, stage};
@@ -70,9 +70,7 @@ impl App for AppMain {
             // Nothing said yet, so nothing to answer.
             Talk::Listening if s.assistant.text.is_empty() => AppMain::forget(s),
             Talk::Listening => {
-                let now = s.now();
-                s.assistant.talk = Talk::Thinking;
-                s.assistant.since = now;
+                s.event(Event::Listened);
                 s.act(Ask::Answer);
             }
             Talk::Thinking => {}

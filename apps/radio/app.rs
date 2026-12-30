@@ -41,7 +41,7 @@ impl AppMain {
     }
 
     fn listening(s: &Services) -> bool {
-        AppMain::station(s).is_some() && matches!(s.playback.state, State::Playing | State::Loading)
+        AppMain::station(s).is_some() && s.playback.state.is_on()
     }
 
     /// Why nothing would be heard.
@@ -118,7 +118,7 @@ impl App for AppMain {
         self.browse.to = !listening as i32 as f32;
         match AppMain::station(s) {
             Some(i) => s.prefer(Preferences { station: i as u8, ..s.preferences }),
-            None if !self.turned && self.center() != s.preferences.station as usize % STATIONS.len() => {
+            None if !self.turned && self.center() != s.preferences.station as usize => {
                 self.row.jump(s.preferences.station as i32);
             }
             None => {}

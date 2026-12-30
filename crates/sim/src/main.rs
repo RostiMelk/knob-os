@@ -22,7 +22,7 @@ use chip::Chip;
 use gfx::{H, Rect, W};
 use image::Knob;
 use image::scenarios::{SCENARIOS, STEP_MS, Scenario};
-use image::timing::{BUDGET_US, HEAD, Times};
+use image::timing::{HEAD, Times, late};
 use shell::{Input, Module, View};
 
 /// What `shots` drew, by scenario.
@@ -171,7 +171,7 @@ fn check(s: &Scenario) -> Result<String, String> {
 
 fn perf(s: &Scenario) -> Result<String, String> {
     let mut chip = Chip::start(s)?;
-    let mut times = Times::<1100>::new();
+    let mut times = Times::new();
     let mut slow = String::new();
     play(s, |now, input| {
         input.iter().for_each(|i| chip.input(*i));
@@ -179,7 +179,7 @@ fn perf(s: &Scenario) -> Result<String, String> {
         // The first frame paints the whole screen from cold caches.
         if now >= s.from {
             times.add(f.us as f32, f.cpu_us as f32, f.pixels);
-            if f.us as f32 > BUDGET_US {
+            if late(f.us as f32) {
                 let view = View::ALL[chip.call("knob_view", &[]) as usize];
                 let front = Module::ALL[chip.call("knob_front", &[]) as usize];
                 slow += &format!(

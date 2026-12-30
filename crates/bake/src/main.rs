@@ -78,6 +78,11 @@ const EXTRA: &str = "∶£°·×ÄÅÆÉÖØÜßàáâäåæçèéêëíîïñó
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    // From this computer's own, so only when asked: another has other ones.
+    if std::env::args().nth(1).as_deref() == Some("zones") {
+        fs::write(root.join("crates/house/src/zones.txt"), zones(Path::new("/usr/share/zoneinfo"))).unwrap();
+        return;
+    }
     let out = root.join("crates/shell/baked");
     fs::create_dir_all(&out).unwrap();
     let save = |name: &str, bytes: Vec<u8>| {
@@ -122,8 +127,7 @@ fn main() {
     let icons: Vec<_> = apps.iter().map(|a| Picture::load(&a.folder.join("icon.png"))).collect();
     // One under the other, in launcher order.
     save("apps.565", icons.iter().flat_map(|i| i.shrink(TILE).to_565()).collect());
-    let ids: Vec<_> = apps.iter().map(|a| a.id.as_str()).collect();
-    save("apps.txt", ids.join(" ").into_bytes());
+    save("apps.txt", manifest::texts(&apps).into_bytes());
     // For the installer page.
     let page: Vec<_> = apps
         .iter()
@@ -136,8 +140,6 @@ fn main() {
         })
         .collect();
     save("apps.json", serde_json::to_vec_pretty(&page).unwrap());
-
-    fs::write(root.join("crates/house/src/zones.txt"), zones(Path::new("/usr/share/zoneinfo"))).unwrap();
 
     let mut stations: Vec<_> = fs::read_dir(root.join("assets/stations")).unwrap().map(|f| f.unwrap().path()).collect();
     stations.sort();

@@ -24,13 +24,10 @@ esp() { "$flash" "$@" --chip esp32s3; }
 case "${1:-flash}" in
 flash)
   ./build-knob.sh
-  [ "$(wc -c < target/knob.bin)" -le $((slot_size)) ] || { echo "It doesn't fit the slot."; exit 1; }
   mkdir -p "$kept"
   esp read-flash 0x8000 0xc00 "$kept/layout.now"
-  "$flash" partition-table --to-csv "$kept/layout.now" -o "$kept/layout.csv" > /dev/null
-  grep -qiE "ota_1, *$slot, *$slot_size" "$kept/layout.csv" || {
-    echo "This knob's flash isn't laid out like the radio's, so nothing was written:"
-    cat "$kept/layout.csv"
+  cmp -s "$kept/layout.now" crates/knob/bootloader/partitions.bin || {
+    echo "This knob's flash isn't laid out like the radio's, so nothing was written."
     exit 1
   }
   # What was there before, once: a second run mustn't save our own.

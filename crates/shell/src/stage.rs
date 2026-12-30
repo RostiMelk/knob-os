@@ -672,7 +672,7 @@ impl Dial {
     pub fn turn(&mut self, by: i32, s: &mut Services) {
         s.volume_by(by);
         self.turned_at = s.now();
-        self.turned = s.modules.offers(Ability::Volume);
+        self.turned = s.modules.offers(Ability::Speakers);
     }
 
     /// `still` while the app fills the screen. The volume belongs to the edge of

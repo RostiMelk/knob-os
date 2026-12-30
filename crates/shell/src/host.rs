@@ -22,7 +22,7 @@ pub enum Action {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Order {
     PlayStation(usize),
-    /// By its number in `Event::Playlists`. If that can't be, send
+    /// By its number in `Event::Playlists`. If the speakers turn it down, send
     /// `Event::Refused`.
     PlayList(u32),
     /// By its place in the queue.
@@ -38,10 +38,10 @@ pub enum Order {
     Group(u8),
     /// The knob belongs to this room from now on.
     Room(u8),
-    /// Sound the timer in these rooms, a bit for each, on every speaker by
-    /// itself: a speaker in a group can't be left to its group. If that fails,
-    /// send `Event::Unheard`.
-    Ring(u8),
+    /// Sound the timer in the knob's own room and all that play along with it,
+    /// on every speaker by itself: one in a group can't be left to its group. If
+    /// that fails, send `Event::Unheard`.
+    Ring,
     /// Stop that, and let what was playing go on.
     Hush,
 }
@@ -104,10 +104,7 @@ pub enum Event<'a> {
     Volume(u8),
     State(State),
     /// What's on. Saying it again changes nothing.
-    Track { source: Source, title: &'a str, by: &'a str, art: Option<Image>, length: u32, state: State },
-    /// The covers of the songs before and after, where known. Send it after
-    /// `Track`, which forgets them.
-    Around([Option<Image>; 2]),
+    Track { source: Source, title: &'a str, by: &'a str, art: Option<Image>, state: State },
     /// Loudness from the microphone, 0..=255.
     Level(u8),
     /// Everything heard so far.
@@ -242,6 +239,12 @@ pub enum State {
     Paused,
 }
 
+impl State {
+    pub fn is_on(self) -> bool {
+        matches!(self, State::Playing | State::Loading)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Source {
     Nothing,
@@ -276,6 +279,8 @@ pub enum Sky {
     Sleet,
 }
 
+pub const USUAL_DAY: (u16, u16) = (6 * 60, 21 * 60);
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Weather {
     pub sky: Sky,
@@ -287,7 +292,8 @@ pub struct Weather {
     pub wind: u8,
     /// Percent.
     pub damp: u8,
-    /// When it rises and sets, in minutes since midnight. Not every day has both.
+    /// When it rises and sets, in minutes since midnight. Not every day has
+    /// both; then it's `USUAL_DAY`.
     pub sun: Option<(u16, u16)>,
     /// As large as the screen.
     pub image: Option<Image>,

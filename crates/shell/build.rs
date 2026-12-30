@@ -30,15 +30,14 @@ fn main() {
     let (system, screens, pretends) = (bits(|m| m.system), bits(|m| m.screen), bits(|m| m.pretends));
     writeln!(o, "]; }}\nconst SYSTEM: u32 = {system};\nconst SCREENS: u32 = {screens};\nconst PRETENDS: u32 = {pretends};\npub static MODULES: [Manifest; {}] = [", all.len()).unwrap();
     for m in &all {
-        let tools: Vec<_> = m.tools.iter().map(|t| &t.name).collect();
         let list = |a: &[manifest::Ability]| a.iter().map(|a| format!("Ability::{a:?},")).collect::<String>();
         writeln!(
             o,
             "Manifest {{ id: {:?}, name: {:?}, tagline: {:?}, \
-             gives: &[{}], needs: &[{}], shows: {}, opens: {}, tools: &{tools:?} }},",
+             gives: &[{}], needs: &[{}], shows: {}, role: {} }},",
             m.id, m.name, m.tagline, list(&m.gives), list(&m.needs),
             m.shows.map_or("None".into(), |s| format!("Some(Shows::{s:?})")),
-            m.opens.map_or("None".into(), |o| format!("Some(Opens::{o:?})")),
+            m.role.map_or("None".into(), |r| format!("Some(Role::{r:?})")),
         )
         .unwrap();
     }
@@ -53,11 +52,9 @@ fn main() {
     writeln!(o, "}} }}").unwrap();
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("registry.rs"), o).unwrap();
 
-    // Icons are baked by a separate tool, in this order.
-    let baked = std::fs::read_to_string("baked/apps.txt").unwrap_or_default();
-    let ids: Vec<_> = all.iter().map(|m| m.id.as_str()).collect();
+    // Their icons, and what the page says of them, are baked by a separate tool.
     println!("cargo::rerun-if-changed=baked/apps.txt");
-    if baked.trim() != ids.join(" ") {
-        println!("cargo::error=apps were added, removed or reordered: run `cargo run -p bake`");
+    if std::fs::read_to_string("baked/apps.txt").unwrap_or_default() != manifest::texts(&all) {
+        println!("cargo::error=apps have changed: run `cargo run -p bake`");
     }
 }

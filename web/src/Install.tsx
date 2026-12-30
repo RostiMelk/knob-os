@@ -4,12 +4,11 @@ import { useEffect, useState } from "react";
 import { inWords, optional } from "./apps";
 import { choose, install, type Plugged, Problem, supported, watch } from "./flasher";
 import { Plug } from "./Plug";
-import type { Finish } from "./Ring";
 import { type Answers, Settings } from "./Settings";
 
 type State = { is: "ready" | "missed" | "done" } | { is: "busy"; part: number } | { is: "failed"; why: string };
 
-export function Install({ chosen, finish }: { chosen: ReadonlySet<string>; finish: Finish }) {
+export function Install({ chosen }: { chosen: ReadonlySet<string> }) {
   const [plugged, setPlugged] = useState<Plugged>();
   const [state, setState] = useState<State>({ is: "ready" });
   const [answers, setAnswers] = useState<Answers>({});
@@ -48,7 +47,7 @@ export function Install({ chosen, finish }: { chosen: ReadonlySet<string>; finis
   return (
     <footer>
       <div className="install">
-        <Plug is={busy || ready ? "here" : plugged ? "flipped" : "none"} finish={finish} />
+        <Plug is={busy || ready ? "here" : plugged ? "flipped" : "none"} />
         <div className="install-words" aria-live="polite">
           <h3>{title}</h3>
           <p>{text}</p>

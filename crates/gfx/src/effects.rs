@@ -137,7 +137,7 @@ impl Effects {
             let to = (self.captured + part).min(H);
             for y0 in (self.captured..to).step_by(ROWS as usize) {
                 let rect = Rect { x0: 0, y0, x1: W, y1: (y0 + ROWS).min(H) };
-                let mut t = Target { px, stride: W as usize, rect };
+                let mut t = Target::new(px, rect);
                 behind(&mut t, under);
                 for y in (y0..rect.y1).step_by(4) {
                     frost::shrink(&t.px[((y - y0) * W) as usize..], &mut map[y as usize / 4]);

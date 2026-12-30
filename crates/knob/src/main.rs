@@ -29,7 +29,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 fn main() -> ! {
     room::mark();
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
-    println!("knob-os {}", env!("CARGO_PKG_VERSION"));
+    println!("knob-os {}", shell::VERSION);
     let knob::Parts { light, screen, ring, skin, cable, timers, system, battery, chip } = knob::parts(p);
     // What asks for just any memory gets it from the first, outside the chip.
     // The rest is for Wi-Fi, whose buffers can't be there. What this doesn't

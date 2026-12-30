@@ -16,4 +16,10 @@ if [ "$stack" -lt 37000 ]; then
   echo "Only $stack bytes of stack left, and it needs 37000: something on the chip has grown." >&2
   exit 1
 fi
-"$flash" save-image --chip esp32s3 --flash-size 16mb $built "../../target/$what.bin"
+image=../../target/$what.bin
+"$flash" save-image --chip esp32s3 --flash-size 16mb $built "$image"
+# One of the two places for it in `bootloader/partitions.csv`.
+if [ "$(wc -c < "$image")" -gt $((0x380000)) ]; then
+  echo "$image doesn't fit on the knob." >&2
+  exit 1
+fi

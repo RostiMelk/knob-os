@@ -27,7 +27,7 @@ export interface AppManifest {
   /** Without one it works behind the others. */
   screen: boolean;
   /** The gesture that brings it up from anywhere. */
-  opens?: string;
+  role?: string;
   gives: string[];
   needs: string[];
   permissions: string[];
@@ -39,9 +39,9 @@ export const optional = apps.filter((a) => !a.system);
 export const inWords = new Intl.ListFormat("en");
 export const system = apps.filter((a) => a.system);
 
-export function openedBy(gesture: string): AppManifest {
-  const app = apps.find((a) => a.opens === gesture);
-  if (!app) throw new Error(`No app opens with ${gesture}`);
+export function inRole(role: string): AppManifest {
+  const app = apps.find((a) => a.role === role);
+  if (!app) throw new Error(`No app is the ${role}`);
   return app;
 }
 

@@ -9,7 +9,7 @@ use gfx::{Align, H, List, Rect, W, rgb, trig};
 
 use crate::anim::{Spring, Step, fade};
 use crate::assets::{self, DEGREES, ICONS_18, NUMERALS, SKY_26, TEXT_16, TEXT_22};
-use crate::host::{Sky, Weather};
+use crate::host::{Sky, USUAL_DAY, Weather};
 use crate::services::Services;
 use crate::stage::{self, PLAIN};
 use crate::text::Str;
@@ -73,7 +73,7 @@ fn colors(minute: u16, sun: Option<(u16, u16)>) -> Palette {
     if !(5 * HOUR..23 * HOUR).contains(&minute) {
         return NIGHT;
     }
-    let (rise, set) = sun.unwrap_or((6 * HOUR, 21 * HOUR));
+    let (rise, set) = sun.unwrap_or(USUAL_DAY);
     match minute {
         m if m < rise || m >= set => NIGHT,
         m if m < rise + 3 * HOUR => MORNING,

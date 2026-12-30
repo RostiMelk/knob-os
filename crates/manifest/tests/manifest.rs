@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-const GOOD: &str = "name = \"Lamp\"\ntagline = \"Lights\"\nabout = \"Dims a lamp.\"\nversion = \"0.1.0\"\nsystem = true\n";
+const GOOD: &str = "name = \"Lamp\"\ntagline = \"Lights\"\nabout = \"Dims a lamp.\"\nsystem = true\n";
 
 /// An `apps` folder holding just these, as (folder, app.toml).
 fn apps(test: &str, all: &[(&str, &str)]) -> PathBuf {
@@ -36,7 +36,7 @@ fn mistakes_are_named_with_their_file() {
 
 #[test]
 fn apps_have_to_fit_together() {
-    let needy = GOOD.replace("system = true", "needs = [\"streams\"]");
+    let needy = GOOD.replace("system = true", "needs = [\"speakers\"]");
     assert!(error("needs", &[("lamp", GOOD), ("needy", &needy)]).contains("no app gives"));
     let tool = format!("{GOOD}\n[[tools]]\nname = \"dim\"\nabout = \"Dim it\"\n");
     assert!(error("tools", &[("lamp", &tool), ("other", &tool)]).contains("two apps"));

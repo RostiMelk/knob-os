@@ -7,7 +7,7 @@ use core::net::SocketAddrV4;
 
 use embassy_time::{Duration, Instant, Timer};
 use shell::gfx::{Image, W};
-use shell::{Clock, Event, Sky, Weather};
+use shell::{Clock, Event, Sky, USUAL_DAY, Weather};
 
 use crate::json;
 use crate::art::Frame;
@@ -88,7 +88,10 @@ pub fn weather(forecast: &str, minute: u16, sun: Option<(u16, u16)>) -> Option<W
     let small = |v: f64| round(v).clamp(-99, 99) as i8;
     Some(Weather {
         sky,
-        night: night.unwrap_or_else(|| sun.map_or(!(6 * 60..21 * 60).contains(&minute), |(rise, set)| !(rise..set).contains(&minute))),
+        night: night.unwrap_or_else(|| {
+            let (rise, set) = sun.unwrap_or(USUAL_DAY);
+            !(rise..set).contains(&minute)
+        }),
         degrees: small(degrees),
         high: small(warm().fold(degrees, f64::max)),
         low: small(warm().fold(degrees, f64::min)),

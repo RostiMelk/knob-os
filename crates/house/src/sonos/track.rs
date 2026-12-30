@@ -38,8 +38,6 @@ pub struct Now {
     pub by: String,
     /// Where its picture is, if anywhere.
     pub art: String,
-    /// Seconds, 0 for live.
-    pub length: u32,
     /// Whether anything says what it is. Without that the title is where it
     /// comes from.
     pub known: bool,
@@ -130,11 +128,6 @@ impl Origin {
     }
 }
 
-/// `0:03:46`
-fn seconds(time: &str) -> Option<u32> {
-    time.split(':').try_fold(0, |sum, part| Some(sum * 60 + part.split('.').next()?.parse::<u32>().ok()?))
-}
-
 /// Radio puts `TYPE=SNG|TITLE x|ARTIST y` here, or `Artist - Title`.
 fn on_air(stream: &str) -> Option<(&str, &str)> {
     let part = |name| stream.split('|').find_map(|p| p.trim().strip_prefix(name));
@@ -167,7 +160,6 @@ impl Now {
             title: String::new(),
             by: String::new(),
             art: String::new(),
-            length: 0,
             known: false,
         };
         if let Some(i) = station(&uri) {
@@ -199,7 +191,6 @@ impl Now {
             }
         }
         now.art = picture(&about, at);
-        now.length = seconds(&field(answer, "TrackDuration")).unwrap_or(0);
         now.known = !(now.title.is_empty() && now.by.is_empty());
         if !now.known {
             now.title = from.name().into();

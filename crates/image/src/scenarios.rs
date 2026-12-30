@@ -85,6 +85,7 @@ pub const BASE: Scenario = Scenario {
     name: "", data: Data::Normal, apps: Apps::All, calm: false, app: Radio, leap: (0, 0), ms: 0, from: 0, input: &[], shots: &[],
 };
 
+/// `Wall.tsx` and `Guide.tsx` on the page show some of them, by name.
 #[rustfmt::skip]
 pub const SCENARIOS: &[Scenario] = &[
     // Left alone from the start, until the app has shown there's more behind it.

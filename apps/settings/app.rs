@@ -1,15 +1,13 @@
 use gfx::{List, W};
 
 use crate::anim::Step;
-use crate::app::App;
+use crate::app::{App, Stays};
 use crate::host::{Action, Haptic, Power, Preferences};
 use crate::services::{Place, Services};
 use crate::stage::{self, End, Row, Rows};
 use crate::text::Str;
 use crate::touch::Swipe;
-use crate::{WHITE, assets};
-
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+use crate::{VERSION, WHITE, assets};
 
 /// How many rows are on screen at once.
 const FIT: usize = 4;
@@ -140,6 +138,10 @@ impl App for AppMain {
             Page::Offer if stage::LEFT.holds(x, y) => self.page = Page::List,
             Page::Offer | Page::Update => {}
         }
+    }
+
+    fn stays(&self, _s: &Services) -> Stays {
+        if self.page == Page::Update { Stays::On } else { Stays::Briefly }
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {

@@ -1,8 +1,11 @@
 //! Between the interface and the network, which never wait for each other.
 
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
@@ -19,7 +22,7 @@ pub enum News {
     /// It has no texts.
     Plain(Event<'static>),
     Rooms(Vec<String>, u8),
-    Track { source: Source, title: String, by: String, art: Option<Image>, length: u32, state: State },
+    Track { source: Source, title: String, by: String, art: Option<Image>, state: State },
     Wifi { name: String, bars: u8 },
     Networks(Vec<Around>),
     Welcome { code: &'static Code, name: String, key: String },
@@ -49,7 +52,8 @@ pub struct Around {
 }
 
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
-static ORDERS: Channel<CriticalSectionRawMutex, Order, 16> = Channel::new();
+static ORDERS: Mutex<CriticalSectionRawMutex, RefCell<VecDeque<Order>>> = Mutex::new(RefCell::new(VecDeque::new()));
+static ORDERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
 
@@ -58,14 +62,26 @@ pub async fn tell(news: impl Into<News>) {
     NEWS.send(news.into()).await
 }
 
+fn order(order: Order) {
+    ORDERS.lock(|all| {
+        let mut all = all.borrow_mut();
+        match (order, all.back_mut()) {
+            // Only where a turn ends matters, not every step on the way.
+            (Order::Volume(_), Some(last @ Order::Volume(_))) => *last = order,
+            _ => all.push_back(order),
+        }
+    });
+    ORDERED.signal(());
+}
+
 /// What the interface wants of the speakers next.
 pub async fn ordered() -> Order {
-    // Only where a turn ends matters, not every step on the way.
-    let mut last = ORDERS.receive().await;
-    while let (Order::Volume(_), Ok(Order::Volume(_))) = (last, ORDERS.try_peek()) {
-        last = ORDERS.receive().await;
+    loop {
+        if let Some(order) = ORDERS.lock(|all| all.borrow_mut().pop_front()) {
+            return order;
+        }
+        ORDERED.wait().await;
     }
-    last
 }
 
 /// What the interface wants of the network next.
@@ -81,7 +97,8 @@ pub async fn preferred() -> Preferences {
 #[derive(Default)]
 pub struct Front {
     pub haptic: Option<Haptic>,
-    /// Someone is only trying the screens: nothing they do reaches the house.
+    /// Someone is only trying the screens: nothing they do reaches the speakers
+    /// or is remembered.
     pub hands_off: bool,
 }
 
@@ -89,7 +106,6 @@ impl Front {
     pub const fn new() -> Front {
         Front { haptic: None, hands_off: false }
     }
-
 }
 
 impl Host for Front {
@@ -100,12 +116,12 @@ impl Host for Front {
             deliver(shell, news);
         }
         while let Some(action) = shell.services.take_action() {
-            // The network isn't keeping up if there's no room for more, and
-            // there's nothing better to do with it than drop it.
             match action {
                 Action::Haptic(h) => self.haptic = Some(h),
+                // The network isn't keeping up if there's no room for more, and
+                // there's nothing better to do with it than drop it.
                 Action::Network(seek) => _ = SEEKS.try_send(seek),
-                Action::Speakers(order) if !self.hands_off => _ = ORDERS.try_send(order),
+                Action::Speakers(wish) if !self.hands_off => order(wish),
                 Action::Prefer(preferences) if !self.hands_off => PREFERRED.signal(preferences),
                 Action::Speakers(_) | Action::Prefer(_) => {}
                 // Nobody here can do these yet.
@@ -132,8 +148,8 @@ fn listed(line: &Line) -> Listed<'_> {
 fn deliver(shell: &mut Shell, news: News) {
     match &news {
         News::Plain(event) => shell.event(*event),
-        News::Track { source, title, by, art, length, state } => {
-            shell.event(Event::Track { source: *source, title, by, art: *art, length: *length, state: *state })
+        News::Track { source, title, by, art, state } => {
+            shell.event(Event::Track { source: *source, title, by, art: *art, state: *state })
         }
         News::Wifi { name, bars } => shell.event(Event::Wifi { name, bars: *bars }),
         News::Welcome { code, name, key } => shell.event(Event::Welcome(Own { code, name, key })),

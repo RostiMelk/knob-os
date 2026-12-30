@@ -521,7 +521,7 @@ h3 {
   height: 100%;
   overflow: visible;
 }
-.ring[data-finish="black"] {
+main[data-finish="black"] {
   --facet-lit: #85868c;
   --facet-dark: #242427;
   --flat-top: #232326;
@@ -531,7 +531,7 @@ h3 {
   --crease: #0d0d0f;
   --gap: #050506;
 }
-.ring[data-finish="blue"] {
+main[data-finish="blue"] {
   --facet-lit: #68b4ff;
   --facet-dark: #2358d8;
   --flat-top: #4179f8;

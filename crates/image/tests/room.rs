@@ -1,17 +1,16 @@
 //! Names can be of any length, but there's only so much room.
 
 use gfx::list::{Cmd, Shape};
-use gfx::{List, W};
+use gfx::{Font, List, W};
 use demo::Data;
 use shell::assets::TICKS;
 use shell::{Input, Module, Modules};
 
 /// Between texts there, and between text and the edge of the glass.
-const TIGHT: i32 = 3;
+const TIGHT: i32 = 1;
 
 fn width(c: &Cmd) -> (i32, i32) {
-    // Bounds are a little wider than the text.
-    (c.bounds.x0 + 3, c.bounds.x1 - 3)
+    (c.bounds.x0 + Font::LEAN, c.bounds.x1 - Font::LEAN)
 }
 
 /// Text that runs into other text, or off the glass.
@@ -49,9 +48,9 @@ fn every_text_has_its_place() {
     for seed in 1..=24u32 {
         let mut k = Box::new(image::knob());
         let mut l = Box::new(List::new());
-        let i = seed as usize % 6;
-        let data = [Data::Crowded, Data::Crowded, Data::Normal, Data::Empty, Data::Stranger, Data::New][i];
-        k.host.start(&mut k.shell, data, Modules::ALL, false, Some(Module::ALL[i]));
+        let i = seed as usize;
+        let data = [Data::Crowded, Data::Crowded, Data::Normal, Data::Empty, Data::Stranger, Data::New][i % 6];
+        k.host.start(&mut k.shell, data, Modules::ALL, false, Some(Module::ALL[i % Module::ALL.len()]));
         let mut dice = seed.wrapping_mul(0x9e37_79b9);
         let mut roll = |n: u32| {
             dice ^= dice << 13;

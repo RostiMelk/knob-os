@@ -66,7 +66,7 @@ impl<'a, N: Net> Covers<'a, N> {
                 if moved_on() {
                     return;
                 }
-                join_array([0, 1, 2, 3].map(async |i| {
+                join_array(core::array::from_fn::<_, AT_ONCE, _>(async |i| {
                     let address = some.get(i)?;
                     self.get(address, Size::Small).await?;
                     self.tell(songs, address).await;

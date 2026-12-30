@@ -13,8 +13,8 @@ pub enum Key {
     Room,
     /// The address of one to ask about all of them.
     Speaker,
-    /// Which app of Spotify's this is, once for every household. People can't
-    /// share one: five can use it.
+    /// Which app of Spotify's to sign in with, for a household that has made its
+    /// own.
     SpotifyApp,
     People,
     Played,

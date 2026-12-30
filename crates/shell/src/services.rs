@@ -42,6 +42,16 @@ impl Queue {
     pub fn song(&self, i: usize) -> Option<&Song> {
         self.songs[..self.count].get(i.checked_sub(self.first)?)
     }
+
+    /// So many after the one that's on.
+    pub fn next(&self, by: i32) -> Option<&Song> {
+        self.song(self.at.checked_add_signed(by as isize)?)
+    }
+
+    /// Something else is about to be lined up.
+    pub fn clear(&mut self) {
+        (self.of, self.count) = (0, 0);
+    }
 }
 
 pub struct Playback {
@@ -50,18 +60,12 @@ pub struct Playback {
     pub title: Str<96>,
     pub by: Str<96>,
     pub art: Option<Image>,
-    /// Of the songs before and after.
-    pub around: [Option<Image>; 2],
     pub songs: u32,
     /// A dark shade of the picture, for behind everything.
     pub tint: u16,
     pub volume: u8,
     /// The knob is on it right now.
     pub turning: bool,
-    /// Seconds, 0 for live.
-    pub length: u32,
-    /// Milliseconds played, as of the last tick.
-    pub played: u32,
     /// When the sound last stopped.
     pub(crate) quiet_since: u32,
     pub rooms: [Str<24>; MAX_ROOMS],
@@ -72,25 +76,21 @@ pub struct Playback {
 impl Playback {
     /// There's something to see here: a TV that's on isn't.
     pub fn shows(&self) -> bool {
-        self.on() && matches!(self.source, Source::Station(_) | Source::Spotify)
-    }
-
-    fn on(&self) -> bool {
-        matches!(self.state, State::Playing | State::Loading)
+        self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify)
     }
 
     fn turn(&mut self, state: State, now: u32) {
-        let was_on = self.on();
+        let was_on = self.state.is_on();
         self.state = state;
         if state == State::Stopped {
             // There's nothing left to resume.
             self.source = Source::Nothing;
             self.art = None;
         }
-        if was_on && !self.on() {
+        if was_on && !self.state.is_on() {
             self.quiet_since = now;
         }
-        if self.on() || now.wrapping_sub(self.quiet_since) <= LINGER_MS {
+        if self.state.is_on() || now.wrapping_sub(self.quiet_since) <= LINGER_MS {
             self.tint = self.shade();
         }
     }
@@ -117,12 +117,6 @@ pub struct Timer {
 }
 
 impl Timer {
-    pub fn start(&mut self, ms: u32) {
-        self.total = ms;
-        self.left = ms;
-        self.running = true;
-    }
-
     pub fn dismiss(&mut self) {
         self.ringing = false;
         self.running = false;
@@ -209,13 +203,10 @@ impl Services {
                 title: Str::new(),
                 by: Str::new(),
                 art: None,
-                around: [None; 2],
                 songs: 0,
                 tint: PLAIN,
                 volume: 20,
                 turning: false,
-                length: 0,
-                played: 0,
                 quiet_since: 0,
                 rooms: [Str::new(); MAX_ROOMS],
                 room_count: 0,
@@ -294,31 +285,26 @@ impl Services {
             }
             Event::Volume(v) => p.volume = v.min(100),
             Event::State(state) => p.turn(state, now),
-            Event::Track { source, title, by, art, length, state }
+            Event::Track { source, title, by, art, state }
                 if p.source == source && p.title.as_str() == Str::<96>::from(title).as_str() && p.by.as_str() == Str::<96>::from(by).as_str() =>
             {
-                p.length = length;
                 p.art = art;
                 p.turn(state, now);
             }
-            Event::Track { source, title, by, art, length, state } => {
+            Event::Track { source, title, by, art, state } => {
                 p.source = source;
                 p.title = Str::from(title);
                 p.by = Str::from(by);
                 p.art = art;
-                p.around = [None; 2];
                 p.songs = p.songs.wrapping_add(1);
-                p.length = length;
-                p.played = 0;
                 p.turn(state, now);
             }
-            Event::Around(covers) => p.around = covers,
             Event::Level(v) => self.assistant.level = v,
             Event::Heard(text) => self.assistant.text = Str::from(text),
             Event::Listened => (self.assistant.talk, self.assistant.since) = (Talk::Thinking, now),
             Event::Reply(text) => self.talk(Talk::Done, text),
             Event::Failed(text) => self.talk(Talk::Failed, text),
-            Event::SetTimer(seconds) => self.timer.start(seconds * 1000),
+            Event::SetTimer(seconds) => self.start_timer(seconds * 1000),
             Event::Unheard => self.timer.unheard = self.timer.ringing,
             Event::Wifi { name, bars } => {
                 self.system.wifi = Str::from(name);
@@ -383,10 +369,6 @@ impl Services {
     pub(crate) fn tick(&mut self, now: u32) {
         let dt = now.wrapping_sub(self.now);
         self.now = now;
-        let p = &mut self.playback;
-        if p.state == State::Playing && p.length > 0 {
-            p.played = (p.played + dt).min(p.length * 1000);
-        }
         let t = &mut self.timer;
         if t.running {
             t.left = t.left.saturating_sub(dt);
@@ -395,11 +377,11 @@ impl Services {
                 t.ringing = true;
                 t.rang_at = now;
                 t.buzzed_at = now;
-                let rooms = if self.modules.offers(Ability::Streams) { self.playback.group } else { 0 };
-                self.timer.unheard = rooms == 0;
+                let rings = self.modules.offers(Ability::Speakers) && self.playback.group != 0;
+                self.timer.unheard = !rings;
                 self.act(Haptic::Alarm);
-                if rooms != 0 {
-                    self.act(Order::Ring(rooms));
+                if rings {
+                    self.act(Order::Ring);
                 }
             }
         } else if t.ringing && now.wrapping_sub(t.buzzed_at) >= BUZZ_MS {
@@ -407,9 +389,16 @@ impl Services {
             self.act(Haptic::Alarm);
         }
         let p = &mut self.playback;
-        if !p.on() && now.wrapping_sub(p.quiet_since) > LINGER_MS {
+        if !p.state.is_on() && now.wrapping_sub(p.quiet_since) > LINGER_MS {
             p.tint = PLAIN;
         }
+    }
+
+    pub fn start_timer(&mut self, ms: u32) {
+        if self.timer.ringing {
+            self.hush();
+        }
+        (self.timer.total, self.timer.left, self.timer.running) = (ms, ms, true);
     }
 
     /// Someone answered the alarm.
@@ -419,7 +408,7 @@ impl Services {
     }
 
     pub fn volume_by(&mut self, by: i32) {
-        if self.modules.offers(Ability::Volume) {
+        if self.modules.offers(Ability::Speakers) {
             let v = (self.playback.volume as i32 + by * 2).clamp(0, 100) as u8;
             if v != self.playback.volume {
                 self.playback.volume = v;
@@ -431,7 +420,7 @@ impl Services {
 
     /// Shows what was asked for, before the speakers have it.
     pub fn expect(&mut self, source: Source, title: &str, by: &str, art: Option<Image>) {
-        self.event(Event::Track { source, title, by, art, length: 0, state: State::Loading });
+        self.event(Event::Track { source, title, by, art, state: State::Loading });
     }
 
     pub fn play_station(&mut self, i: usize) {
@@ -461,20 +450,20 @@ impl Services {
 
     pub fn toggle(&mut self) {
         match self.playback.state {
-            State::Playing | State::Loading => {
-                self.playback.turn(State::Paused, self.now);
-                self.act(Order::Pause);
-            }
+            State::Stopped => {}
             State::Paused => {
                 self.playback.turn(State::Playing, self.now);
                 self.act(Order::Resume);
             }
-            State::Stopped => {}
+            _ => {
+                self.playback.turn(State::Paused, self.now);
+                self.act(Order::Pause);
+            }
         }
     }
 
     pub fn has_rooms(&self) -> bool {
-        self.playback.room_count > 0 && self.modules.offers(Ability::Streams)
+        self.playback.room_count > 0 && self.modules.offers(Ability::Speakers)
     }
 
     /// `Kitchen + 2`, at most `width` px wide in the small font. A long name

@@ -1,11 +1,10 @@
-//! Set-associative write-back cache with LRU replacement, as the ESP32-S3
-//! puts between each core pair and external memory.
+//! Set-associative cache with LRU replacement, as the ESP32-S3 puts between its
+//! cores and the flash.
 
 #[derive(Clone, Copy)]
 struct Line {
     tag: u32,
     stamp: u32,
-    dirty: bool,
 }
 
 pub struct Cache {
@@ -15,12 +14,7 @@ pub struct Cache {
     shift: u32,
     clock: u32,
     last: u32,
-    pub misses: u64,
-}
-
-pub enum Access {
-    Hit,
-    Miss { writeback: bool },
+    pub missed: u64,
 }
 
 const NONE: u32 = u32::MAX;
@@ -30,21 +24,22 @@ impl Cache {
         let sets = bytes / ways / line;
         assert!(sets.is_power_of_two() && line.is_power_of_two());
         Cache {
-            lines: vec![Line { tag: NONE, stamp: 0, dirty: false }; (sets * ways) as usize],
+            lines: vec![Line { tag: NONE, stamp: 0 }; (sets * ways) as usize],
             ways: ways as usize,
             sets,
             shift: line.trailing_zeros(),
             clock: 0,
             last: NONE,
-            misses: 0,
+            missed: 0,
         }
     }
 
+    /// Reads from there. Says whether it wasn't here yet.
     #[inline]
-    pub fn access(&mut self, addr: u32, write: bool) -> Access {
+    pub fn misses(&mut self, addr: u32) -> bool {
         let block = addr >> self.shift;
-        if block == self.last && !write {
-            return Access::Hit;
+        if block == self.last {
+            return false;
         }
         self.clock += 1;
         let set = (block & (self.sets - 1)) as usize * self.ways;
@@ -52,13 +47,11 @@ impl Cache {
         self.last = block;
         if let Some(l) = ways.iter_mut().find(|l| l.tag == block) {
             l.stamp = self.clock;
-            l.dirty |= write;
-            return Access::Hit;
+            return false;
         }
         let victim = ways.iter_mut().min_by_key(|l| if l.tag == NONE { 0 } else { l.stamp }).unwrap();
-        let writeback = victim.tag != NONE && victim.dirty;
-        *victim = Line { tag: block, stamp: self.clock, dirty: write };
-        self.misses += 1;
-        Access::Miss { writeback }
+        *victim = Line { tag: block, stamp: self.clock };
+        self.missed += 1;
+        true
     }
 }

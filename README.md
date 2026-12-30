@@ -56,6 +56,7 @@ Copy [`apps/timer`](apps/timer): a manifest, an icon and one Rust file. Then run
 | `crates/shell` | Launcher, gestures, shared services and screen layout. No I/O |
 | `crates/gfx` | Renderer |
 | `crates/house` | Sonos, Spotify, time, weather and Wi-Fi setup |
+| `crates/sky` | Paints the weather behind the clock |
 | `crates/demo` | A pretend home, for the browser and simulator |
 | `crates/knob` | The firmware, and one that only times frames |
 | `crates/image` | The C interface the browser and simulator use |

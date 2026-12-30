@@ -49,22 +49,22 @@ Milliseconds for the slowest frame. The budget is 16.7. "First version" is this 
 
 | Scenario | First version | Now |
 | --- | --- | --- |
-| Browsing stations | 21.2 | 10.0 |
+| Browsing stations | 21.2 | 10.1 |
 | Starting a station | 20.1 | 11.3 |
-| Volume | 16.6 | 7.8 |
+| Volume | 16.6 | 8.0 |
 | Launcher | 22.2 | 13.8 |
 | Opening an app | 43.8 | 13.4 |
-| Rooms sheet | 36.6 | 13.7 |
-| Assistant | 35.9 | 11.9 |
+| Rooms sheet | 36.6 | 13.8 |
+| Assistant | 35.9 | 12.0 |
 | Timer ringing | 47.1 | 14.6 |
 | Spotify | 14.8 | 13.3 |
-| Settings | 11.1 | 14.4 |
+| Settings | 11.1 | 14.3 |
 
-The slowest of all is 16.5 ms: the clock giving way to the weather at night. That's next to no margin, and real Wi-Fi traffic could use it up. Then a frame arrives late; nothing breaks. `./try-on-knob.sh measure` times the same scenarios on a real knob.
+The slowest of all is 16.6 ms: the clock giving way to the weather at night. That's next to no margin, and real Wi-Fi traffic could use it up. Then a frame arrives late; nothing breaks. `./try-on-knob.sh measure` times the same scenarios on a real knob.
 
-People aren't as careful as those scenarios. In 48 rounds of random, impatient use, 6 of about 47,700 frames are late, by up to 2.4 ms. They come from closing the assistant, and from starting a station mid-glide.
+People aren't as careful as those scenarios. In 48 rounds of random, impatient use, 5 of about 25,000 frames are late, by up to 2.5 ms. They come from closing the assistant, and from starting a station mid-glide.
 
-When nothing happens the chip can sleep, also with a station playing. A song wakes it once a second.
+When nothing moves the chip can sleep, also while something plays.
 
 ## Look
 
@@ -82,7 +82,7 @@ The font differs. The radio uses Apple's San Francisco, which can't be released 
 This follows Pebble: one app on screen, and a small set of shared services for what outlives it.
 
 - **Services** hold playback, the timer, the assistant and the system state. A timer keeps running, and rings, whatever app is open.
-- **Abilities** connect apps that don't know each other. Radio needs `streams`; Sonos gives it. A different speaker app could give it instead. Sonos has no screen of its own (`screen = false`): what plays shows in the app that plays it, and the speakers are behind the pill on top of every app.
+- **Abilities** connect apps that don't know each other. Radio and Spotify need `speakers`; Sonos gives them. Another speaker app could do that instead. Sonos has no screen of its own (`screen = false`): what plays shows in the app that plays it, and the speakers are behind the pill on top of every app.
 - **Manifests** say what an app is called, needs and asks for. The assistant's tools come from them too, so it can only do what's installed.
 
 ### Installing means switching on
@@ -128,8 +128,8 @@ Spotify isn't part of it. The Spotify app shows its own QR code until someone ha
 ### Signing in to Spotify
 
 1. Scan the code. It leads to `http://<knob>/spotify`, so the phone has to be on the same Wi-Fi.
-2. The first time, that page asks for a Client ID and explains how to get one. The knob checks it with Spotify. After that the page leads to Spotify.
-3. Spotify only sends people back to an https address. That's [`docs/callback`](callback/index.html), which has a button to the knob and is published with GitHub Pages. The Spotify app has to list its address. Set `SPOTIFY_RETURN` while building to use another than `https://rostimelk.github.io/knob-os/callback/`.
+2. The page leads to Spotify, for the app whose Client ID was given to the build as `SPOTIFY_APP`. In a build without one the page asks for it, explains how to get one, and the knob checks it with Spotify.
+3. Spotify only sends people back to an https address. That's [`docs/callback`](callback/index.html), which has a button to the knob and is published with GitHub Pages. The Spotify app has to list its address.
 4. The knob keeps a token for each person, up to five, and may only read playlists and what was played lately. It's in flash, unencrypted, like the Wi-Fi password. The phone sees how signing in went.
 
 Everyone's playlists are in one row, 24 at most, taking turns, and each says whose it is. Liked Songs come first, then what someone played lately. The last place says who's signed in and lets someone else in. While music plays, the row is behind the button under the song.
@@ -140,7 +140,7 @@ The speakers know only the Liked Songs of the account in the Sonos app, so those
 
 The speakers play a playlist with the Spotify account linked in the Sonos app. So a private playlist of someone else may not play, and without Spotify there the knob says "Add Spotify in the Sonos app". A playlist replaces what was queued.
 
-**Spotify's limits decide who this can be for.** An app in development mode allows five people, each added by hand, and its owner needs Premium. One shared client ID works for a household. Anyone else has to make their own.
+**Spotify's limits decide who this can be for.** An app in development mode allows five people, each added by hand, and its owner needs Premium. So the one that's built in only works for a few. Any other household has to make its own, and type its Client ID on the page that installs knob-os.
 
 ## Updates
 
@@ -177,7 +177,7 @@ The person this is for likes how the LVGL radio works day to day, so that's what
 
 The time comes from `time.cloudflare.com` or `pool.ntp.org`. The weather comes from [MET Norway](https://api.met.no/) (CC BY 4.0) every half hour, for the city the time zone is named after. A phone tells the knob its time zone while it sets up Wi-Fi; until then it's Oslo. Nobody can change it afterwards yet.
 
-`crates/house/src/zones.txt` keeps each zone's current rule, not its history. That's an hour off in Cuba in the winter of 2026, which stays on summer time that once.
+`crates/house/src/zones.txt`, made by `cargo run -p bake zones`, keeps each zone's current rule, not its history. That's an hour off in Cuba in the winter of 2026, which stays on summer time that once.
 
 Servers have to prove who they are, against the 15 authorities in `crates/knob/src/roots.pem`. The dates on certificates aren't checked.
 

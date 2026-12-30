@@ -68,10 +68,10 @@ pub fn storm(seed: u32) -> Scenario {
     }
     Scenario {
         name: Box::leak(format!("storm-{seed}").into_boxed_str()),
-        apps: if d.roll(2) == 0 { Apps::All } else { some(d.roll(32)) },
+        apps: if d.roll(2) == 0 { Apps::All } else { some(d.roll(1 << (Module::ALL.len() - 1))) },
         data: [Data::Normal, Data::Normal, Data::Crowded, Data::Crowded, Data::Empty][d.roll(5) as usize],
         calm: d.roll(8) == 0,
-        app: Module::ALL[d.roll(6) as usize],
+        app: Module::ALL[d.roll(Module::ALL.len() as u32) as usize],
         ms: MS,
         from: 100,
         input: Box::leak(input.into_boxed_slice()),

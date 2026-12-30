@@ -11,8 +11,6 @@ static QUARTER: [i16; 65] = [
     16384,
 ];
 
-pub const ONE: i32 = 1 << 14;
-
 /// Sine in Q14.
 pub fn sin(turn: u16) -> i32 {
     let t = turn as usize & 0x3fff;

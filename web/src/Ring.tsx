@@ -6,8 +6,6 @@ declare module "react" {
   }
 }
 
-export type Finish = "black" | "blue";
-
 export interface RingHandle {
   /** Faces the ring this many degrees clockwise from where it started. */
   face(degrees: number): void;
@@ -33,7 +31,7 @@ function lit(facet: number, degrees: number) {
 }
 
 /** The front of the ESP32-S3-Knob-Touch-LCD-1.8. Its facets turn; the light on them doesn't. */
-export function Ring({ ref, finish }: { ref?: Ref<RingHandle>; finish: Finish }) {
+export function Ring({ ref }: { ref?: Ref<RingHandle> }) {
   const facets = useRef<SVGGElement>(null);
 
   useImperativeHandle(ref, () => ({
@@ -46,7 +44,7 @@ export function Ring({ ref, finish }: { ref?: Ref<RingHandle>; finish: Finish })
   }), []);
 
   return (
-    <svg className="ring" data-finish={finish} viewBox="-100 -100 200 200" aria-hidden>
+    <svg className="ring" viewBox="-100 -100 200 200" aria-hidden>
       <defs>
         <linearGradient id="flat" x1="0.2" y1="0" x2="0.8" y2="1">
           <stop offset="0" stopColor="var(--flat-top)" />

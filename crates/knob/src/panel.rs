@@ -12,7 +12,7 @@ use esp_hal::spi::master::{Address, Command, Config, DataMode, Spi, SpiDma, SpiD
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::PeriodicTimer;
 use esp_hal::{handler, ram};
-use gfx::engine::TILE_PX;
+use gfx::engine::{self, TILE_PX};
 use gfx::{H, Rect};
 
 use crate::panel_init::SETUP;
@@ -47,7 +47,7 @@ const _: () = {
 /// its rest, and as far as the two can be out of step.
 const REST_US: (u64, u64) = (700, 2_800);
 
-pub const FRAME_US: u64 = 16_667;
+pub const FRAME_US: u64 = engine::FRAME_US as u64;
 
 pub fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
@@ -133,7 +133,7 @@ impl Panel {
     /// The two are the renderer's own buffers, and it draws into the same
     /// memory. It may only do that while they're not being sent.
     pub unsafe fn start(p: crate::Screen<'static>, tiles: [&'static [u16]; 2], mut timer: PeriodicTimer<'static, Blocking>) {
-        let bus = Spi::new(p.spi, Config::default().with_frequency(Rate::from_mhz(50)))
+        let bus = Spi::new(p.spi, Config::default().with_frequency(Rate::from_mhz(engine::WIRE_MHZ)))
             .unwrap()
             .with_sck(p.clock)
             .with_cs(p.select)

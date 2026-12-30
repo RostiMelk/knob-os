@@ -30,9 +30,13 @@ pub struct Parts {
     pub timers: knob::Timers<'static>,
 }
 
+fn now_ms() -> u32 {
+    (now_us() / 1000) as u32
+}
+
 fn picture(knob: &mut Knob<Front>, cable: &mut Cable) {
     knob.engine.invalidate();
-    for i in 0..knob.frame(now_us() as u32 / 1000) {
+    for i in 0..knob.frame(now_ms()) {
         let rect = knob.render(i);
         cable.send(rect, knob.buffer(i));
     }
@@ -45,8 +49,7 @@ pub fn run(p: Parts, modules: Modules) -> ! {
     // Dark until there's something to see.
     let light = lamp(p.light);
     let timers = TimerGroup::new(p.timers.group);
-    // SAFETY: `draw` sends a tile after drawing it, and `Behind::send` waits for
-    // the one before, so a buffer is never drawn into on its way out.
+    // SAFETY: `draw` keeps to the order that `shell::knob` gives.
     unsafe {
         let tiles = [0, 1].map(|i| (*&raw const KNOB).buffer(i));
         Panel::start(p.screen, tiles, PeriodicTimer::new(timers.timer1));
@@ -98,7 +101,7 @@ pub fn run(p: Parts, modules: Modules) -> ! {
             (None, None) => {}
         }
         finger = touch;
-        let frame = draw(knob, last.duration_since_epoch().as_millis() as u32);
+        let frame = draw(knob, now_ms());
         if lit != knob.shell.light() {
             lit = knob.shell.light();
             _ = light.set_duty(lit);

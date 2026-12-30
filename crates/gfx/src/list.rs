@@ -118,7 +118,8 @@ pub struct List {
     glass: Option<Glass>,
     /// Applied to everything pushed, for fading a whole layer.
     pub alpha: u8,
-    /// Added to every position, for sliding a whole layer.
+    /// Added to every position, for sliding a whole layer. A scene, the rim and
+    /// glass stay where they are.
     pub offset: (i32, i32),
     /// After that, for a whole layer drawn smaller.
     pub zoom: Zoom,
@@ -184,31 +185,46 @@ impl List {
         unsafe { core::str::from_utf8_unchecked(bytes) }
     }
 
+    /// Where a layer's place comes on the screen, all in 1/16 px.
+    fn place(&self, x: i32, y: i32) -> (i32, i32) {
+        self.zoom.place(x + self.offset.0 * 16, y + self.offset.1 * 16)
+    }
+
+    fn place_rect(&self, r: Rect) -> Rect {
+        self.zoom.rect(r.shift(self.offset.0, self.offset.1))
+    }
+
     fn push(&mut self, shape: Shape, color: u16, alpha: u32, bounds: Rect) {
         let alpha = (alpha.min(32) * self.alpha as u32 + 16) / 32;
         let bounds = bounds.intersect(self.zoom.rect(Rect::SCREEN)).intersect(Rect::SCREEN);
-        if alpha == 0 || bounds.is_empty() || self.len == MAX_CMDS {
+        if alpha == 0 || bounds.is_empty() {
             return;
+        }
+        if self.len == MAX_CMDS {
+            return full();
         }
         self.cmds[self.len] = Cmd { shape, color, alpha: alpha as u8, bounds };
         self.len += 1;
     }
 
     pub fn fill(&mut self, rect: Rect, color: u16, alpha: u32) {
-        let rect = self.zoom.rect(rect.shift(self.offset.0, self.offset.1));
+        let rect = self.place_rect(rect);
         self.push(Shape::Fill { rect }, color, alpha, rect);
     }
 
     pub fn round(&mut self, rect: Rect, radius: i32, color: u16, alpha: u32) {
-        let rect = self.zoom.rect(rect.shift(self.offset.0, self.offset.1));
+        let rect = self.place_rect(rect);
         let radius = (radius * self.zoom.size >> 8).min((rect.x1 - rect.x0).min(rect.y1 - rect.y0) / 2);
         self.push(Shape::Round { rect, radius }, color, alpha, rect);
     }
 
     /// `cx`, `cy` and `size` in 1/16 px, so a gliding picture moves smoothly.
     pub fn scaled(&mut self, cx: i32, cy: i32, size: i32, image: Image, alpha: u32) {
-        let (cx, cy) = self.zoom.place(cx + self.offset.0 * 16, cy + self.offset.1 * 16);
-        let size = size * self.zoom.size >> 8;
+        let (cx, cy) = self.place(cx, cy);
+        self.put(cx, cy, size * self.zoom.size >> 8, image, alpha);
+    }
+
+    fn put(&mut self, cx: i32, cy: i32, size: i32, image: Image, alpha: u32) {
         let full = image.w as i32 * 16;
         if size == full && (cx - full / 2) & 15 == 0 && (cy - full / 2) & 15 == 0 {
             let (x, y) = ((cx - full / 2) >> 4, (cy - full / 2) >> 4);
@@ -223,27 +239,26 @@ impl List {
         if self.zoom == Zoom::NONE {
             self.push(Shape::Scene { image }, 0, alpha, Rect::SCREEN);
         } else {
-            self.scaled(W * 8, H * 8, W * 16, image, alpha);
+            self.put(self.zoom.x, self.zoom.y, W * self.zoom.size >> 4, image, alpha);
         }
     }
 
     /// `from` and `to` are the middles of its round ends, in 1/16 px like the
     /// `width`.
     pub fn bar(&mut self, from: (i32, i32), to: (i32, i32), width: i32, color: u16, alpha: u32) {
-        let place = |(x, y): (i32, i32)| self.zoom.place(x + self.offset.0 * 16, y + self.offset.1 * 16);
-        let bar = Bar { from: place(from), to: place(to), width: width * self.zoom.size >> 8 };
+        let bar = Bar { from: self.place(from.0, from.1), to: self.place(to.0, to.1), width: width * self.zoom.size >> 8 };
         self.push(Shape::Bar(bar), color, alpha, bar.bounds());
     }
 
     /// The shape of an app icon, all in 1/16 px.
     pub fn squircle(&mut self, cx: i32, cy: i32, size: i32, color: u16, alpha: u32) {
-        let (cx, cy) = self.zoom.place(cx + self.offset.0 * 16, cy + self.offset.1 * 16);
+        let (cx, cy) = self.place(cx, cy);
         let size = size * self.zoom.size >> 8;
         self.push(Shape::Squircle { cx, cy, size }, color, alpha, squircle::bounds(cx, cy, size));
     }
 
     pub fn swarm(&mut self, swarm: Swarm, color: u16, alpha: u32) {
-        let (x, y) = self.zoom.place((swarm.x + self.offset.0) * 16, (swarm.y + self.offset.1) * 16);
+        let (x, y) = self.place(swarm.x * 16, swarm.y * 16);
         let swarm = Swarm { x: x >> 4, y: y >> 4, r: swarm.r * self.zoom.size >> 8, t: swarm.t };
         self.push(Shape::Swarm(swarm), color, alpha, swarm.bounds());
     }
@@ -251,7 +266,7 @@ impl List {
     /// The dark dots, without the three squares in the corners. Cameras want
     /// light around it, four dots wide.
     pub fn code(&mut self, x: i32, y: i32, dot: i32, code: &'static Code, color: u16, alpha: u32) {
-        let (x, y) = self.zoom.place((x + self.offset.0) * 16, (y + self.offset.1) * 16);
+        let (x, y) = self.place(x * 16, y * 16);
         let dot = dot * self.zoom.size >> 4;
         if dot > 0 {
             self.push(Shape::Code { x, y, dot, code }, color, alpha, code::bounds(x, y, dot, code));
@@ -263,8 +278,12 @@ impl List {
         &mut self, x: i32, y: i32, align: Align, font: Font, text: &str, color: u16, alpha: u32,
     ) -> i32 {
         let width = font.measure(text);
+        if text.is_empty() {
+            return width;
+        }
         let at = self.text_len;
-        if text.is_empty() || at + text.len() > MAX_TEXT {
+        if at + text.len() > MAX_TEXT {
+            full();
             return width;
         }
         self.text[at..at + text.len()].copy_from_slice(text.as_bytes());
@@ -292,7 +311,7 @@ impl List {
         if arc.sweep == 0 {
             return;
         }
-        let (x, y) = self.zoom.place((W / 2 + self.offset.0) * 16, (H / 2 + self.offset.1) * 16);
+        let (x, y) = self.place(W * 8, H * 8);
         let at = ((x + 8) >> 4, (y + 8) >> 4);
         let zoomed = |r: i32| r * self.zoom.size >> 8;
         let arc = Arc { outer: zoomed(arc.outer), inner: zoomed(arc.inner), ..arc };
@@ -337,6 +356,11 @@ impl List {
             self.glass = Some(Glass { at: self.len, waits });
         }
     }
+}
+
+/// On a real screen, something missing is better than nothing at all.
+fn full() {
+    assert!(cfg!(any(target_arch = "xtensa", target_arch = "wasm32")), "there's more to draw than fits in a list");
 }
 
 impl Default for List {

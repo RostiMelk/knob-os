@@ -1,20 +1,36 @@
 //! How long frames take, told the same way by the simulator and a knob.
 
-/// 60 frames a second.
-pub const BUDGET_US: f32 = 16_667.0;
+use gfx::engine::FRAME_US;
+
+use crate::scenarios::{SCENARIOS, STEP_MS};
+
+/// What the longest scenario needs.
+const MOST: usize = {
+    let (mut most, mut i) = (0, 0);
+    while i < SCENARIOS.len() {
+        let ms = SCENARIOS[i].ms;
+        most = if ms > most { ms } else { most };
+        i += 1;
+    }
+    most.div_ceil(STEP_MS) as usize
+};
 
 pub const HEAD: &str = "ms per frame           n  median     p95   worst      cpu  screen  late";
 
-pub struct Times<const N: usize> {
-    us: [f32; N],
+pub struct Times {
+    us: [f32; MOST],
     n: usize,
     cpu_us: f32,
     pixels: f32,
 }
 
-impl<const N: usize> Times<N> {
+pub fn late(us: f32) -> bool {
+    us > FRAME_US as f32
+}
+
+impl Times {
     pub const fn new() -> Self {
-        Times { us: [0.0; N], n: 0, cpu_us: 0.0, pixels: 0.0 }
+        Times { us: [0.0; MOST], n: 0, cpu_us: 0.0, pixels: 0.0 }
     }
 
     /// A frame: until its last byte is on the panel, and what the processor
@@ -30,7 +46,7 @@ impl<const N: usize> Times<N> {
     }
 
     pub fn late(&self) -> usize {
-        self.us[..self.n].iter().filter(|us| **us > BUDGET_US).count()
+        self.us[..self.n].iter().filter(|us| late(**us)).count()
     }
 
     /// Its row under `HEAD`.
@@ -47,7 +63,7 @@ impl<const N: usize> Times<N> {
     }
 }
 
-impl<const N: usize> Default for Times<N> {
+impl Default for Times {
     fn default() -> Self {
         Times::new()
     }

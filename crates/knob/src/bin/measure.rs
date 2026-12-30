@@ -21,8 +21,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 
 static FRESH: Knob<Home> = image::knob();
 static mut KNOB: Knob<Home> = image::knob();
-/// As many as the longest scenario has frames.
-static mut TIMES: Times<1100> = Times::new();
+static mut TIMES: Times = Times::new();
 
 #[esp_hal::main]
 fn main() -> ! {
@@ -30,8 +29,7 @@ fn main() -> ! {
     let knob::Parts { light, screen, timers, chip, .. } = knob::parts(p);
     knob::on_second_core(chip.cores, move || {
         let light = lamp(light);
-        // SAFETY: `draw` sends a tile after drawing it, and `Behind::send` waits
-        // for the one before, so a buffer is never drawn into on its way out.
+        // SAFETY: `draw` keeps to the order that `shell::knob` gives.
         unsafe {
             let tiles = [0, 1].map(|i| (*&raw const KNOB).buffer(i));
             Panel::start(screen, tiles, PeriodicTimer::new(TimerGroup::new(timers.group).timer1));

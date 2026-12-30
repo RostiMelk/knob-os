@@ -1,4 +1,3 @@
-import type { Finish } from "./Ring";
 import { type Screen, Still } from "./Still";
 
 const ROWS: Screen[][] = [
@@ -23,13 +22,13 @@ const ROWS: Screen[][] = [
   ],
 ];
 
-export function Wall({ finish }: { finish: Finish }) {
+export function Wall() {
   return (
     <div className="wall">
       {ROWS.map((row, i) => (
         <div key={i} className="wall-row">
           {row.map((screen) => (
-            <Still key={screen.scene + screen.at} {...screen} finish={finish} />
+            <Still key={screen.scene + screen.at} {...screen} />
           ))}
         </div>
       ))}

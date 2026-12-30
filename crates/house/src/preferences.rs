@@ -4,6 +4,7 @@ use alloc::string::ToString;
 use core::ops::RangeInclusive;
 
 use embassy_time::{Duration, with_timeout};
+use shell::assets::STATIONS;
 use shell::{Event, Module, Preferences};
 
 use crate::link::{preferred, tell};
@@ -21,8 +22,12 @@ pub fn read(memory: &impl Memory) -> Preferences {
         light: number(Key::Light, 1..=100, usual.light),
         calm: memory.get(Key::Calm).map_or(usual.calm, |v| v == "1"),
         app: memory.get(Key::App).and_then(|id| Module::ALL.into_iter().find(|m| m.manifest().id == id)),
-        station: number(Key::Station, 0..=u8::MAX, usual.station),
-        minutes: number(Key::Minutes, 1..=60, usual.minutes),
+        // By name, as the list can change with an update.
+        station: memory
+            .get(Key::Station)
+            .and_then(|name| STATIONS.iter().position(|s| s.name == name))
+            .map_or(usual.station, |i| i as u8),
+        minutes: number(Key::Minutes, 1..=u8::MAX, usual.minutes),
     }
 }
 
@@ -32,7 +37,7 @@ pub fn save(memory: &impl Memory, preferences: Preferences) {
     if let Some(app) = preferences.app {
         memory.set(Key::App, app.manifest().id);
     }
-    memory.set(Key::Station, &preferences.station.to_string());
+    memory.set(Key::Station, STATIONS[preferences.station as usize].name);
     memory.set(Key::Minutes, &preferences.minutes.to_string());
 }
 

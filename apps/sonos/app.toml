@@ -2,9 +2,8 @@ name = "Sonos"
 tagline = "Speakers"
 about = "Plays the other apps on your Sonos speakers, one room or several, and turns the volume."
 screen = false
-version = "0.1.0"
 order = 20
-gives = ["streams", "volume"]
+gives = ["speakers"]
 permissions = ["network"]
 
 [[tools]]

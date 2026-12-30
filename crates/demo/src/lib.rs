@@ -46,10 +46,9 @@ const ROOMS: [&str; 4] = ["Kitchen", "Living room", "Bathroom", "Office"];
 const MANY_ROOMS: [&str; 6] =
     ["Living and dining room", "Children\u{2019}s bedroom", "Kitchen", "Upstairs bathroom", "Office", "Workshop in the garage"];
 
-const LONG_SONG: (&str, &str, u32) = (
+const LONG_SONG: (&str, &str) = (
     "Symphony in D Minor, Fourth Movement: Finale",
     "The Northern Lights Philharmonic Orchestra and Choir",
-    5999,
 );
 
 const fn listed(id: u32, title: &'static str, about: &'static str) -> (u32, Listed<'static>) {
@@ -74,16 +73,16 @@ const MANY_LISTS: [(u32, Listed); 4] = [
 ];
 
 /// In the order of `assets/covers`.
-const SONGS: [(&str, &str, u32); 9] = [
-    ("Eple", "Röyksopp", 218),
-    ("Strangers", "Sigrid", 233),
-    ("The Less I Know the Better", "Tame Impala", 217),
-    ("Something About Us", "Daft Punk", 232),
-    ("People Everywhere", "Khruangbin", 159),
-    ("Take On Me", "a-ha", 228),
-    ("Weird Fishes / Arpeggi", "Radiohead", 318),
-    ("Misread", "Kings of Convenience", 188),
-    ("Dancing On My Own", "Robyn", 288),
+const SONGS: [(&str, &str); 9] = [
+    ("Eple", "Röyksopp"),
+    ("Strangers", "Sigrid"),
+    ("The Less I Know the Better", "Tame Impala"),
+    ("Something About Us", "Daft Punk"),
+    ("People Everywhere", "Khruangbin"),
+    ("Take On Me", "a-ha"),
+    ("Weird Fishes / Arpeggi", "Radiohead"),
+    ("Misread", "Kings of Convenience"),
+    ("Dancing On My Own", "Robyn"),
 ];
 
 enum Outcome {
@@ -187,6 +186,7 @@ pub struct Home {
     data: Data,
     started: bool,
     loading_until: Option<u32>,
+    /// Its place in the queue.
     song: usize,
     talk: usize,
     listening_since: Option<u32>,
@@ -274,10 +274,14 @@ impl Home {
         if matches!(self.data, Data::Empty | Data::New) {
             return;
         }
-        let (title, by, length) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[self.song] };
-        shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song), length, state: State::Playing });
-        shell.event(Event::Around([SONGS.len() - 1, 1].map(|by| art(self.song + by))));
+        let (title, by) = self.named(self.song);
+        shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song), state: State::Playing });
         shell.event(Event::Queue { at: self.song, of: self.queued() });
+        self.tell_songs(self.song, shell);
+    }
+
+    fn named(&self, song: usize) -> (&'static str, &'static str) {
+        if self.data == Data::Crowded { LONG_SONG } else { SONGS[song % SONGS.len()] }
     }
 
     fn queued(&self) -> usize {
@@ -299,19 +303,20 @@ impl Home {
             Order::PlayStation(_) => self.loading_until = Some(now + 600),
             Order::PlayList(_) => {
                 self.loading_until = Some(now + 600);
+                self.song = 0;
                 shell.event(Event::Queue { at: 0, of: self.queued() });
             }
             Order::PlaySong(i) => {
-                self.song = i % SONGS.len();
+                self.song = i;
                 self.play_song(shell);
             }
             Order::Skip(by) => {
-                self.song = (self.song as i32 + by).rem_euclid(SONGS.len() as i32) as usize;
+                self.song = (self.song as i32 + by).rem_euclid(self.queued() as i32) as usize;
                 self.play_song(shell);
             }
             Order::Songs(around) => self.tell_songs(around, shell),
             Order::Room(i) => shell.event(Event::Rooms(&ROOMS, 1 << i)),
-            Order::Ring(_) | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
+            Order::Ring | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
         }
     }
 
@@ -320,12 +325,12 @@ impl Home {
         let mut songs = [Listed { title: "", about: "" }; MAX_SONGS];
         let n = songs.len().min(self.queued() - first);
         for (i, song) in songs[..n].iter_mut().enumerate() {
-            let (title, by, _) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[(first + i) % SONGS.len()] };
-            *song = Listed { title, about: by };
+            let (title, about) = self.named(first + i);
+            *song = Listed { title, about };
         }
         shell.event(Event::Songs { first, of: self.queued(), songs: &songs[..n] });
-        // Some have none.
-        for i in (first..first + n).filter(|i| i % 7 != 3) {
+        // Among many there are always some that have none.
+        for i in (first..first + n).filter(|i| self.data != Data::Crowded || i % 7 != 3) {
             if let Some(cover) = cover(i) {
                 shell.event(Event::SongCover(i, cover));
             }
@@ -400,7 +405,7 @@ impl Home {
                 }
                 Outcome::Station(i) => {
                     let title = STATIONS[i].name;
-                    shell.event(Event::Track { source: Source::Station(i), title, by: "", art: None, length: 0, state: State::Playing });
+                    shell.event(Event::Track { source: Source::Station(i), title, by: "", art: None, state: State::Playing });
                     shell.event(Event::Reply(talk.reply));
                 }
                 Outcome::Confused => shell.event(Event::Failed(talk.reply)),
