@@ -20,6 +20,9 @@ pub mod zone;
 
 use alloc::string::String;
 
+/// How every page for phones starts, so that they look alike.
+static HEAD: &str = include_str!("../baked/head.html");
+
 /// What the knob remembers when it's switched off, by name.
 pub trait Memory {
     fn get(&self, key: &str) -> Option<String>;

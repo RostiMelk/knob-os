@@ -149,8 +149,8 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(1000, PRESS), (1130, DRAG_LEFT), (1140, UP), (2700, PRESS), (2760, UP)],
     },
     Scenario {
-        name: "spotify-lists", modules: ALL, data: 0, calm: false, leap: (0, 0), app: SPOTIFY, ms: 5200, from: 300, shots: &[900, 1600, 2300, 2700, 3400, 5100],
-        input: &[(300, PRESS), (360, UP), (1000, RIGHT), (1150, RIGHT), (1300, RIGHT), (1900, PRESS), (1960, UP), (3600, PRESS), (3660, UP), (4200, (0, -1, 0)), (4300, (0, -1, 0))],
+        name: "spotify-lists", modules: ALL, data: 0, calm: false, leap: (0, 0), app: SPOTIFY, ms: 6500, from: 300, shots: &[900, 1600, 2300, 2700, 3400, 5000, 5600, 6400],
+        input: &[(300, PRESS), (360, UP), (1000, RIGHT), (1150, RIGHT), (1300, RIGHT), (1900, PRESS), (1960, UP), (3600, (1, 180, 305)), (3660, UP), (4200, RIGHT), (4300, RIGHT), (5100, (0, -2, 0)), (5200, (0, -1, 0)), (5800, PRESS), (5860, UP)],
     },
     Scenario {
         name: "spotify-code", modules: ALL, data: 4, calm: false, leap: (0, 0), app: SPOTIFY, ms: 1600, from: 300, shots: &[1500],

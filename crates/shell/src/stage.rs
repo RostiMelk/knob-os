@@ -29,6 +29,7 @@ pub const PILL_TEXT: i32 = 172;
 const TITLE_Y: i32 = 250;
 const LINE_Y: i32 = 279;
 const DETAIL_Y: i32 = 305;
+const LIBRARY_Y: i32 = 314;
 /// In the gap at the bottom of the volume, and inside the sixty marks.
 /// How far out the bar at the bottom runs, along the edge of the glass.
 pub const BAR_R: i32 = 170;
@@ -96,12 +97,34 @@ fn veil(l: &mut List, rect: Rect, radius: i32, alpha: u32) {
 
 /// On top, small: where something plays, or what.
 pub fn pill(l: &mut List, icon: &str, label: &str) {
+    pill_at(l, PILL_Y, icon, label);
+}
+
+fn pill_at(l: &mut List, y: i32, icon: &str, label: &str) {
     let label = fit(&TEXT_16, label, PILL_TEXT);
     let text = TEXT_16.measure(label.as_str());
     let x = MID - (text + 23) / 2;
-    veil(l, Rect::sized(x - 11, PILL_Y - 15, text + 23 + 23, 30), 15, 3);
-    l.text_at(x, PILL_Y - 9, Align::Left, ICONS_18, icon, WHITE, SOFT);
-    l.text_at(x + 23, PILL_Y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, label.as_str(), WHITE, SOFT);
+    veil(l, Rect::sized(x - 11, y - 15, text + 23 + 23, 30), 15, 3);
+    l.text_at(x, y - 9, Align::Left, ICONS_18, icon, WHITE, SOFT);
+    l.text_at(x + 23, y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, label.as_str(), WHITE, SOFT);
+}
+
+/// Under what plays: the way to everything else there is to play. It makes room
+/// for the timer.
+pub fn library(l: &mut List, s: &Services) {
+    if s.timer.left == 0 {
+        return pill_at(l, LIBRARY_Y, assets::LIST, "Playlists");
+    }
+    l.offset = (-24, LIBRARY_Y - DETAIL_Y);
+    countdown(l, s);
+    l.offset = (34, 0);
+    veil(l, Rect::sized(MID - 20, LIBRARY_Y - 15, 40, 30), 15, 3);
+    icon(l, MID, LIBRARY_Y, ICONS_18, assets::LIST, WHITE, SOFT);
+    l.offset = (0, 0);
+}
+
+pub fn on_library(x: i32, y: i32) -> bool {
+    (x - MID).abs() < 90 && y > LINE_Y + 6
 }
 
 /// At the bottom of every app: swipe up from here for the others.

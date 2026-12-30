@@ -55,30 +55,27 @@ impl Album {
     }
 }
 
-/// The covers of everything there is to choose from, by place.
+/// The covers of everything there is to choose from.
 #[derive(Default)]
 pub struct Shelf(Vec<(String, &'static mut [u16])>);
 
 impl Shelf {
-    pub fn has(&self, i: usize, name: &str) -> bool {
-        self.0.get(i).is_some_and(|(n, _)| n == name)
-    }
-
-    /// Someone may be looking at what was there. It's a glimpse of a mix, and
-    /// playlists rarely change places.
-    pub fn put(&mut self, i: usize, name: &str, jpeg: &[u8]) {
-        while self.0.len() <= i {
+    /// Keeps the cover in a JPEG, in place of one that isn't `wanted`.
+    pub fn put(&mut self, name: &str, jpeg: &[u8], wanted: &[&str]) -> Option<Image> {
+        let free = self.0.iter().position(|(n, _)| !wanted.contains(&n.as_str()));
+        let i = free.unwrap_or_else(|| {
             self.0.push((String::new(), Box::leak(vec![0; SIZE * SIZE].into_boxed_slice())));
-        }
+            self.0.len() - 1
+        });
         let (n, px) = &mut self.0[i];
         n.clear();
-        if shrink(jpeg, px).is_some() {
-            n.push_str(name);
-        }
+        shrink(jpeg, px)?;
+        n.push_str(name);
+        self.find(name)
     }
 
-    pub fn get(&self, i: usize, name: &str) -> Option<Image> {
-        let (_, px) = self.0.get(i).filter(|(n, _)| n == name)?;
+    pub fn find(&self, name: &str) -> Option<Image> {
+        let (_, px) = self.0.iter().find(|(n, _)| n == name)?;
         // SAFETY: as above.
         let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
         Some(Image::new(SIZE as u16, SIZE as u16, px))

@@ -6,10 +6,11 @@ use std::sync::{Mutex, MutexGuard};
 mod common;
 
 use common::Notes;
+use house::Memory;
 use embassy_futures::block_on;
 use embassy_time::Duration;
 use house::net::{Answer, Ask, Net, Trouble};
-use house::spotify::{self, Failed, Spotify, answer, challenge, parse};
+use house::spotify::{self, Failed, Kind, LIKED, Spotify, answer, challenge, parse};
 
 const US: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 200);
 const APP: &str = "0123456789abcdef0123456789abcdef";
@@ -29,6 +30,8 @@ struct Web {
     /// What it answers to a token request instead.
     trouble: RefCell<Option<(u16, &'static str)>>,
     uninvited: RefCell<bool>,
+    /// Where the songs Ida heard last were played from, the latest first.
+    heard: RefCell<Vec<&'static str>>,
 }
 
 fn lists(of: &str) -> String {
@@ -46,6 +49,12 @@ impl Net for Web {
     async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
         assert!(!ask.anyone, "{} has to show who it is", ask.url);
         let body = std::str::from_utf8(ask.body).unwrap();
+        if let Some(uri) = ask.url.strip_prefix("https://open.spotify.com/oembed?url=") {
+            assert!(ask.headers.is_empty(), "it's for anyone");
+            let known = uri == WEEKLY;
+            let text = r#"{"html":"<iframe title=\"no\">","title":"Discover Weekly","thumbnail_url":"http://i/weekly"}"#;
+            return Ok(Answer { status: if known { 200 } else { 404 }, body: if known { text.into() } else { vec![] } });
+        }
         self.asked.borrow_mut().push(format!("{} {body}", ask.url));
         let said = |status, text: String| Ok(Answer { status, body: text.into_bytes() });
         if ask.url.ends_with("/api/token") {
@@ -60,6 +69,17 @@ impl Net for Web {
             return said(403, "User not registered in the Developer Dashboard".into());
         }
         match ask.url.strip_prefix("https://api.spotify.com/v1").unwrap() {
+            p if p.starts_with("/me/player/recently-played") => {
+                let heard = self.heard.borrow();
+                if who != "Ida" || heard.is_empty() {
+                    return said(403, "Insufficient client scope".into());
+                }
+                let items: Vec<_> = heard.iter().map(|uri| format!(
+                    r#"{{"track":{{"album":{{"images":[{{"url":"http://i/album","width":300}}],"name":"An album","uri":"x"}},"name":"no"}},"context":{}}}"#,
+                    if uri.is_empty() { "null".into() } else { format!(r#"{{"type":"x","uri":"{uri}"}}"#) }
+                )).collect();
+                said(200, format!(r#"{{"items":[{}]}}"#, items.join(",")))
+            }
             "/me" => said(200, format!(r#"{{"display_name":"{who} Berg","external_urls":{{"id":"no"}},"id":"id-{who}"}}"#)),
             _ => said(200, lists(who)),
         }
@@ -78,8 +98,12 @@ impl Net for Web {
     }
 }
 
+const WEEKLY: &str = "spotify:playlist:37i9dQZEVXcAbc";
+
+/// Without the songs they liked, which always come first.
 fn titles(all: &[spotify::List]) -> Vec<String> {
-    all.iter().map(|l| format!("{} ({})", l.title, l.whose)).collect()
+    assert_eq!((all[0].kind, all[0].uri.as_str()), (Kind::Liked, LIKED));
+    all[1..].iter().map(|l| format!("{} ({})", l.title, l.about)).collect()
 }
 
 #[test]
@@ -92,37 +116,95 @@ fn the_secret_is_shown_the_way_spotify_checks_it() {
 fn a_phone_is_led_to_spotify() {
     let _one = alone();
     let (net, notes) = (Web::default(), Notes::default());
-    let _s = Spotify::new(&net, &notes, || 7);
+    let mut s = Spotify::new(&net, &notes, || 7);
     let page = |method: &str, path: &str, body: &str| answer(method, path, body, US).unwrap();
-    assert!(page("GET", "/spotify", "").body.contains("dashboard"), "it needs an app first");
-    assert_eq!(page("POST", "/spotify", "id=%22%3E%3Cscript%3E0123456789").status, "400 Bad Request");
-    assert_eq!(page("POST", "/spotify", &format!("id=+{APP}+")).to, "/spotify");
+    let first = page("GET", "/spotify", "");
+    assert!(first.body.contains("dashboard") && first.body.contains("role=\"alert\" hidden"), "it needs an app first");
+    assert_eq!(page("POST", "/spotify", "id=%22%3E%3Cscript%3E0123456789").to, "/spotify");
+    assert!(page("GET", "/spotify", "").body.contains("role=\"alert\" >"), "that's no id");
+    // It has the right shape, but Spotify hasn't heard of it.
+    *net.trouble.borrow_mut() = Some((400, r#"{"error":"invalid_client"}"#));
+    page("POST", "/spotify", &format!("id=+{APP}+"));
+    assert!(page("GET", "/spotify", "").body.contains("Checking"));
+    block_on(s.check(APP));
+    assert!(page("GET", "/spotify", "").body.contains("role=\"alert\" >"));
+    // Now it has.
+    *net.trouble.borrow_mut() = Some((400, r#"{"error":"invalid_grant"}"#));
+    page("POST", "/spotify", &format!("id={APP}"));
+    block_on(s.check(APP));
     let sign_in = page("GET", "/spotify", "");
-    for part in [APP, "code_challenge_method=S256", "state=10.0.0.200", "redirect_uri=https%3A%2F%2F"] {
+    for part in [APP, "code_challenge_method=S256", "state=10.0.0.200", "redirect_uri=https%3A%2F%2F", "user-read-recently-played"] {
         assert!(sign_in.body.contains(part), "{part}");
     }
-    assert!(page("GET", "/spotify?app", "").body.contains("dashboard"), "it could be the wrong one");
     assert_eq!(answer("GET", "/timer.wav", "", US), None);
     assert_eq!(page("GET", "/callback?error=access_denied", "").status, "400 Bad Request");
+}
+
+#[test]
+fn a_phone_hears_how_it_went() {
+    let _one = alone();
+    let (net, notes) = (Web::default(), Notes::default());
+    let mut s = signing_in(&net, &notes);
+    let page = |path: &str| answer("GET", path, "", US).unwrap();
+    assert_eq!(page("/signed-in").to, "/spotify", "nobody has");
+    assert_eq!(page("/callback?code=Ida").to, "/signed-in");
+    assert!(page("/signed-in").body.contains("Signing you in"));
+    block_on(s.welcome("Ida")).unwrap();
+    assert!(page("/signed-in").body.contains("Hi, Ida"));
+    *net.uninvited.borrow_mut() = true;
+    page("/callback?code=Jonas");
+    assert_eq!(block_on(s.welcome("Jonas")), Err(Failed::Uninvited));
+    assert!(page("/signed-in").body.contains("User Management"));
+}
+
+/// With an app that works.
+fn signing_in<'a>(net: &'a Web, notes: &'a Notes) -> Spotify<'a, Web, &'a Notes> {
+    notes.set("spotify_app", APP);
+    Spotify::new(net, notes, || 7)
+}
+
+#[test]
+fn what_someone_played_comes_first_and_stays() {
+    let _one = alone();
+    let (net, notes) = (Web::default(), Notes::default());
+    let mut s = signing_in(&net, &notes);
+    let shared = "spotify:playlist:shared";
+    *net.heard.borrow_mut() =
+        vec!["", WEEKLY, "spotify:album:1", WEEKLY, "spotify:artist:1", "spotify:playlist:gone", shared, "spotify:user:ida:collection"];
+    block_on(s.welcome("Ida")).unwrap();
+    let all = block_on(s.lists()).unwrap();
+    let lately = "Discover Weekly (Made for Ida)";
+    assert_eq!(titles(&all), [lately, "An album (Album · Ida)", "Ida 2 (Playlist · Ida)", "Ida 1 (Playlist · Ida)"]);
+    assert_eq!((all[1].cover.as_str(), all[2].cover.as_str(), all[2].kind), ("http://i/weekly", "http://i/album", Kind::Album));
+    // Fifty songs later Spotify doesn't say so any more. The knob still knows.
+    drop(s);
+    *net.heard.borrow_mut() = vec![shared];
+    let mut s = Spotify::new(&net, &notes, || 7);
+    let all = block_on(s.lists()).unwrap();
+    assert_eq!(titles(&all), ["Ida 2 (Playlist · Ida)", lately, "Ida 1 (Playlist · Ida)"]);
+    // Signing in once more doesn't lose it either.
+    block_on(s.welcome("Ida")).unwrap();
+    assert!(titles(&block_on(s.lists()).unwrap()).contains(&lately.into()));
 }
 
 #[test]
 fn everyones_playlists_take_turns() {
     let _one = alone();
     let (net, notes) = (Web::default(), Notes::default());
-    let mut s = Spotify::new(&net, &notes, || 7);
+    let mut s = signing_in(&net, &notes);
     block_on(s.welcome("Ida")).unwrap();
-    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 1 ()", "Ida 2 ()"]);
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 1 (Playlist · Ida)", "Ida 2 (Playlist · Ida)"]);
     block_on(s.welcome("Jonas")).unwrap();
     // Once more is still the same person.
     block_on(s.welcome("Ida")).unwrap();
     let all = block_on(s.lists()).unwrap();
-    assert_eq!(titles(&all), ["Jonas 1 (Jonas)", "Ida 1 (Ida)", "Jonas 2 ()"], "one is in both");
-    assert_eq!(all[0].cover, "http://i/Jonas1/300");
+    assert_eq!(titles(&all), ["Jonas 1 (Playlist · Jonas)", "Ida 1 (Playlist · Ida)", "Jonas 2 (Playlist)"], "one is in both");
+    assert_eq!(all[1].cover, "http://i/Jonas1/300");
+    assert_eq!(s.names(), "Jonas and Ida");
     // After a restart it still knows them, and the page goes straight on.
     drop(s);
     let mut s = Spotify::new(&net, &notes, || 7);
-    assert_eq!(block_on(s.lists()).unwrap().len(), 3);
+    assert_eq!(block_on(s.lists()).unwrap().len(), 4);
     assert_eq!(answer("POST", "/spotify", &format!("id={APP}"), US), None, "nobody can swap the app now");
 }
 
@@ -130,14 +212,14 @@ fn everyones_playlists_take_turns() {
 fn only_someone_who_left_is_forgotten() {
     let _one = alone();
     let (net, notes) = (Web::default(), Notes::default());
-    let mut s = Spotify::new(&net, &notes, || 7);
+    let mut s = signing_in(&net, &notes);
     block_on(s.welcome("Ida")).unwrap();
     for (status, text) in [(500, ""), (429, ""), (400, r#"{"error":"invalid_client"}"#), (401, "")] {
         *net.trouble.borrow_mut() = Some((status, text));
         assert_eq!(block_on(s.lists()), Err(Failed::Later), "{status} {text}");
     }
     *net.trouble.borrow_mut() = None;
-    assert_eq!(block_on(s.lists()).unwrap().len(), 2);
+    assert_eq!(block_on(s.lists()).unwrap().len(), 3);
     *net.trouble.borrow_mut() = Some((400, r#"{"error":"invalid_grant","error_description":"Refresh token revoked"}"#));
     assert_eq!(block_on(s.lists()), Ok(vec![]));
     *net.trouble.borrow_mut() = None;

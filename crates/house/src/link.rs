@@ -34,8 +34,8 @@ pub enum News {
     Weather(Option<Weather>),
     SignIn(&'static Code),
     Account(Account),
-    /// Title, and whose it is.
-    Playlists(Vec<(String, String)>),
+    /// Who's signed in, and of each a title and a line about it.
+    Playlists { who: String, lists: Vec<(String, String)> },
     Cover(u8, Image),
     Refused,
 }
@@ -149,13 +149,13 @@ fn deliver(shell: &mut Shell, news: News) {
             }
             return shell.event(Event::Networks(&some[..n]));
         }
-        News::Playlists(all) => {
-            let mut some = [Listed { title: "", whose: "" }; MAX_LISTS];
-            let n = all.len().min(some.len());
-            for (to, (title, whose)) in some.iter_mut().zip(all) {
-                *to = Listed { title, whose };
+        News::Playlists { who, lists } => {
+            let mut some = [Listed { title: "", about: "" }; MAX_LISTS];
+            let n = lists.len().min(some.len());
+            for (to, (title, about)) in some.iter_mut().zip(lists) {
+                *to = Listed { title, about };
             }
-            return shell.event(Event::Playlists(&some[..n]));
+            return shell.event(Event::Playlists { who, lists: &some[..n] });
         }
         News::SignIn(code) => Event::SignIn(code),
         News::Account(a) => Event::Account(*a),

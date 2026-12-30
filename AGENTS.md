@@ -8,4 +8,4 @@ Read [`README.md`](README.md) first, then [`docs/plan.md`](docs/plan.md) for why
 - On a knob, this controls the real speakers. Ask before playing anything, changing the volume or changing groups.
 - On a knob, only write the second app slot, the boot choice and our own settings in the last 64 KB of the flash. The radio and its settings stay as they are.
 - `cable.rs` lets a computer take screenshots and act as a finger over USB. After a pretend touch, nothing reaches the speakers until a restart.
-- `docs/callback` is live as soon as it's on `main`, and people sign in through it.
+- `docs/callback` is live as soon as it's on `main`, and people sign in through it. `bake` writes it from `crates/house/pages`.

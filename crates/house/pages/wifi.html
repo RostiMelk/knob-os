@@ -1,33 +1,5 @@
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Set up your knob</title>
-<style>
-:root{color-scheme:dark}
-*{box-sizing:border-box;margin:0}
-body{min-height:100dvh;padding:40px 20px calc(24px + env(safe-area-inset-bottom));background:#101010;color:#fff;font:17px/1.4 ui-rounded,system-ui,sans-serif;-webkit-text-size-adjust:100%}
-main{max-width:400px;margin:auto}
-h1{font-size:28px;line-height:1.2;letter-spacing:-.02em;font-weight:650;text-wrap:balance}
-p{color:#a8a8a8;margin-top:6px}
-ul{list-style:none;padding:0;margin-top:28px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-button,input{font:inherit;color:inherit;border:0;width:100%;border-radius:26px;min-height:52px;padding:0 20px}
-button{background:#232323;text-align:left;display:flex;align-items:center;gap:12px;transition:scale .12s ease-out,background .12s;-webkit-tap-highlight-color:transparent}
-button:active{scale:.98;background:#2d2d2d}
-button span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-svg{width:20px;height:20px;flex:none}
-form{margin-top:28px;display:grid;gap:12px}
-label{display:grid;gap:6px;color:#a8a8a8;font-size:15px}
-input{background:#1c1c1c;color:#fff;font-size:17px;box-shadow:inset 0 0 0 1px #3a3a3a}
-input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.main{background:#fff;color:#000;justify-content:center;font-weight:600}
-.main:active{background:#ddd}
-.quiet{background:none;justify-content:center;color:#a8a8a8}
-.show{display:flex;align-items:center;gap:10px}
-.show input{width:20px;min-height:20px;accent-color:#fff}
-.wrong{color:#ff6961}
-[hidden]{display:none!important}
-</style>
+<div class="stage"><div id="knob" class="knob wifi"></div></div>
 <main>
 <section id="list">
 <h1>Which Wi-Fi should your knob use?</h1>
@@ -52,7 +24,10 @@ input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2
 </main>
 <script>
 const $=id=>document.getElementById(id)
-const show=id=>['list','ask','wait'].forEach(s=>$(s).hidden=s!==id)
+const show=id=>{
+ ['list','ask','wait'].forEach(s=>$(s).hidden=s!==id)
+ $('knob').className=id==='wait'?'knob wifi busy':'knob wifi'
+}
 let chosen=null,asked=false,first=true
 const row=(text,bars,open,pick)=>{
  const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('span')
@@ -78,7 +53,7 @@ const ask=(name,open,wrong)=>{
 const draw=s=>{
  if(asked){
   if(s.state==='refused'){asked=false;ask(chosen.name,chosen.open,true)}
-  if(s.state==='online'){$('title').textContent='Your knob is online';$('more').textContent='You can close this page.';return false}
+  if(s.state==='online'){$('knob').className='knob done';$('title').textContent='Your knob is online';$('more').textContent='You can close this page.';return false}
   return true
  }
  if(first&&s.chosen!==undefined)ask(s.chosen,false)
@@ -107,4 +82,3 @@ $('form').onsubmit=async e=>{
 }
 look()
 </script>
-</html>

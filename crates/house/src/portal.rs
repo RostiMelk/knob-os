@@ -158,7 +158,7 @@ impl Portal {
         let ok = |kind, body: Cow<'static, str>| Answer { status: "200 OK", kind, body };
         let path = path.split('?').next().unwrap_or("");
         match (method, path) {
-            ("GET", "/") => (ok("text/html; charset=utf-8", PAGE.into()), None),
+            ("GET", "/") => (ok("text/html; charset=utf-8", [crate::HEAD, PAGE].concat().into()), None),
             ("GET", "/state") => (ok("application/json", self.told().into()), None),
             ("POST", "/join") => {
                 let name = field(body, "name").filter(|n| !n.is_empty() && n.len() <= 32);
@@ -209,7 +209,7 @@ impl Default for Portal {
     }
 }
 
-const PAGE: &str = include_str!("portal.html");
+const PAGE: &str = include_str!("../pages/wifi.html");
 
 fn quote(out: &mut String, text: &str) {
     out.push('"');

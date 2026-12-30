@@ -3,6 +3,7 @@ mod common;
 use embassy_futures::block_on;
 
 use common::{Household, Notes, Try, speaker};
+use house::spotify::{Kind, LIKED, List};
 use house::Memory;
 use house::link::News;
 use house::sonos::{self, Now, station_uri};
@@ -357,12 +358,29 @@ fn a_playlist_takes_the_place_of_what_was_queued() {
     let mut t = Try::new(&home, &notes);
     t.wait(100);
     home.asked.borrow_mut().clear();
-    block_on(t.sonos.play_list("spotify:playlist:abc", "Songs & such", t.now));
+    block_on(t.sonos.play_list(&list(Kind::Playlist, "spotify:playlist:abc"), t.now));
     let add = "Kitchen AddURIToQueue x-rincon-cpcontainer:1006206cspotify%3aplaylist%3aabc";
     assert_eq!(
         *home.asked.borrow(),
         [add, add, "Kitchen RemoveTrackRangeFromQueue 4", "Kitchen SetAVTransportURI x-rincon-queue:K1#0", "Kitchen Play"]
     );
+}
+
+/// As the Sonos app has them among its favorites.
+#[test]
+fn liked_songs_and_albums_go_by_other_names() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(100);
+    for (list, wanted) in [(list(Kind::Liked, LIKED), "100e206cyour_songs"), (list(Kind::Album, "spotify:album:x"), "1004206cspotify%3aalbum%3ax")] {
+        home.asked.borrow_mut().clear();
+        block_on(t.sonos.play_list(&list, t.now));
+        assert_eq!(home.asked.borrow()[0], format!("Kitchen AddURIToQueue x-rincon-cpcontainer:{wanted}"));
+    }
+}
+
+fn list(kind: Kind, uri: &str) -> List {
+    List { kind, title: "Songs & such".into(), uri: uri.into(), about: String::new(), cover: String::new() }
 }
 
 #[test]
@@ -373,7 +391,7 @@ fn a_household_without_spotify_keeps_its_queue_and_says_so() {
     t.wait(100);
     t.sonos.news();
     home.asked.borrow_mut().clear();
-    block_on(t.sonos.play_list("spotify:playlist:abc", "Songs", t.now));
+    block_on(t.sonos.play_list(&list(Kind::Playlist, "spotify:playlist:abc"), t.now));
     assert!(home.asked.borrow().iter().all(|a| a.contains("AddURIToQueue")));
     assert!(t.sonos.news().iter().any(|n| matches!(n, News::Refused)));
 }

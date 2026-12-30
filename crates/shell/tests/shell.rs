@@ -842,8 +842,8 @@ fn signed_in(lists: &[&str]) -> Hand {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::SignIn(&QR));
     h.shell.event(Event::Account(if lists.is_empty() { Account::Nobody } else { Account::Someone }));
-    let all: Vec<_> = lists.iter().map(|title| Listed { title, whose: "" }).collect();
-    h.shell.event(Event::Playlists(&all));
+    let all: Vec<_> = lists.iter().map(|title| Listed { title, about: "" }).collect();
+    h.shell.event(Event::Playlists { who: "Ida", lists: &all });
     h.shell.open(Module::Spotify);
     h.wait(500);
     h
@@ -882,6 +882,35 @@ fn turn_and_tap_plays_a_playlist() {
     h.actions();
     h.tap();
     assert_eq!(h.actions(), [Action::PlayList(0)]);
+}
+
+#[test]
+fn playlists_are_a_tap_away_while_something_plays() {
+    let mut h = signed_in(&["A", "B"]);
+    h.shell.event(SONG);
+    h.shell.event(Event::State(State::Playing));
+    h.wait(500);
+    h.actions();
+    h.shell.input(Input::Down { x: 180, y: 305 });
+    h.wait(40);
+    h.shell.input(Input::Up);
+    h.wait(500);
+    assert_eq!(h.actions(), [], "it plays on");
+    h.shell.input(Input::Turn(2));
+    h.wait(500);
+    h.tap();
+    assert_eq!(h.actions(), [Action::PlayList(1)]);
+    // Left alone it goes back to what plays, and the knob to the volume.
+    h.shell.event(Event::State(State::Playing));
+    h.wait(300);
+    h.shell.input(Input::Down { x: 180, y: 305 });
+    h.wait(40);
+    h.shell.input(Input::Up);
+    h.wait(9_000);
+    h.actions();
+    h.shell.input(Input::Turn(1));
+    h.wait(300);
+    assert!(matches!(h.actions()[..], [Action::Volume(_)]));
 }
 
 #[test]

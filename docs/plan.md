@@ -9,7 +9,7 @@
 | Running on a knob, Wi-Fi, setup with a phone | Works: `./try-on-knob.sh`. Not tried yet: joining from a real phone, and a knob that knows no network |
 | Sonos | Shows rooms, groups, songs and covers. Playing, grouping and the timer's sound haven't been tried on real speakers |
 | Clock and weather at rest | Works on a knob, with real time and weather |
-| Spotify sign-in and playlists | Written and tested against made-up answers. The code and its page work on a knob. Nobody has signed in yet, and no playlist has played on a real speaker |
+| Spotify sign-in and playlists | Signing in works with a real account. Not tried yet: what was played lately, and playing a playlist, an album or Liked Songs on a real speaker |
 | Voice, updates | Pretend, in `crates/demo`. To be written in Rust; the [radio firmware's C++](https://github.com/RostiMelk/knob/tree/main/components) shows what the devices expect |
 
 ## Rust, not Blood
@@ -108,6 +108,8 @@ Without a computer, the knob does it with a phone.
 2. **Speaker.** The knob lists what it finds. Turn and tap.
 3. **Try it.** Turn, swipe up, swipe down, hold, each once. Skippable.
 
+Pages for phones share their look, `crates/house/pages/page.css`, with the one on the web, but not its code: they come from the knob. `bake` puts them together, and `docs/callback` too.
+
 The code is black on white with a clear edge because phones have to read it. Rounder squares in its corners, or loose dots around it, made it harder to scan in simulated camera pictures.
 
 Spotify isn't part of it. The Spotify app shows its own QR code until someone has signed in. Songs playing on a Sonos speaker need no sign-in, because the speaker itself says what's on.
@@ -115,11 +117,15 @@ Spotify isn't part of it. The Spotify app shows its own QR code until someone ha
 ### Signing in to Spotify
 
 1. Scan the code. It leads to `http://<knob>/spotify`, so the phone has to be on the same Wi-Fi.
-2. The first time, that page asks for a Client ID and explains how to get one. After that it goes to Spotify.
+2. The first time, that page asks for a Client ID and explains how to get one. The knob checks it with Spotify. After that the page leads to Spotify.
 3. Spotify only sends people back to an https address. That's [`docs/callback`](callback/index.html), which has a button to the knob and is published with GitHub Pages. The Spotify app has to list its address. Set `SPOTIFY_RETURN` while building to use another than `https://rostimelk.github.io/knob-os/callback/`.
-4. The knob keeps a token for each person, up to five, and may only read playlists. It's in flash, unencrypted, like the Wi-Fi password.
+4. The knob keeps a token for each person, up to five, and may only read playlists and what was played lately. It's in flash, unencrypted, like the Wi-Fi password. The phone sees how signing in went.
 
-Everyone's playlists are in one row, 16 at most, taking turns. With more than one person each says whose it is. The last one lets someone else sign in. Nobody can sign out on the knob yet; removing it on spotify.com works.
+Everyone's playlists are in one row, 24 at most, taking turns, and each says whose it is. Liked Songs come first, then what someone played lately. The last place says who's signed in and lets someone else in. While music plays, the row is behind the button under the song.
+
+**Spotify doesn't list the playlists it makes for people**, such as Discover Weekly. It does say what a song was played from, so one shows up once it's been played, on any device, and the knob then remembers it. Name and cover come from Spotify's public page about it.
+
+The speakers know only the Liked Songs of the account in the Sonos app, so those aren't everyone's own. Nobody can sign out on the knob yet; removing it on spotify.com works.
 
 The speakers play a playlist with the Spotify account linked in the Sonos app. So a private playlist of someone else may not play, and without Spotify there the knob says "Add Spotify in the Sonos app". A playlist replaces what was queued.
 
@@ -170,7 +176,7 @@ The time comes from `time.cloudflare.com` or `pool.ntp.org`. The weather comes f
 
 `crates/house/src/zones.txt` keeps each zone's current rule, not its history. That's an hour off in Cuba in the winter of 2026, which stays on summer time that once.
 
-Servers have to prove who they are, against the 14 authorities in `crates/knob/src/roots.pem`. The dates on certificates aren't checked.
+Servers have to prove who they are, against the 15 authorities in `crates/knob/src/roots.pem`. The dates on certificates aren't checked.
 
 ## What the Sonos code has to get right
 

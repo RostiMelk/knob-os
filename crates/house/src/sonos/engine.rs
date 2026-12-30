@@ -15,6 +15,7 @@ use super::{PORT, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
 use crate::Memory;
 use crate::link::News;
 use crate::net::{Ask, Net, Trouble};
+use crate::spotify::{Kind, List};
 use crate::xml::escape;
 
 /// How often to ask what's playing, while something is and while nothing is.
@@ -215,7 +216,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
 
     /// `uri` is Spotify's own. The household's Spotify plays it, so nobody has
     /// to be signed in here.
-    pub async fn play_list(&mut self, uri: &str, title: &str, now: u64) {
+    pub async fn play_list(&mut self, list: &List, now: u64) {
         if self.lead.is_none()
             && let Some(first) = self.rooms.first().cloned()
         {
@@ -230,7 +231,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let mut added = Err(Trouble::Garbled);
         // Which one it is depends on where the account is from.
         for service in ["2311", "3079"] {
-            added = self.ask(&TRANSPORT, "AddURIToQueue", &queued(uri, title, service)).await;
+            added = self.ask(&TRANSPORT, "AddURIToQueue", &queued(list, service)).await;
             if !matches!(added, Err(Trouble::Garbled)) {
                 break;
             }
@@ -525,20 +526,25 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     }
 }
 
-/// How the Sonos app itself asks for a playlist of Spotify's.
-fn queued(uri: &str, title: &str, service: &str) -> String {
-    let uri = uri.replace(':', "%3a");
+/// How the Sonos app itself asks for something of Spotify's.
+fn queued(list: &List, service: &str) -> String {
+    let (kind, class) = match list.kind {
+        Kind::Liked => ("100e206c", "playlistContainer"),
+        Kind::Playlist => ("1006206c", "playlistContainer"),
+        Kind::Album => ("1004206c", "album.musicAlbum"),
+    };
+    let id = format!("{kind}{}", list.uri.replace(':', "%3a"));
     let about = format!(
         "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" \
          xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">\
-         <item id=\"1006206c{uri}\" parentID=\"-1\" restricted=\"true\"><dc:title>{}</dc:title>\
-         <upnp:class>object.container.playlistContainer</upnp:class>\
+         <item id=\"{id}\" parentID=\"-1\" restricted=\"true\"><dc:title>{}</dc:title>\
+         <upnp:class>object.container.{class}</upnp:class>\
          <desc id=\"cdudn\" nameSpace=\"urn:schemas-rinconnetworks-com:metadata-1-0/\">SA_RINCON{service}_X_#Svc{service}-0-Token</desc>\
          </item></DIDL-Lite>",
-        escape(title)
+        escape(&list.title)
     );
     format!(
-        "<EnqueuedURI>x-rincon-cpcontainer:1006206c{uri}</EnqueuedURI><EnqueuedURIMetaData>{}</EnqueuedURIMetaData>\
+        "<EnqueuedURI>x-rincon-cpcontainer:{id}</EnqueuedURI><EnqueuedURIMetaData>{}</EnqueuedURIMetaData>\
          <DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>",
         escape(&about)
     )

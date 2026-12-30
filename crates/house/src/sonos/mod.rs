@@ -97,7 +97,7 @@ pub async fn run<N: Net, M: Memory>(
             match select3(asked(), got.wait(), due).await {
                 Either3::First(Action::PlayList(i)) => {
                     if let Some(list) = spotify::list(i as usize) {
-                        sonos.play_list(&list.uri, &list.title, Instant::now().as_millis()).await;
+                        sonos.play_list(&list, Instant::now().as_millis()).await;
                     }
                 }
                 Either3::First(action) => sonos.perform(action, Instant::now().as_millis()).await,

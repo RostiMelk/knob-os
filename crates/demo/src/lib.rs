@@ -2,7 +2,7 @@
 //! Answers the shell's `Action`s the way a home would, on a fixed script.
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
-use shell::assets::{COVERS, STATIONS};
+use shell::assets::{COVERS, LIKED_SONGS, STATIONS};
 use shell::services::{Account, Clock, Listed, Sky, Source, State, Weather};
 use shell::gfx::{Code, H, Image, W};
 use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell};
@@ -45,22 +45,25 @@ const LONG_SONG: (&str, &str, u32) = (
     5999,
 );
 
-const fn listed(title: &'static str, whose: &'static str) -> Listed<'static> {
-    Listed { title, whose }
+const fn listed(title: &'static str, about: &'static str) -> Listed<'static> {
+    Listed { title, about }
 }
 
-const LISTS: [Listed; 5] = [
-    listed("Sunday Morning", "Ida"),
-    listed("Kitchen Disco", "Ida"),
-    listed("Long Drive North", "Jonas"),
-    listed("Focus", "Jonas"),
-    listed("Rainy Days", "Ida"),
+const LISTS: [Listed; 8] = [
+    listed("Liked Songs", "On your speakers\u{2019} account"),
+    listed("Discover Weekly", "Made for Ida"),
+    listed("Sunday Morning", "Playlist · Ida"),
+    listed("Kitchen Disco", "Playlist · Ida"),
+    listed("Long Drive North", "Playlist · Jonas"),
+    listed("Fjord", "Album · Jonas"),
+    listed("Focus", "Playlist · Jonas"),
+    listed("Rainy Days", "Playlist · Ida"),
 ];
 const MANY_LISTS: [Listed; 4] = [
-    listed("Songs we sang in the car on the way to the cabin", "Maximilian Alexander the Third"),
-    listed("\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Ida"),
-    listed("x", "Ida"),
-    listed("Everything I have ever liked, in no order at all", "Ida"),
+    listed("Songs we sang in the car on the way to the cabin", "Playlist · Maximilian Alexander the Third"),
+    listed("\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Playlist · Ida"),
+    listed("x", "Playlist · Ida"),
+    listed("Everything I have ever liked, in no order at all", "Playlist · Ida"),
 ];
 
 const SONGS: [(&str, &str, u32); 3] = [
@@ -231,8 +234,8 @@ impl Home {
             }
             shell.event(Event::SignIn(&CODE));
             match self.data {
-                Data::Normal => self.share(shell, &LISTS),
-                Data::Crowded => self.share(shell, &MANY_LISTS),
+                Data::Normal => self.share(shell, "Ida and Jonas", &LISTS),
+                Data::Crowded => self.share(shell, "Ida and Maximilian Alexander the Third", &MANY_LISTS),
                 Data::Stranger => shell.event(Event::Account(Account::Nobody)),
                 _ => {}
             }
@@ -289,10 +292,13 @@ impl Home {
         self.data != Data::Stranger
     }
 
-    fn share(&self, shell: &mut Shell, lists: &[Listed]) {
+    fn share(&self, shell: &mut Shell, who: &str, lists: &[Listed]) {
         shell.event(Event::Account(Account::Someone));
-        shell.event(Event::Playlists(lists));
-        (0..lists.len()).for_each(|i| shell.event(Event::Cover(i as u8, COVERS[i % COVERS.len()])));
+        shell.event(Event::Playlists { who, lists });
+        for (i, list) in lists.iter().enumerate() {
+            let cover = if list.title == LISTS[0].title { LIKED_SONGS } else { COVERS[i % COVERS.len()] };
+            shell.event(Event::Cover(i as u8, cover));
+        }
     }
 
     /// Puts a song on, as if from the phone.

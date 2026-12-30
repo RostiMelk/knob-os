@@ -55,6 +55,7 @@ pub const WIFI: &str = "\u{e009}";
 pub const CROSS: &str = "\u{e00a}";
 pub const WIFI_FAIR: &str = "\u{e00b}";
 pub const WIFI_WEAK: &str = "\u{e00c}";
+pub const LIST: &str = "\u{e00d}";
 
 pub const SUN: &str = "\u{e100}";
 pub const MOON: &str = "\u{e101}";
@@ -96,6 +97,8 @@ pub static STATIONS: [Station; 12] = [
     station("Radio Norge", "https://live-bauerno.sharp-stream.com/radionorge_no_mp3", baked!("radio_norge.565"), 0x280505),
     station("NRJ Norge", "https://live-bauerno.sharp-stream.com/kiss_no_mp3", baked!("nrj.565"), 0x280505),
 ];
+
+pub const LIKED_SONGS: Image = Image::new(120, 120, baked!("liked.565"));
 
 pub static COVERS: [Image; 3] = [
     Image::new(120, 120, baked!("cover_0.565")),

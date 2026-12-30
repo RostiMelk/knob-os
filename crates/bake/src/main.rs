@@ -27,9 +27,9 @@ struct Glyph {
 }
 
 /// The shell's own icons, in the order of `shell::assets`.
-const ICONS: [&str; 13] = [
+const ICONS: [&str; 14] = [
     "arrow-left", "check", "download", "house", "motion", "music", "play", "ring", "speaker",
-    "wifi", "x", "wifi-high", "wifi-low",
+    "wifi", "x", "wifi-high", "wifi-low", "list-music",
 ];
 
 /// And the ones that say what it's like outside.
@@ -123,6 +123,21 @@ fn main() {
         sky::paint(sky::picture(sky, night), &mut px).unwrap();
         fs::write(demo.join(format!("{name}.565")), px.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<_>>()).unwrap();
     }
+    save("liked.565", Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap()).to_565());
+
+    // Pages for phones share everything up to their title.
+    let pages = root.join("crates/house/pages");
+    let read = |name: &str| fs::read_to_string(pages.join(name)).unwrap();
+    let font = fs::read(root.join("assets/fonts/GoogleSansFlex-Page.woff2")).unwrap();
+    let style = read("page.css").replace("{font}", &base64::engine::general_purpose::STANDARD.encode(font));
+    let head = format!(
+        "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<style>\n{style}</style>\n"
+    );
+    fs::create_dir_all(root.join("crates/house/baked")).unwrap();
+    fs::write(root.join("docs/callback/index.html"), format!("{head}{}", read("callback.html"))).unwrap();
+    fs::write(root.join("crates/house/baked/head.html"), head).unwrap();
+
     // Stand-ins for album art, which arrives over the network on a real one.
     for i in 0..3 {
         save(&format!("cover_{i}.565"), cover(i));
@@ -328,6 +343,15 @@ impl Picture {
             .map(|p| [0, 1, 2].map(|i| (p[i] as f32 / 255.0).powf(2.2) * alpha(p)))
             .collect();
         Picture { size: info.width as usize, px }
+    }
+
+    fn draw(svg: &str) -> Picture {
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+        let mut map = tiny_skia::Pixmap::new(LOGO as u32, LOGO as u32).unwrap();
+        let scale = LOGO as f32 / tree.size().width();
+        resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut map.as_mut());
+        let px = map.pixels().iter().map(|p| [p.red(), p.green(), p.blue()].map(|v| (v as f32 / 255.0).powf(2.2))).collect();
+        Picture { size: LOGO, px }
     }
 
     /// Every new pixel is the average of what it covers.

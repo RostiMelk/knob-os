@@ -91,7 +91,8 @@ pub enum Event<'a> {
     SignIn(&'static Code),
     Account(Account),
     /// Everyone's. Their covers come after them.
-    Playlists(&'a [Listed<'a>]),
+    /// Who's signed in, and what they have.
+    Playlists { who: &'a str, lists: &'a [Listed<'a>] },
     /// Of the playlist in that place.
     Cover(u8, Image),
     /// The speakers don't do Spotify.
@@ -113,22 +114,23 @@ pub enum Account {
 #[derive(Clone, Copy, Debug)]
 pub struct Listed<'a> {
     pub title: &'a str,
-    /// Empty if that's clear.
-    pub whose: &'a str,
+    pub about: &'a str,
 }
 
-pub const MAX_LISTS: usize = 16;
+pub const MAX_LISTS: usize = 24;
 
 #[derive(Clone, Copy)]
 pub struct Playlist {
     pub title: Str<48>,
-    pub whose: Str<24>,
+    pub about: Str<48>,
     pub art: Option<Image>,
 }
 
 pub struct Music {
     pub code: Option<&'static Code>,
     pub account: Account,
+    /// Who's signed in.
+    pub who: Str<48>,
     pub lists: [Playlist; MAX_LISTS],
     pub count: usize,
     /// The last one didn't play.
@@ -359,7 +361,8 @@ impl Services {
             music: Music {
                 code: None,
                 account: Account::Unknown,
-                lists: [Playlist { title: Str::new(), whose: Str::new(), art: None }; MAX_LISTS],
+                who: Str::new(),
+                lists: [Playlist { title: Str::new(), about: Str::new(), art: None }; MAX_LISTS],
                 count: 0,
                 refused: false,
             },
@@ -459,13 +462,14 @@ impl Services {
                     self.music.count = 0;
                 }
             }
-            Event::Playlists(all) => {
+            Event::Playlists { who, lists: all } => {
+                self.music.who = Str::from(who);
                 self.music.count = all.len().min(MAX_LISTS);
                 for (to, list) in self.music.lists.iter_mut().zip(all) {
                     let title = Str::from(list.title);
                     // Asked again, it's mostly the same.
                     let art = to.art.filter(|_| to.title.as_str() == title.as_str());
-                    *to = Playlist { title, whose: Str::from(list.whose), art };
+                    *to = Playlist { title, about: Str::from(list.about), art };
                 }
             }
             Event::Cover(i, art) => {
