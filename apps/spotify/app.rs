@@ -6,7 +6,7 @@ use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_26};
 use crate::host::{Account, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
 use crate::services::{Place, Services};
-use crate::stage::{self, Carousel, FAR, NEAR, Person, SMALL, Tile};
+use crate::stage::{self, Carousel, FAR, NEAR, Person, SMALL, Tile, Waits};
 use crate::text::Str;
 
 /// How long the playlists stay over what plays, untouched.
@@ -69,6 +69,8 @@ pub struct AppMain {
     looking: Option<u32>,
     /// Someone else wants to sign in.
     adding: bool,
+    /// For covers.
+    waits: Waits,
 }
 
 /// What one of the choices is.
@@ -99,7 +101,37 @@ impl AppMain {
             led: false,
             looking: None,
             adding: false,
+            waits: Waits::new(),
         }
+    }
+
+    /// What's at `i` while choosing.
+    fn choice(&self, i: i32, s: &Services) -> Tile<'_> {
+        self.tile(match self.item(i, s) {
+            Item::Song => s.playback.art,
+            Item::List(i) => self.lists[i].art,
+            Item::Someone => return Tile::People(self.people()),
+        })
+    }
+
+    /// The song that's on, or one around it.
+    fn song(&self, i: i32, s: &Services) -> Tile<'_> {
+        self.tile(s.playback.art.filter(|_| i == 0).or_else(|| s.queue.next(i)?.cover?.large))
+    }
+
+    fn tile(&self, art: Option<Image>) -> Tile<'_> {
+        art.map_or(Tile::Blank(self.waits.blank), Tile::Picture)
+    }
+
+    /// The first thing on screen without its cover.
+    fn bare(&self, s: &Services) -> Option<usize> {
+        let blank = |tile| matches!(tile, Tile::Blank(_));
+        if self.choosing(s) {
+            let at = self.choice.points_at();
+            return (at - 1..=at + 1).find(|i| blank(self.choice(*i, s))).map(|i| i as usize);
+        }
+        let i = self.row.points_at();
+        (AppMain::has_song(s) && blank(self.song(i, s))).then_some(i as usize)
     }
 
     fn has_song(s: &Services) -> bool {
@@ -416,7 +448,8 @@ impl App for AppMain {
             self.row.at.to = 0.0;
             self.asked.0 = 0;
         }
-        self.row.step(by) | self.choice.step(by) | self.browse.step(by) | waits | self.looking.is_some()
+        let blank = self.waits.tick(self.bare(s), by, s.now());
+        self.row.step(by) | self.choice.step(by) | self.browse.step(by) | waits | self.looking.is_some() | blank
     }
 
     fn ground(&self, s: &Services) -> Option<u16> {
@@ -425,7 +458,6 @@ impl App for AppMain {
 
     fn draw(&self, l: &mut List, s: &Services) {
         let p = &s.playback;
-        let stand_in = Module::Spotify.icon();
         if self.signs_in(s)
             && let Some(code) = self.code
         {
@@ -440,7 +472,7 @@ impl App for AppMain {
         }
         if self.account == Account::Busy && !AppMain::listening(s) {
             stage::countdown(l, s);
-            stage::tile(l, s.press, stand_in);
+            stage::tile(l, s.press, Module::Spotify.icon());
             return stage::caption(l, "Signing in", "Getting your playlists");
         }
         let choosing = self.choosing(s);
@@ -448,13 +480,7 @@ impl App for AppMain {
         if self.count > 0 && (choosing || browse > 0.02) {
             let on = self.choice.points_at();
             stage::tiles(l, self.choice.at.at, lerp(FAR, NEAR, browse), SMALL, s.press, |i| {
-                let art = match self.item(i, s) {
-                    _ if !choosing && i == on => p.art,
-                    Item::Song => p.art,
-                    Item::List(i) => self.lists[i].art,
-                    Item::Someone => return Some(Tile::People(self.people())),
-                };
-                Some(Tile::Picture(art.unwrap_or(stand_in)))
+                Some(if !choosing && i == on { self.tile(p.art) } else { self.choice(i, s) })
             });
             if choosing {
                 return self.draw_choice(l, s);
@@ -464,13 +490,10 @@ impl App for AppMain {
         }
         stage::ways(l, s, self.ways(s));
         if !AppMain::has_song(s) {
-            stage::tile(l, s.press, stand_in);
+            stage::tile(l, s.press, Module::Spotify.icon());
             return stage::caption(l, "Nothing playing", "Start something on your phone");
         }
-        stage::tiles(l, self.row.at.at, FAR, SMALL, s.press, |i| {
-            let cover = p.art.filter(|_| i == 0).or_else(|| s.queue.next(i)?.cover?.large);
-            Some(cover.unwrap_or(stand_in))
-        });
+        stage::tiles(l, self.row.at.at, FAR, SMALL, s.press, |i| Some(self.song(i, s)));
         if !self.row.held() {
             draw_skips(l, 1.0 - (self.row.at.at - self.row.at.to).abs() * 8.0);
         }

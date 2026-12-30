@@ -17,7 +17,7 @@ use gfx::{Align, Arc, Code, Image, List, Rect, Shine, W, rgb};
 
 use crate::anim::{Spring, Step, coast, lerp};
 use crate::app::Ability;
-use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, TEXT_16, TEXT_18, TEXT_22, THUMB, TILE, TITLE_28};
+use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, ICONS_38, TEXT_16, TEXT_18, TEXT_22, THUMB, TILE, TITLE_28};
 use crate::host::{Cover, Haptic, Source, State};
 use crate::services::{Playback, Services};
 use crate::text::{Str, fit};
@@ -345,10 +345,53 @@ pub fn beside(x: i32, y: i32) -> Option<i32> {
     (side.abs() > TILE / 2 + 8 && (y - TILE_Y).abs() <= TILE / 2 + REACH).then_some(side.signum())
 }
 
+/// Stands in for a picture that's on its way.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Blank {
+    glow: u8,
+    /// It has taken so long that there probably is none.
+    over: bool,
+}
+
+/// Has blanks breathe, all together, for as long as there's hope.
+pub struct Waits {
+    /// The first thing that has no picture, and since when.
+    on: Option<usize>,
+    since: u32,
+    pub blank: Blank,
+}
+
+impl Waits {
+    const HOPE_MS: u32 = 10_000;
+    /// One breath.
+    const BREATH_MS: u32 = 1800;
+
+    pub const fn new() -> Waits {
+        Waits { on: None, since: 0, blank: Blank { glow: 4, over: false } }
+    }
+
+    pub fn tick(&mut self, on: Option<usize>, by: Step, now: u32) -> bool {
+        if on != self.on {
+            (self.on, self.since) = (on, now);
+        }
+        if on.is_none() {
+            return false;
+        }
+        let over = now.wrapping_sub(self.since) > Waits::HOPE_MS;
+        let part = (now % Waits::BREATH_MS) as f32 / Waits::BREATH_MS as f32;
+        let up = 1.0 - (part * 2.0 - 1.0).abs();
+        let up = if over || by.calm { 0.0 } else { up * up * (3.0 - 2.0 * up) };
+        let was = self.blank;
+        self.blank = Blank { glow: lerp(4.0, 9.0, up) as u8, over };
+        self.blank != was
+    }
+}
+
 /// What a tile shows.
 #[derive(Clone, Copy)]
 pub enum Tile<'a> {
     Picture(Image),
+    Blank(Blank),
     People(&'a [Person]),
     Lamp(Shine),
 }
@@ -383,6 +426,13 @@ pub fn tiles<'a, T: Into<Tile<'a>>>(l: &mut List, at: f32, gap: f32, small: f32,
         let (at, size) = (((x * 16.0) as i32, TILE_Y * 16), (size * 16.0) as i32);
         match tile.into() {
             Tile::Picture(image) => l.scaled(at.0, at.1, size, image, alpha),
+            Tile::Blank(blank) => {
+                let glow = (blank.glow as u32 * (alpha + 32) / 64).max(3);
+                l.squircle(at.0, at.1, size, WHITE, glow);
+                if blank.over {
+                    icon(l, at.0 / 16, TILE_Y, ICONS_38, assets::MUSIC, WHITE, FAINT * alpha / 32);
+                }
+            }
             Tile::Lamp(shine) => l.shine(at.0, at.1, size, shine, alpha),
             Tile::People(people) => {
                 let n = people.len() as i32;
@@ -566,7 +616,7 @@ pub enum End<'a> {
     Value(Str<48>),
     Chosen(bool),
     /// Who it's by, below, and whether it's the one that's on.
-    Song { by: &'a str, cover: Option<Image>, on: bool },
+    Song { by: &'a str, cover: Result<Image, Blank>, on: bool },
     /// A line about it, below, and whether it's the one that's on.
     Episode { about: Str<48>, on: bool },
     /// The line in its colors, in front, and when it leaves.
@@ -697,15 +747,24 @@ impl Rows {
 
 const SONG_W: i32 = 268;
 
-fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Option<Image>, on: bool) {
+fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Result<Image, Blank>, on: bool) {
     let left = MID - SONG_W / 2;
     veil(l, Rect::sized(left, y - 26, SONG_W, 52), 18, (lit * 7.0) as u32);
     let mid = left + 5 + THUMB / 2;
     match cover {
-        Some(image) => l.scaled(mid * 16, y * 16, THUMB * 16, image, 32),
-        None => {
-            veil(l, Rect::sized(mid - THUMB / 2, y - THUMB / 2, THUMB, THUMB), 13, 4);
-            icon(l, mid, y, ICONS_18, assets::MUSIC, WHITE, FAINT);
+        Ok(image) => l.scaled(mid * 16, y * 16, THUMB * 16, image, 32),
+        Err(blank) => {
+            let glow = blank.glow as u32;
+            l.round(Rect::sized(mid - THUMB / 2, y - THUMB / 2, THUMB, THUMB), 13, WHITE, glow);
+            if blank.over {
+                icon(l, mid, y, ICONS_18, assets::MUSIC, WHITE, FAINT);
+            }
+            // Nobody has said what it's called yet either.
+            if title.is_empty() {
+                for (y, wide) in [(y - 10, 132), (y + 11, 84)] {
+                    l.round(Rect::sized(left + THUMB + 17, y - 5, wide, 10), 5, WHITE, glow);
+                }
+            }
         }
     }
     two_lines(l, left + THUMB + 17, y, lit, title, by, on);

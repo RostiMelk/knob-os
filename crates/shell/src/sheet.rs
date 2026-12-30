@@ -4,7 +4,7 @@ use crate::anim::Step;
 use crate::drawer::Drawer;
 use crate::host::Order;
 use crate::services::Services;
-use crate::stage::{self, End, Row, Rows};
+use crate::stage::{self, End, Row, Rows, Waits};
 use crate::WHITE;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,11 +31,13 @@ pub struct Sheet {
     rows: Rows,
     /// How far the list was scrolled when a finger took hold of it.
     scrolled: f32,
+    /// For songs, and their covers.
+    waits: Waits,
 }
 
 impl Sheet {
     pub const fn new() -> Sheet {
-        Sheet { drawer: Drawer::from_bottom(), page: Page::Speakers, rows: Rows::new(122, 3), scrolled: 0.0 }
+        Sheet { drawer: Drawer::from_bottom(), page: Page::Speakers, rows: Rows::new(122, 3), scrolled: 0.0, waits: Waits::new() }
     }
 
     /// What's on it, while it's open.
@@ -118,7 +120,13 @@ impl Sheet {
                 s.show_songs(self.rows.at(), false);
             }
         }
-        self.drawer.tick(by, glass) | (self.drawer.is_visible() && self.rows.tick(by))
+        if !self.drawer.is_visible() {
+            return self.drawer.tick(by, glass);
+        }
+        let bare = |i: &usize| s.queue.song(*i).is_none_or(|song| song.cover.is_none());
+        let first = self.rows.scroll(s.queue.of) as usize;
+        let on = (first..s.queue.of.min(first + 4)).find(bare).filter(|_| self.page == Page::Songs);
+        self.drawer.tick(by, glass) | self.rows.tick(by) | self.waits.tick(on, by, s.now())
     }
 
     pub fn draw(&self, l: &mut List, s: &Services) {
@@ -138,7 +146,7 @@ impl Sheet {
                     stage::heading(l, "Songs", stage::place(self.rows.at(), count).as_str());
                     self.rows.draw(l, count, |i| {
                         let (name, by, cover) = s.queue.song(i).map_or(("", "", None), |x| (x.title.as_str(), x.by.as_str(), x.cover));
-                        Row { icon: "", name, end: End::Song { by, cover: cover.map(|c| c.small), on: i == s.queue.at } }
+                        Row { icon: "", name, end: End::Song { by, cover: cover.map(|c| c.small).ok_or(self.waits.blank), on: i == s.queue.at } }
                     });
                 }
             }

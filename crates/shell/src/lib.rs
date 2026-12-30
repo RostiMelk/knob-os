@@ -166,6 +166,8 @@ pub struct Shell {
     idle: idle::Idle,
     /// Someone asked for that, so what plays doesn't take it away.
     wanted: bool,
+    /// They were in all apps before that.
+    home: bool,
     light: Spring,
     /// What rings, over everything.
     alarm: Drawer,
@@ -201,6 +203,7 @@ impl Shell {
             setup: setup::Setup::new(),
             idle: idle::Idle::new(),
             wanted: false,
+            home: false,
             light: Spring::new(Preferences::DEFAULT.light as f32, 5.0),
             alarm: Drawer::from_bottom(),
             rang: Rings::Timer,
@@ -250,6 +253,7 @@ impl Shell {
 
     /// `asked` is whether someone chose this app.
     fn go(&mut self, to: Module, asked: bool) {
+        self.home = false;
         // Out of its icon, if that's where it was chosen.
         if self.launcher.is_gone() {
             self.idle.wake();
@@ -272,6 +276,14 @@ impl Shell {
         }
     }
 
+    /// Back to where they were. All apps start at the one they used last.
+    fn wake(&mut self) {
+        if core::mem::take(&mut self.home) {
+            self.launcher.land(self.front, &self.services);
+        }
+        self.idle.wake();
+    }
+
     /// Says whether that changed anything.
     fn swap(&mut self, to: Module, asked: bool) -> bool {
         if to == self.front || !self.services.modules.shown().has(to) {
@@ -281,6 +293,9 @@ impl Shell {
         self.before = asked.then_some(self.front);
         self.front = to;
         self.apps.get(to).enter(asked, &mut self.services);
+        if asked && to.manifest().shows.is_some() {
+            self.services.prefer(Preferences { app: Some(to), ..self.services.preferences });
+        }
         true
     }
 
@@ -409,7 +424,7 @@ impl Shell {
             self.apps.get(timer).turn(by, &mut self.services);
         } else if self.idle.is_on() {
             if self.idle.turn(by, self.now) {
-                self.idle.wake();
+                self.wake();
             }
         } else if !self.apps.get(self.front).turn(by, &mut self.services) && self.plays() {
             self.dial.turn(by, &mut self.services);
@@ -507,7 +522,7 @@ impl Shell {
                 let was_open = self.launcher.grabbed_open();
                 if self.launcher.let_go(vy, self.services.clock.is_some()) {
                     self.idle.show(&self.services);
-                    (self.wanted, self.called) = (true, false);
+                    (self.wanted, self.home, self.called) = (true, true, false);
                     self.services.act(Haptic::Bump);
                 } else if self.launcher.is_open() && !was_open {
                     self.apps.get(self.front).leave(&mut self.services);
@@ -533,7 +548,7 @@ impl Shell {
             self.apps.get(timer).tap(x, y, &mut self.services);
             self.timer.tapped(before, &self.services);
         } else if self.idle.is_on() {
-            self.idle.wake();
+            self.wake();
         } else if self.plays() && self.services.has_rooms() && stage::on_pill(x, y) {
             self.sheet.open(Page::Speakers, &mut self.services);
         } else if stage::on_bar(x, y, bar) {
@@ -639,11 +654,6 @@ impl Shell {
         let s = &self.services;
         let resting = self.idle.is_on();
         let Some(app) = s.music_app().filter(|_| s.playback.shows()) else {
-            // Whoever wakes it isn't back for the settings.
-            let last = s.preferences.app.unwrap_or(s.modules.first());
-            if self.idle.covers() && self.front.manifest().shows.is_none() {
-                self.swap(last, false);
-            }
             return;
         };
         if self.wanted && resting && !self.called {
@@ -675,8 +685,13 @@ impl Shell {
         let left = self.left();
         let stays = self.apps.get(self.front).stays(&self.services);
         let s = &self.services;
-        if left {
-            self.launcher.is_open().then(|| self.launcher.close());
+        if !left {
+            self.home &= self.idle.is_on();
+        } else {
+            if self.launcher.is_open() {
+                self.home = true;
+                self.launcher.close();
+            }
             self.sheet.drawer.close();
             self.timer.close();
         }
@@ -718,6 +733,10 @@ impl Shell {
         } else {
             // Darker, so that the app stands out from it.
             l.fill(Rect::SCREEN, mix(color, BLACK, 16 - (self.launcher.lift() * 16.0) as u32), 32);
+            if card.is_none() && self.idle.app().0 < 1.0 {
+                // The clock they woke it from.
+                self.draw_idle(l, 1.0);
+            }
             let selected = self.launcher.selected(&self.services);
             let status = self.apps.get(selected).status(&self.services);
             self.launcher.draw(l, &self.services, self.front, status.as_str());
@@ -758,20 +777,24 @@ impl Shell {
         self.draw_alarm(l);
     }
 
+    fn draw_idle(&mut self, l: &mut List, seen: f32) {
+        let timer = self.timer();
+        let (idle, apps, services) = (&self.idle, &mut self.apps, &self.services);
+        idle.draw(l, services, seen, |l| {
+            if let Some(timer) = timer {
+                apps.get(timer).draw(l, services);
+            }
+        });
+    }
+
     /// The app in front and what the shell puts around it.
     fn draw_app(&mut self, l: &mut List, seen: f32) {
         if seen <= 0.02 {
             return;
         }
-        let timer = self.timer();
         let (shown, down) = self.idle.app();
         if self.idle.is_on() || shown < 1.0 {
-            let (idle, apps, services) = (&self.idle, &mut self.apps, &self.services);
-            idle.draw(l, services, seen, |l| {
-                if let Some(timer) = timer {
-                    apps.get(timer).draw(l, services);
-                }
-            });
+            self.draw_idle(l, seen);
         }
         if shown <= 0.02 {
             return;

@@ -225,6 +225,12 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(1000, PRESS), (1130, DRAG_LEFT), (1140, Up), (2700, PRESS), (2760, Up)],
         ..BASE
     },
+    // Nothing has its cover yet, and nothing ever gets one.
+    Scenario {
+        name: "blank", data: Data::Slow, app: Spotify, leap: (7000, 12_000), ms: 9000, from: 300, shots: &[1100, 1900, 3500, 4500, 6000, 6900, 8900],
+        input: &[(2500, down(140, 314)), (2560, Up), (4800, down(180, 340)), (4900, Move { x: 180, y: 60 }), (4910, Up)],
+        ..BASE
+    },
     Scenario {
         name: "spotify-lists", app: Spotify, ms: 6500, from: 300, shots: &[900, 1600, 2300, 2700, 3400, 5000, 5600, 6400],
         input: &[(300, PRESS), (360, Up), (1000, RIGHT), (1150, RIGHT), (1300, RIGHT), (1900, PRESS), (1960, Up), (3600, down(180, 305)), (3660, Up), (4200, RIGHT), (4300, RIGHT), (5100, Turn(-2)), (5200, Turn(-1)), (5800, PRESS), (5860, Up)],
@@ -360,6 +366,12 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "launcher-clock", ms: 5200, from: 700, shots: &[900, 1000, 1100, 1250, 1500, 3000, 5100],
         input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (800, PRESS), (1000, DRAG_UP), (1010, Up), (3500, PRESS), (3640, DRAG_UP), (3650, Up)],
+        ..BASE
+    },
+    // Woken with a tap, it's all apps again.
+    Scenario {
+        name: "clock-home", ms: 2800, from: 700, shots: &[1550, 1600, 1650, 1700, 1800, 2700],
+        input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (600, PRESS), (800, DRAG_UP), (810, Up), (1440, PRESS), (1500, Up)],
         ..BASE
     },
     // Chooses each clock in Settings, then leaves it alone until that comes up.

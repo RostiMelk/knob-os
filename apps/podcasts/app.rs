@@ -6,7 +6,7 @@ use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_38, TEXT_16};
 use crate::host::{Account, Action, Event, Haptic, MAX_EPISODES, MAX_SHOWS, Order, Source, State};
 use crate::services::Services;
-use crate::stage::{self, Carousel, End, FAR, NEAR, Row, Rows, SMALL, Way};
+use crate::stage::{self, Carousel, End, FAR, NEAR, Row, Rows, SMALL, Tile, Waits, Way};
 use crate::text::Str;
 use crate::touch::Swipe;
 
@@ -97,6 +97,8 @@ pub struct AppMain {
     refused: bool,
     /// How far they jumped in what plays, in seconds, and when.
     jumped: (i32, u32),
+    /// For covers.
+    waits: Waits,
 }
 
 impl AppMain {
@@ -118,6 +120,7 @@ impl AppMain {
             rows: Rows::new(122, 4),
             refused: false,
             jumped: (0, 0),
+            waits: Waits::new(),
         }
     }
 
@@ -135,6 +138,20 @@ impl AppMain {
 
     fn touch(&mut self, s: &Services) {
         self.looking = self.looking.map(|_| s.now());
+    }
+
+    fn tile(&self, art: Option<Image>) -> Tile<'_> {
+        art.map_or(Tile::Blank(self.waits.blank), Tile::Picture)
+    }
+
+    /// The first thing on screen without its cover.
+    fn bare(&self, s: &Services) -> Option<usize> {
+        if !self.choosing(s) {
+            return s.playback.art.is_none().then_some(MAX_SHOWS);
+        }
+        let shows = &self.shows[..self.count];
+        let near = |i: i32| (self.choice.points_at() + i).rem_euclid(self.count.max(1) as i32) as usize;
+        (-1..=1).map(near).find(|i| shows.get(*i).is_some_and(|show| show.art.is_none()))
     }
 
     fn chosen(&self) -> usize {
@@ -315,7 +332,8 @@ impl App for AppMain {
         if jumped && s.now().wrapping_sub(self.jumped.1) > JUMPED_MS {
             self.jumped.0 = 0;
         }
-        self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | self.looking.is_some() | jumped
+        let blank = self.waits.tick(self.bare(s), by, s.now());
+        self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | self.looking.is_some() | jumped | blank
     }
 
     fn ground(&self, s: &Services) -> Option<u16> {
@@ -338,12 +356,11 @@ impl App for AppMain {
             };
             return stage::code_caption(l, title, about);
         }
-        let stand_in = Module::Podcasts.icon();
         let choosing = self.choosing(s);
         let browse = self.browse.at.clamp(0.0, 1.0);
         if self.count == 0 && choosing {
             stage::countdown(l, s);
-            stage::tile(l, s.press, stand_in);
+            stage::tile(l, s.press, Module::Podcasts.icon());
             let (title, about) = match (self.known, self.account) {
                 (true, _) => ("No podcasts", "Follow some on Spotify"),
                 (_, Account::Busy) => ("Signing in", "Getting your podcasts"),
@@ -355,11 +372,11 @@ impl App for AppMain {
         let on = self.choice.points_at();
         stage::tiles(l, self.choice.at.at, lerp(FAR, NEAR, browse), SMALL, s.press, |i| {
             if !choosing && i == on {
-                return Some(p.art.unwrap_or(stand_in));
+                return Some(self.tile(p.art));
             }
             // What plays has no neighbors.
             let show = self.shows[..self.count].get(i.rem_euclid(self.count.max(1) as i32) as usize)?;
-            (browse > 0.02).then_some(show.art.unwrap_or(stand_in))
+            (browse > 0.02).then(|| self.tile(show.art))
         });
         if choosing {
             if s.silent().is_none() && !self.choice.held() && self.choice.at.at == self.choice.at.to {

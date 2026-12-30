@@ -76,10 +76,10 @@ impl Launcher {
         self.away.at.clamp(0.0, 1.0)
     }
 
-    /// Puts the app in front in the middle, unless the row is in use already.
-    fn line_up(&mut self, front: Module, s: &Services) {
+    /// Puts an app in the middle, unless the row is in use already.
+    fn line_up(&mut self, app: Module, s: &Services) {
         if self.is_gone() {
-            let at = s.modules.shown().iter().position(|m| m == front).unwrap_or(0);
+            let at = s.modules.shown().iter().position(|m| m == app).unwrap_or(0);
             self.row.jump(at as i32);
         }
     }
@@ -94,6 +94,14 @@ impl Launcher {
         self.away.jump(0.0);
         self.aside.jump(0.0);
         self.lift.jump(0.0);
+    }
+
+    /// Comes down from where it goes up and away, with `app` in the middle.
+    pub fn land(&mut self, app: Module, s: &Services) {
+        self.line_up(app, s);
+        self.away.jump(1.0);
+        self.lift.jump(0.95);
+        self.lift.to = 0.0;
     }
 
     /// A finger takes hold of the app, wherever it's got to.

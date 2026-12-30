@@ -920,7 +920,68 @@ fn a_clock_someone_asked_for_stays_over_music_until_a_tap() {
     assert_eq!(h.shell.view(), View::Idle);
     h.actions();
     h.tap();
-    assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::App, playing, vec![]));
+    assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::Launcher, playing, vec![]));
+}
+
+/// Which app it offers after someone was in `app`, went `away` and woke it.
+fn wakes_up_at(app: Module, away: fn(&mut Hand)) -> (View, Module) {
+    let mut h = Hand::new("radio,sonos,spotify,timer");
+    h.shell.event(Event::Preferences(Preferences { app: Some(Module::Spotify), ..Preferences::DEFAULT }));
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.open(app);
+    h.wait(300);
+    away(&mut h);
+    assert_eq!(h.shell.view(), View::Idle);
+    h.tap();
+    let view = h.shell.view();
+    if view == View::Launcher {
+        h.tap();
+    }
+    (view, h.shell.front())
+}
+
+#[test]
+fn whoever_went_home_wakes_up_there_at_the_app_they_used_last() {
+    let look_around = |h: &mut Hand| {
+        h.all_apps();
+        h.shell.input(Input::Turn(1));
+        h.wait(500);
+    };
+    for app in [Module::Radio, Module::Timer] {
+        assert_eq!(wakes_up_at(app, |h| { h.all_apps(); h.wait(61_000) }), (View::Launcher, app));
+        assert_eq!(wakes_up_at(app, |h| { h.all_apps(); h.drag(0, -120, 200) }), (View::Launcher, app));
+    }
+    let mut h = left_alone();
+    look_around(&mut h);
+    h.wait(61_000);
+    h.tap();
+    assert!(says(&mut h, "Radio"), "not the one they only looked at");
+}
+
+#[test]
+fn whoever_was_in_an_app_wakes_up_there() {
+    for app in [Module::Radio, Module::Timer, Module::Settings] {
+        assert_eq!(wakes_up_at(app, |h| h.wait(61_000)), (View::App, app));
+    }
+}
+
+#[test]
+fn a_cover_that_never_comes_is_not_waited_for_forever() {
+    let mut h = Hand::new("radio,sonos,spotify");
+    let Event::Track { source, title, by, state, .. } = SONG else { panic!() };
+    h.shell.event(Event::Track { source, title, by, art: None, state });
+    h.shell.event(Event::State(State::Playing));
+    h.wait(500);
+    let glow = |h: &mut Hand| {
+        let mut l = Box::new(List::new());
+        h.shell.draw(&mut l);
+        l.cmds().iter().find_map(|c| matches!(c.shape, Shape::Squircle { .. }).then_some(c.alpha)).expect("something stands in")
+    };
+    let some: Vec<_> = (0..20).map(|_| { h.wait(100); glow(&mut h) }).collect();
+    assert!(some.iter().any(|a| *a != some[0]), "it breathes");
+    h.wait(10_000);
+    let some: Vec<_> = (0..20).map(|_| { h.wait(100); glow(&mut h) }).collect();
+    assert!(some.iter().all(|a| *a == some[0]));
 }
 
 #[test]
@@ -1244,16 +1305,10 @@ fn it_goes_back_to_what_plays_once_they_are_done() {
 }
 
 #[test]
-fn nobody_wakes_up_in_the_settings() {
+fn it_starts_with_what_was_on_before_it_went_off() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::Preferences(Preferences { app: Some(Module::Spotify), ..Preferences::DEFAULT }));
-    h.shell.event(Event::Time(LUNCH));
-    assert_eq!(h.shell.front(), Module::Spotify, "as it was before it went off");
-    h.shell.open(Module::Settings);
-    h.wait(61_000);
-    assert_eq!(h.shell.view(), View::Idle);
-    h.tap();
-    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Spotify));
+    assert_eq!(h.shell.front(), Module::Spotify);
 }
 
 #[test]

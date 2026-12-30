@@ -192,7 +192,7 @@ The person this is for likes how the LVGL radio works day to day, so that's what
 - **The weather moves.** Two layers of clouds drift at their own speed, faster in more wind, in front of the sun or the moon. Stars twinkle, rain and snow fall, thunder flashes. With less motion in Settings it keeps still.
 - **There are five clocks**, chosen in Settings. Quarters is the one the radio has. Track, Sunburst and Contour take after Apple's faces, and Photo shows one of their own.
 - **A photo comes from a phone**, on the page `/photo`. What stands in front in it also stands in front of the clock, as on an iPhone. The phone works that out in its browser, with [Depth Anything V2](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache 2.0, about 24 MB to load); the photo itself only goes to the knob. Without internet the clock is just on top. The phone also picks a pale color for the clock out of the photo.
-- **It wakes** with a tap or three clicks of the knob. One click only nudges the numerals, so bumping it does nothing. A swipe sideways changes between clock and weather; up and down do what they always do.
+- **It wakes** with a tap or three clicks of the knob. That brings back the app it was in, or all apps if they had gone there, starting at the one they used last. One click only nudges the numerals, so bumping it does nothing. A swipe sideways changes between clock and weather; up and down do what they always do.
 - **When something plays**, from the radio or from Spotify, it goes to that app. Nobody has to open the right one first. A TV doesn't count.
 - **The light** goes from 80% to 10% at the same moment, but not while a timer runs.
 - **The colors** follow the sun: morning, day, evening, and a dim blue at night and from 23 to 5.

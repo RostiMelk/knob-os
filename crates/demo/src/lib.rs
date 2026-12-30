@@ -24,10 +24,12 @@ pub enum Data {
     New,
     /// Nobody has signed in to Spotify yet.
     Stranger,
+    /// No cover gets here, and only a few songs.
+    Slow,
 }
 
 impl Data {
-    pub const ALL: [Data; 5] = [Data::Normal, Data::Crowded, Data::Empty, Data::New, Data::Stranger];
+    pub const ALL: [Data; 6] = [Data::Normal, Data::Crowded, Data::Empty, Data::New, Data::Stranger, Data::Slow];
 }
 
 /// "Knob 4F2A", "kobilamoduveta". A test in `house` checks it.
@@ -290,6 +292,7 @@ const THINK_MS: u32 = 1100;
 
 pub struct Home {
     data: Data,
+    slow: bool,
     started: bool,
     loading_until: Option<u32>,
     /// Its place in the queue.
@@ -309,6 +312,7 @@ impl Home {
     pub const fn new() -> Home {
         Home {
             data: Data::Normal,
+            slow: false,
             started: false,
             loading_until: None,
             song: 0,
@@ -324,6 +328,8 @@ impl Home {
 
     /// Call before the first frame. Starts in the first app if it isn't told which.
     pub fn start(&mut self, shell: &mut Shell, data: Data, apps: Modules, calm: bool, app: Option<Module>) {
+        self.slow = data == Data::Slow;
+        let data = if self.slow { Data::Normal } else { data };
         self.data = data;
         shell.services.preferences.calm = calm;
         shell.services.preferences.alarms = match data {
@@ -378,7 +384,7 @@ impl Home {
         shell.event(Event::Face(0, Cover { small: face(SMALL_FACE, THUMB), large: Some(face(FACE, TILE)) }));
         for (i, list) in lists.iter().enumerate() {
             let cover = if list.id == LISTS[0].id { Some(LIKED_SONGS) } else { art(i) };
-            if let Some(cover) = cover {
+            if let Some(cover) = cover.filter(|_| !self.slow) {
                 shell.event(Event::Cover(i as u8, cover));
             }
         }
@@ -390,7 +396,7 @@ impl Home {
             return;
         }
         let (title, by) = self.named(self.song);
-        shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song), state: State::Playing });
+        shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song).filter(|_| !self.slow), state: State::Playing });
         shell.event(Event::Queue { at: self.song, of: self.queued() });
         self.tell_songs(self.song, shell);
     }
@@ -408,7 +414,7 @@ impl Home {
             Data::Normal => shell.event(Event::Lamps(Lamps::All(&self.lamps))),
             Data::Crowded => shell.event(Event::Lamps(Lamps::All(&LONG_LAMPS))),
             Data::Stranger => shell.event(Event::Lamps(Lamps::Locked)),
-            Data::Empty | Data::New => {}
+            Data::Empty | Data::New | Data::Slow => {}
         }
     }
 
@@ -467,10 +473,11 @@ impl Home {
             let (title, about) = self.named(first + i);
             *song = Listed { title, about };
         }
+        let n = if self.slow { n.min(2) } else { n };
         shell.event(Event::Songs { first, of: self.queued(), songs: &songs[..n] });
         // Among many there are always some that have none.
         for i in (first..first + n).filter(|i| self.data != Data::Crowded || i % 7 != 3) {
-            if let Some(cover) = cover(i) {
+            if let Some(cover) = cover(i).filter(|_| !self.slow) {
                 shell.event(Event::SongCover(i, cover));
             }
         }
@@ -576,7 +583,7 @@ impl Host for Home {
                     shell.event(Event::Time(time(22, 47, 5, 2, 28)));
                     shell.event(Event::Weather(Some(HARSH)));
                 }
-                Data::Empty => {}
+                Data::Empty | Data::Slow => {}
                 Data::New => {
                     shell.event(Event::Setup(Progress::New));
                     self.setup = Some((now, LOOKING, None));
@@ -605,7 +612,7 @@ impl Host for Home {
                 Data::Crowded => shell.event(Event::Shows(&LONG_SHOWS)),
                 _ => {}
             }
-            for (show, px) in SHOWS.iter().zip(SHOW_COVERS.chunks_exact((TILE * TILE) as usize)) {
+            for (show, px) in SHOWS.iter().filter(|_| !self.slow).zip(SHOW_COVERS.chunks_exact((TILE * TILE) as usize)) {
                 shell.event(Event::ShowCover(show.id, Image::new(TILE as u16, TILE as u16, px)));
             }
             shell.event(Event::Volume(if self.data == Data::Crowded { 100 } else { 24 }));

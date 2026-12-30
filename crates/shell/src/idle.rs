@@ -88,11 +88,6 @@ impl Idle {
         self.face != Face::App
     }
 
-    /// Nothing of the app is left to see.
-    pub fn covers(&self) -> bool {
-        self.is_on() && self.app().0 == 0.0
-    }
-
     pub fn face(&self) -> Face {
         self.face
     }
