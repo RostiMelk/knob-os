@@ -1,6 +1,8 @@
 //! Decodes every instruction of the image and compares with Espressif's
 //! disassembler: `./build-image.sh && cargo test -p lx7 -- --ignored`.
 
+use std::collections::BTreeSet;
+
 use lx7::decode::{Op, decode};
 
 /// `ee.vld.128.ip` and `Vld128ip` both become `vld128ip`.
@@ -15,9 +17,11 @@ fn plain(name: &str) -> String {
 fn agrees_with_objdump() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/image.dis")).unwrap();
     let (mut seen, mut wrong) = (0, vec![]);
-    // Sections open with constants, labeled as so far before the first function.
-    // Some look like instructions.
-    let mut code = false;
+    // Constants are labeled as so far before the first function, or follow the
+    // end of another one, up to the next label. Some look like instructions, even
+    // like one that loads a constant.
+    let constants: BTreeSet<u32> = text.lines().filter_map(|line| line.split_once("\tl32r\t")?.1.split([' ', ',']).nth(2).and_then(|at| u32::from_str_radix(at, 16).ok())).collect();
+    let (mut code, mut ended) = (false, false);
     for line in text.lines() {
         if line.ends_with(">:") {
             code = !line.contains("-0x");
@@ -26,6 +30,8 @@ fn agrees_with_objdump() {
         let (Some(at), Some(hex), Some(name)) = (parts.next(), parts.next(), parts.next()) else { continue };
         let Ok(pc) = u32::from_str_radix(at.trim().trim_end_matches(':'), 16) else { continue };
         let (hex, name) = (hex.trim(), name.trim());
+        code &= !ended || constants.range(pc..pc + hex.len() as u32 / 2).next().is_none();
+        ended = matches!(name.trim_end_matches(".n"), "ret" | "retw" | "j" | "jx" | "ill");
         if !code {
             continue;
         }
@@ -62,6 +68,6 @@ fn agrees_with_objdump() {
             wrong.push(format!("{}  ->  {i:?}", line.trim()));
         }
     }
-    assert!(seen > 10_000);
+    assert!(seen > 10_000, "{seen}");
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
 }

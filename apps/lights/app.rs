@@ -169,7 +169,7 @@ impl AppMain {
             Page::Dim(i) => self.above(i),
             Page::Rooms | Page::Scan => None,
         };
-        let last = self.rooms.at() == self.listed(None).count();
+        let last = !first && self.rooms.at() == self.listed(None).count();
         let chosen = names(self.listed(None).nth(self.rooms.at()));
         let lamp = inner.and_then(|room| names(self.listed(Some(room)).nth(self.lamps.at())));
         let before = self.places;

@@ -2241,6 +2241,12 @@ fn a_room_is_switched_in_the_list_and_dimmed_with_a_turn() {
 }
 
 #[test]
+fn lights_opens_at_the_first_room() {
+    let rooms = ["Attic", "Bedroom", "Hall", "Kitchen", "Living room", "Office"].map(|name| lamp(name, true, Some(40)));
+    with_lamps(&rooms).find("Attic");
+}
+
+#[test]
 fn a_room_opens_to_the_lamps_in_it() {
     let all = [
         lamp("Kitchen", true, Some(60)),
