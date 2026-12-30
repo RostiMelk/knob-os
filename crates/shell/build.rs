@@ -27,8 +27,8 @@ fn main() {
     let bits = |of: fn(&manifest::Manifest) -> bool| {
         all.iter().enumerate().filter(|(_, m)| of(m)).fold(0u32, |bits, (i, _)| bits | 1 << i)
     };
-    let (system, screens) = (bits(|m| m.system), bits(|m| m.screen));
-    writeln!(o, "]; }}\nconst SYSTEM: u32 = {system};\nconst SCREENS: u32 = {screens};\npub static MODULES: [Manifest; {}] = [", all.len()).unwrap();
+    let (system, screens, pretends) = (bits(|m| m.system), bits(|m| m.screen), bits(|m| m.pretends));
+    writeln!(o, "]; }}\nconst SYSTEM: u32 = {system};\nconst SCREENS: u32 = {screens};\nconst PRETENDS: u32 = {pretends};\npub static MODULES: [Manifest; {}] = [", all.len()).unwrap();
     for m in &all {
         let tools: Vec<_> = m.tools.iter().map(|t| &t.name).collect();
         let list = |a: &[manifest::Ability]| a.iter().map(|a| format!("Ability::{a:?},")).collect::<String>();

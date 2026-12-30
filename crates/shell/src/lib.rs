@@ -33,7 +33,7 @@ mod timer;
 mod touch;
 
 pub use gfx;
-use gfx::kernels::mix;
+use gfx::mix;
 use gfx::{List, Rect, W, Zoom, rgb};
 
 use anim::{Spring, Step, fade};
@@ -58,7 +58,8 @@ pub enum Input {
     Up,
 }
 
-/// What takes the next turn and tap.
+/// What takes the next turn and tap. The page has them in this order too, in
+/// `web/src/emulator.ts`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum View {
     App,
@@ -79,8 +80,6 @@ impl View {
 /// Left alone this long after starting, it shows once that the app can be
 /// pulled up.
 const HINT_MS: u32 = 1500;
-/// How much of the screen shows through a sheet.
-const LIGHT: i32 = 20;
 const SNOOZE_MS: u32 = 5 * 60_000;
 /// How long after the last touch or turn the bar at the bottom stays.
 const BAR_MS: u32 = 2500;
@@ -680,7 +679,7 @@ impl Shell {
             l.fill(Rect::SCREEN, fade(*from, *to, share.at * 2.0 - 1.0), 32);
             self.setup.draw(l, &self.services);
             if self.alarm.waits() {
-                l.glass(LIGHT, true);
+                l.prepare_glass(true);
             }
             return self.draw_alarm(l);
         }
@@ -729,7 +728,7 @@ impl Shell {
                             || stage::on_pill(x, y) && !self.idle.is_on() && !self.sheet.drawer.is_visible() && self.services.has_rooms())
                 });
         if waits || soon {
-            l.glass(LIGHT, waits);
+            l.prepare_glass(waits);
         }
         self.draw_alarm(l);
     }

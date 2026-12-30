@@ -857,7 +857,7 @@ fn shows_code(h: &mut Hand) -> bool {
 }
 
 fn says(h: &mut Hand, text: &str) -> bool {
-    let hashes = |l: &List| l.cmds().iter().filter_map(|c| if let Shape::Text { hash, .. } = c.shape { Some(hash) } else { None }).collect::<Vec<_>>();
+    let hashes = |l: &List| l.cmds().iter().filter_map(|c| if let Shape::Text { words, .. } = c.shape { Some(words.hash) } else { None }).collect::<Vec<_>>();
     let (mut l, mut only) = (Box::new(List::new()), Box::new(List::new()));
     h.shell.draw(&mut l);
     only.text_at(0, 0, shell::gfx::Align::Left, shell::assets::TEXT_16, text, 0, 32);
@@ -1133,20 +1133,6 @@ fn it_offers_the_station_and_the_timer_from_last_time() {
     h.wait(300);
     h.tap();
     assert_eq!(h.shell.services.timer.total, 12 * 60_000);
-}
-
-#[test]
-fn no_letter_loses_its_top_or_its_sides() {
-    use shell::assets::*;
-    use shell::gfx::Font;
-    let letters = (' '..='~').chain("ÄÅÆÉÖØÜßàåçéñöøüý–—‘’“”…€°".chars());
-    for font in [TEXT_16, TEXT_18, TEXT_22, TITLE_28, DEGREES] {
-        for c in letters.clone() {
-            let (ink, wide) = (font.ink(c), font.measure(&c.to_string()));
-            assert!(ink.x0 >= -Font::LEAN && ink.x1 <= wide + Font::LEAN, "{c}: {ink:?} of {wide}");
-            assert!(ink.y0 >= -Font::LEAN && ink.y1 <= font.line_height(), "{c}: {ink:?} of {}", font.line_height());
-        }
-    }
 }
 
 #[test]

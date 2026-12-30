@@ -12,6 +12,7 @@
     "permissions": [
       "network"
     ],
+    "pretends": false,
     "screen": true,
     "settings": [],
     "shows": "stations",
@@ -42,6 +43,7 @@
     "permissions": [
       "network"
     ],
+    "pretends": false,
     "screen": false,
     "settings": [],
     "system": false,
@@ -82,6 +84,7 @@
     "permissions": [
       "network"
     ],
+    "pretends": false,
     "screen": true,
     "settings": [
       {
@@ -128,6 +131,7 @@
     "opens": "pull-down",
     "order": 40,
     "permissions": [],
+    "pretends": false,
     "screen": true,
     "settings": [],
     "system": false,
@@ -161,6 +165,7 @@
       "network",
       "microphone"
     ],
+    "pretends": true,
     "screen": true,
     "settings": [
       {
@@ -190,6 +195,7 @@
     "permissions": [
       "network"
     ],
+    "pretends": false,
     "screen": true,
     "settings": [],
     "system": true,

@@ -161,10 +161,12 @@ struct Pack {
     dither: [u16; 4],
 }
 
+pub const EXPAND_BELOW: i32 = 246;
+
 /// Blows up red, green and blue planes to one screen row, 32 pixels per
 /// block, blending between the four nearest cells. `down` is how many quarter
-/// steps the row is below `upper`. Values must stay below 246, or the dither
-/// could carry into the next channel. The planes have to be aligned to 16
+/// steps the row is below `upper`. Values must stay below `EXPAND_BELOW`, or
+/// the dither could carry into the next channel. The planes have to be aligned to 16
 /// bytes. `rows` is for working in.
 pub fn expand(
     line: &mut Line, rows: &mut Line, planes: [Plane; 3], down: u32, dither: &[u8; 4],

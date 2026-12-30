@@ -20,7 +20,10 @@ fn misplaced(l: &List) -> Option<String> {
     // What's behind frosted glass can't be read anyway.
     let front = cmds.iter().rposition(|c| matches!(c.shape, Shape::Frost { .. })).map_or(0, |i| i + 1);
     // The marks around the edge and the huge numerals are drawings.
-    let read = |c: &&Cmd| c.font.is_some_and(|f| f.id() != TICKS.id() && f.line_height() <= 60);
+    let read = |c: &&Cmd| match c.shape {
+        Shape::Text { words, .. } | Shape::SmallText { words, .. } => words.font != TICKS && words.font.line_height() <= 60,
+        _ => false,
+    };
     let texts = cmds[front..].iter().filter(read).collect::<Vec<_>>();
     for (i, a) in texts.iter().enumerate() {
         let (x0, x1) = width(a);
@@ -48,7 +51,7 @@ fn every_text_has_its_place() {
         let mut l = Box::new(List::new());
         let i = seed as usize % 6;
         let data = [Data::Crowded, Data::Crowded, Data::Normal, Data::Empty, Data::Stranger, Data::New][i];
-        k.host.start(&mut k.shell, data, Modules::ALL, false, Module::ALL[i]);
+        k.host.start(&mut k.shell, data, Modules::ALL, false, Some(Module::ALL[i]));
         let mut dice = seed.wrapping_mul(0x9e37_79b9);
         let mut roll = |n: u32| {
             dice ^= dice << 13;

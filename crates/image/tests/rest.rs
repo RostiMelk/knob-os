@@ -7,7 +7,7 @@ use shell::{Input, Module, Modules};
 /// after things have settled.
 fn ten_seconds(app: Module, data: Data, first: &[Input]) -> (u32, usize) {
     let mut k = Box::new(image::knob());
-    k.host.start(&mut k.shell, data, Modules::ALL, false, app);
+    k.host.start(&mut k.shell, data, Modules::ALL, false, Some(app));
     let (mut busy, mut tiles) = (0, 0);
     for f in 0..900 {
         for i in first.iter().filter(|_| f == 60) {

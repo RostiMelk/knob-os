@@ -39,7 +39,7 @@ impl Scenario {
     }
 
     pub fn start(&self, k: &mut Knob) {
-        k.host.start(&mut k.shell, self.data, self.apps(), self.calm, self.app);
+        k.host.start(&mut k.shell, self.data, self.apps(), self.calm, Some(self.app));
     }
 
     /// What the knob's clock says at `now`.

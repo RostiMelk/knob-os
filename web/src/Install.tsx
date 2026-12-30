@@ -1,16 +1,13 @@
 import { Button } from "@astryxdesign/core/Button";
 import { useEffect, useState } from "react";
 
-import { optional } from "./apps";
+import { inWords, optional } from "./apps";
 import { choose, install, type Plugged, Problem, supported, watch } from "./flasher";
 import { Plug } from "./Plug";
 import type { Finish } from "./Ring";
 import { type Answers, Settings } from "./Settings";
 
 type State = { is: "ready" | "missed" | "done" } | { is: "busy"; part: number } | { is: "failed"; why: string };
-
-/** Not finished, so a real knob doesn't get it. */
-const PRETEND = "assistant";
 
 export function Install({ chosen, finish }: { chosen: ReadonlySet<string>; finish: Finish }) {
   const [plugged, setPlugged] = useState<Plugged>();
@@ -20,7 +17,8 @@ export function Install({ chosen, finish }: { chosen: ReadonlySet<string>; finis
 
   useEffect(() => watch(setPlugged), []);
 
-  const apps = optional.filter((a) => chosen.has(a.id) && a.id !== PRETEND);
+  const apps = optional.filter((a) => chosen.has(a.id) && !a.pretends);
+  const left = optional.filter((a) => chosen.has(a.id) && a.pretends).map((a) => a.name);
   const asked = apps.filter((a) => a.settings.length > 0);
   const given = Object.entries(answers).filter(([id, answer]) => answer && asked.some((a) => id.startsWith(`${a.id}.`)));
 
@@ -46,7 +44,7 @@ export function Install({ chosen, finish }: { chosen: ReadonlySet<string>; finis
   // It restarts at the end, and is gone for a moment.
   const busy = state.is === "busy";
   const ready = plugged && !plugged.flipped ? plugged.port : undefined;
-  const [title, text] = words(state, plugged, chosen.has(PRETEND));
+  const [title, text] = words(state, plugged, left);
   return (
     <footer>
       <div className="install">
@@ -78,7 +76,7 @@ export function Install({ chosen, finish }: { chosen: ReadonlySet<string>; finis
   );
 }
 
-function words(state: State, plugged: Plugged | undefined, pretend: boolean): [string, string] {
+function words(state: State, plugged: Plugged | undefined, left: string[]): [string, string] {
   if (!supported) return ["Open this page in Chrome or Edge to install", "On a computer. Other browsers can’t reach the knob over USB."];
   switch (state.is) {
     case "busy":
@@ -94,7 +92,7 @@ function words(state: State, plugged: Plugged | undefined, pretend: boolean): [s
   if (plugged) {
     return [
       "Your knob is connected",
-      `This replaces what’s on it, but keeps your Wi-Fi.${pretend ? " The assistant isn’t ready yet, so it’s left out." : ""}`,
+      `This replaces what’s on it, but keeps your Wi-Fi.${left.length ? ` ${inWords.format(left)} isn’t ready yet, so it’s left out.` : ""}`,
     ];
   }
   if (state.is === "missed") return ["Not in the list?", "Unplug it at the knob, turn the plug over and plug it back in. It works one way up only."];

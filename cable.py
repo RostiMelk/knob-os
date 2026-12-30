@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Asks a knob running knob-os for something, over its cable.
 
-  cable.py measure     plays every scenario and prints how long the frames took:
-                       the same table as `./sim.sh perf`, which only models it.
-                       Takes about 80 seconds.
+  cable.py measure     prints how long the frames of every scenario took, from
+                       a knob that runs `./build-knob.sh measure`: the same
+                       table as `./sim.sh perf`, which only models it. Takes
+                       about 80 seconds.
   cable.py shot FILE   saves what's on the screen as a PNG, round like the glass
 """
 import glob
@@ -34,13 +35,13 @@ def connect():
     return port
 
 
-def ask(port, command, first, last, seconds, hear=lambda new: None):
-    """Opening the cable restarts the knob, so it asks until there's an answer.
-    That starts with `first` and ends with `last`."""
+def listen(port, first, last, seconds, command=None, hear=lambda new: None):
+    """Until what starts with `first` ends with `last`. Opening the cable restarts
+    the knob, so it repeats the command until there's an answer."""
     heard, asked, start = b"", 0.0, time.time()
     while not re.search(last, heard):
         answers = first in heard
-        if not answers and time.time() - asked > 1:
+        if command and not answers and time.time() - asked > 1:
             os.write(port, command + b"\n")
             asked = time.time()
         if time.time() - start > (seconds if answers else 10):
@@ -56,7 +57,7 @@ def ask(port, command, first, last, seconds, hear=lambda new: None):
 def shot(port, file):
     # Whatever it says while it starts, and the clock's first moments.
     time.sleep(3)
-    heard = ask(port, b"p", b"tile ", rb"whole picture", 20)
+    heard = listen(port, b"tile ", rb"whole picture", 20, b"picture")
     screen, at = bytearray(SIDE * SIDE * 4), 0
     while part := re.compile(rb"tile (\d+) (\d+) (\d+) (\d+)\r?\n").search(heard, at):
         x0, y0, x1, y1 = map(int, part.groups())
@@ -82,7 +83,7 @@ def measure(port):
         sys.stdout.write(new.decode(errors="replace"))
         sys.stdout.flush()
 
-    ask(port, b"m", b"ms per frame", rb"done\r?\n$", 180, show)
+    listen(port, b"ms per frame", rb"done\r?\n", 180, hear=show)
 
 
 asked = sys.argv[1:]

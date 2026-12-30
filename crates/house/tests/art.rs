@@ -9,10 +9,9 @@ fn shrinks_and_squares_a_cover() {
     all.put("a", TWO_COLORS).unwrap();
     for (size, side) in [(Size::Large, SIZE), (Size::Small, shell::THUMB as usize)] {
         let image = all.find("a", size).unwrap();
-        assert_eq!((image.w, image.h, image.px.len()), (side as u16, side as u16, side * side * 2));
+        assert_eq!((image.w, image.h, image.px.len()), (side as u16, side as u16, side * side));
         let at = |x: usize, y: usize| {
-            let i = (y * side + x) * 2;
-            let px = u16::from_ne_bytes([image.px[i], image.px[i + 1]]);
+            let px = image.px[y * side + x];
             (px >> 11, px & 31)
         };
         for y in [0, side / 2, side - 1] {

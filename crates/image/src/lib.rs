@@ -29,11 +29,11 @@ fn it() -> &'static mut Knob {
 }
 
 /// By their places in `Data::ALL` and `Module::ALL`, the apps with a bit for
-/// each. `calm` is reduced motion.
+/// each. `calm` is reduced motion. An app that isn't there is the first one.
 #[unsafe(no_mangle)]
 pub extern "C" fn knob_start(data: usize, apps: u32, calm: bool, app: usize) {
     let k = it();
-    k.host.start(&mut k.shell, Data::ALL[data], Modules::from_bits(apps), calm, Module::ALL[app]);
+    k.host.start(&mut k.shell, Data::ALL[data], Modules::from_bits(apps), calm, Module::ALL.get(app).copied());
 }
 
 /// Returns how many tiles there are to render.

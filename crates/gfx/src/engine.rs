@@ -1,10 +1,11 @@
 //! Turns two display lists into the smallest set of tiles worth sending.
 
-use crate::effects::{Effects, RIM_INNER};
-use crate::list::{Arc, Cmd, List, Shape, arc_bounds, bar_bounds};
-use crate::raster::{self, Target};
-use crate::swarm::Dots;
-use crate::{H, Rect, W, kernels, trig};
+use crate::effects::Effects;
+use crate::list::{Cmd, List, Shape};
+use crate::shape::arc::Arc;
+use crate::shape::swarm::Dots;
+use crate::tile::Target;
+use crate::{H, Rect, W, kernels, raster, rim};
 
 /// Pixels per tile. Two of these buffers take turns: one is drawn while the
 /// other is on the wire.
@@ -70,40 +71,9 @@ impl Engine {
                 self.dots.place(s);
             }
         }
-        let mut frosted = false;
-        let rim = list.cmds().iter().any(|c| matches!(c.shape, Shape::Rim(_)));
-        for (i, cmd) in list.cmds().iter().enumerate() {
-            // New glass, or new things behind it: all of it changes.
-            let redrawn = match cmd.shape {
-                Shape::Frost { light, radius, .. } => {
-                    frosted = true;
-                    let behind = &list.cmds()[..i];
-                    let same = last.cmds().get(..i).is_some_and(|l| l.iter().zip(behind).all(|(a, b)| alike(a, b)));
-                    let visible = !cmd.bounds.is_empty();
-                    let still = last.cmds().get(i..) == Some(&list.cmds()[i..]);
-                    // Out of sight, a radius means something waits for it.
-                    let free = !rim && if visible { still } else { same || radius > 0 };
-                    self.effects.prepare_frost(list, i, light, visible, same, free, &self.dots, scratch)
-                }
-                _ => false,
-            };
-            if redrawn {
-                push(&mut self.rects, &mut self.rect_count, cmd.bounds);
-            }
-        }
-        if !frosted {
-            self.effects.no_frost();
-        }
-        // After the frost, which uses the same memory to work in.
-        let mut lit = false;
-        for c in list.cmds() {
-            if let Shape::Rim(rim) = c.shape {
-                lit = true;
-                self.effects.prepare_rim(&rim, c.alpha as i32);
-            }
-        }
-        if !lit {
-            self.effects.no_rim();
+        let behind = |t: &mut Target, cmds: &[Cmd]| raster::draw(t, list, cmds, &self.dots, None);
+        if let Some(rect) = self.effects.plan(list, last, scratch, behind) {
+            self.add(rect);
         }
         self.merge();
         self.cut();
@@ -129,11 +99,9 @@ impl Engine {
     }
 
     /// Whether frosted glass can appear without a frame taking too long. If
-    /// not, put some at `H` and look again. A rim needs its memory, so with one
-    /// lit it can't be prepared, and there's no point in waiting.
+    /// not, ask for it with `List::prepare_glass` and look again.
     pub fn glass_ready(&self) -> bool {
-        let rim = self.lists[self.now].cmds().iter().any(|c| matches!(c.shape, Shape::Rim(_)));
-        rim || self.effects.ready()
+        self.effects.ready()
     }
 
     /// Forgets what the panel shows, so the next frame is sent whole.
@@ -199,12 +167,13 @@ impl Engine {
     }
 
     fn changed(&mut self, a: &Cmd, b: &Cmd) {
-        if let (Shape::Arc { arc: x, .. }, Shape::Arc { arc: y, .. }) = (a.shape, b.shape)
-            && (x.outer, x.inner, x.start, x.aside, a.color, a.alpha) == (y.outer, y.inner, y.start, y.aside, b.color, b.alpha)
+        if let (Shape::Arc { arc: x, at: from }, Shape::Arc { arc: y, at }) = (a.shape, b.shape)
+            && (Arc { sweep: y.sweep, ..x }, from, a.color, a.alpha) == (y, at, b.color, b.alpha)
         {
             // Only the end moved.
             let (from, to) = (x.sweep.min(y.sweep), x.sweep.max(y.sweep));
-            return self.add_arc(&Arc { start: y.start.wrapping_add(from as u16), sweep: to - from, ..y });
+            let end = Arc { start: y.start.wrapping_add(from as u16), sweep: to - from, ..y };
+            return end.pieces(at, |r| self.add(r));
         }
         self.add_cmd(a);
         // A rim's box is the same wherever its light is.
@@ -215,49 +184,10 @@ impl Engine {
 
     fn add_cmd(&mut self, c: &Cmd) {
         match c.shape {
-            Shape::Rim(_) => self.add_ring(RIM_INNER),
-            Shape::Arc { arc, .. } => self.add_arc(&arc),
-            Shape::Bar { from, to, width, .. } => self.add_bar(from, to, width),
+            Shape::Rim(_) => rim::pieces(|r| self.add(r)),
+            Shape::Arc { arc, at } => arc.pieces(at, |r| self.add(r)),
+            Shape::Bar(bar) => bar.pieces(|r| self.add(r)),
             _ => self.add(c.bounds),
-        }
-    }
-
-    fn add_arc(&mut self, arc: &Arc) {
-        // In pieces, so the empty middle isn't sent.
-        const PIECE: u32 = 5461;
-        let mut done = 0;
-        while done < arc.sweep {
-            let sweep = PIECE.min(arc.sweep - done);
-            self.add(arc_bounds(arc, arc.start.wrapping_add(done as u16), sweep));
-            done += sweep;
-        }
-    }
-
-    /// In pieces too: the box around a slanted line is mostly not the line.
-    fn add_bar(&mut self, from: (i32, i32), to: (i32, i32), width: i32) {
-        const PIECE: i32 = 36 * 16;
-        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-        let n = dx.abs().max(dy.abs()) / PIECE + 1;
-        let at = |i: i32| (from.0 + dx * i / n, from.1 + dy * i / n);
-        for i in 0..n {
-            self.add(bar_bounds(at(i), at(i + 1), width));
-        }
-    }
-
-    /// The band between the bezel and `inner`, cut into boxes.
-    fn add_ring(&mut self, inner: i32) {
-        const ROWS: i32 = 24;
-        let mut y = 0;
-        while y < H {
-            let far = (y - H / 2).abs().max((y + ROWS - H / 2).abs());
-            let hole = trig::isqrt((inner * inner - far * far).max(0) as u32) as i32 & !7;
-            if hole < 24 {
-                self.add(Rect { x0: 0, y0: y, x1: W, y1: y + ROWS });
-            } else {
-                self.add(Rect { x0: 0, y0: y, x1: W / 2 - hole, y1: y + ROWS });
-                self.add(Rect { x0: W / 2 + hole, y0: y, x1: W, y1: y + ROWS });
-            }
-            y += ROWS;
         }
     }
 
@@ -287,12 +217,16 @@ impl Engine {
         }
     }
 
-    /// Cuts the boxes into tiles, trimmed to the round glass.
     fn cut(&mut self) {
         for i in 0..self.rect_count {
             let r = self.rects[i];
             let mut y = r.y0;
-            while y < r.y1 && self.tile_count < MAX_TILES {
+            while y < r.y1 {
+                if self.tile_count == MAX_TILES {
+                    // The rest comes with the next frame.
+                    self.stale = true;
+                    return;
+                }
                 let mut tile = trim(Rect { y0: y, y1: y + 1, ..r });
                 let mut end = y + 1;
                 while end < r.y1 {
@@ -317,18 +251,6 @@ impl Default for Engine {
     fn default() -> Self {
         Engine::new()
     }
-}
-
-/// A box that's all inside a squircle, whose corners are this far from square.
-pub(crate) fn inside(cx: i32, cy: i32, size: i32) -> Rect {
-    let r = size * 27 / 64;
-    Rect { x0: ((cx - r) >> 4) + 1, y0: ((cy - r) >> 4) + 1, x1: (cx + r) >> 4, y1: (cy + r) >> 4 }
-}
-
-/// Whether swapping one for the other goes unnoticed behind frosted glass. A
-/// thin ring creeping along, like a song's progress, does.
-fn alike(a: &Cmd, b: &Cmd) -> bool {
-    a == b || matches!((a.shape, b.shape), (Shape::Arc { .. }, Shape::Arc { .. }))
 }
 
 fn push(rects: &mut [Rect; MAX_RECTS], count: &mut usize, r: Rect) {

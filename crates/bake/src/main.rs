@@ -3,26 +3,14 @@
 //!
 //!     cargo run -p bake
 //!
-//! A font is `[glyphs u16][ascent u8][line height u8]`, a 12-byte record per
-//! glyph (`gfx::font::Glyph`), then 4-bit coverage, low nibble first. A picture
-//! is bare little-endian RGB565.
+//! Fonts are as `gfx::font` reads them, and pictures bare little-endian RGB565.
 
 use std::fs;
 use std::path::Path;
 
 use base64::Engine;
-
+use gfx::font::{Drawn, pack};
 use resvg::{tiny_skia, usvg};
-
-struct Glyph {
-    code: u16,
-    advance: u16,
-    w: usize,
-    h: usize,
-    x: i32,
-    y: i32,
-    coverage: Vec<u8>,
-}
 
 /// The shell's own icons, by what it calls them.
 const ICONS: [(&str, &str); 22] = [
@@ -189,54 +177,18 @@ fn main() {
     }
 }
 
-fn pack(count: usize, ascent: i32, line: i32, glyphs: Vec<Glyph>) -> Vec<u8> {
-    assert_eq!(count, glyphs.len());
-    let mut out = vec![];
-    out.extend((count as u16).to_le_bytes());
-    out.extend([ascent as u8, line as u8]);
-    let mut at = 0u32;
-    for g in &glyphs {
-        out.extend(g.code.to_le_bytes());
-        out.extend(g.advance.to_le_bytes());
-        out.extend([g.w as u8, g.h as u8, i8::try_from(g.x).unwrap() as u8, i8::try_from(g.y).unwrap() as u8]);
-        out.extend(at.to_le_bytes());
-        at += (g.w.div_ceil(2) * g.h) as u32;
-    }
-    for g in &glyphs {
-        for row in g.coverage.chunks(g.w.max(1)).take(g.h) {
-            for pair in row.chunks(2) {
-                let level = |v: Option<&u8>| (v.copied().unwrap_or(0) as u32 * 15 + 127) / 255;
-                out.push((level(pair.first()) | level(pair.get(1)) << 4) as u8);
-            }
-        }
-    }
-    out
-}
-
-/// ASCII first and complete, so the renderer finds those without searching.
-/// Characters that weren't asked for are left blank.
-fn with_ascii(wanted: &str, mut make: impl FnMut(char) -> Glyph) -> Vec<Glyph> {
-    let mut rest: Vec<char> = wanted.chars().filter(|c| !(' '..='~').contains(c)).collect();
-    rest.sort();
-    rest.dedup();
-    let blank = |c| Glyph { code: c as u16, advance: 0, w: 0, h: 0, x: 0, y: 0, coverage: vec![] };
-    (' '..='~').map(|c| (c, wanted.contains(c))).chain(rest.into_iter().map(|c| (c, true)))
-        .map(|(c, wanted)| if wanted { make(c) } else { blank(c) })
-        .collect()
-}
-
 fn text_font(font: &fontdue::Font, px: f32, tracking: f32, chars: &str) -> Vec<u8> {
     let lines = font.horizontal_line_metrics(px).unwrap();
     let ascent = lines.ascent.round() as i32;
     let line = ascent - lines.descent.round() as i32;
-    let glyphs = with_ascii(chars, |c| {
+    let glyphs = chars.chars().map(|c| {
         let drawn = if c == TIME_COLON { ':' } else { c };
         assert!(font.lookup_glyph_index(drawn) != 0, "the font has no {c:?}");
         let (m, coverage) = font.rasterize(drawn, px);
         let middle = |m: &fontdue::Metrics| m.ymin as f32 + m.height as f32 / 2.0;
         let raise = if c == TIME_COLON { (middle(&font.metrics('0', px)) - middle(&m)).round() as i32 } else { 0 };
-        Glyph {
-            code: c as u16,
+        Drawn {
+            code: c,
             advance: ((m.advance_width + tracking) * 16.0).round() as u16,
             w: m.width,
             h: m.height,
@@ -245,7 +197,7 @@ fn text_font(font: &fontdue::Font, px: f32, tracking: f32, chars: &str) -> Vec<u
             coverage: coverage.into_iter().map(sharpen).collect(),
         }
     });
-    pack(glyphs.len(), ascent, line, glyphs)
+    pack(line, glyphs.collect())
 }
 
 /// White on black looks thin when coverage is mixed without gamma.
@@ -255,7 +207,7 @@ fn sharpen(v: u8) -> u8 {
 
 fn icon_font(root: &Path, all: &[(&str, &str)], first: u32, size: u32) -> Vec<u8> {
     let icons: String = (0..all.len()).map(|i| char::from_u32(first + i as u32).unwrap()).collect();
-    let glyphs = with_ascii(&icons, |c| {
+    let glyphs = icons.chars().map(|c| {
         let name = all[(c as u32 - first) as usize].1;
         let svg = fs::read_to_string(root.join(format!("assets/icons/{name}.svg"))).unwrap().replace("currentColor", "#fff");
         let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
@@ -263,8 +215,8 @@ fn icon_font(root: &Path, all: &[(&str, &str)], first: u32, size: u32) -> Vec<u8
         let mut map = tiny_skia::Pixmap::new(size, size).unwrap();
         let k = size as f32 / tree.size().width();
         resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut map.as_mut());
-        Glyph {
-            code: c as u16,
+        Drawn {
+            code: c,
             advance: size as u16 * 16,
             w: size as usize,
             h: size as usize,
@@ -273,7 +225,7 @@ fn icon_font(root: &Path, all: &[(&str, &str)], first: u32, size: u32) -> Vec<u8
             coverage: map.pixels().iter().map(|p| p.alpha()).collect(),
         }
     });
-    pack(glyphs.len(), size as i32, size as i32, glyphs)
+    pack(size as i32, glyphs.collect())
 }
 
 /// Every time zone a phone may call its own: name, a place in it, and when its
@@ -323,7 +275,7 @@ fn ticks() -> (Vec<u8>, String) {
     /// Tall enough for any of them.
     const LINE: i32 = 25;
     let mut places = String::from("[\n");
-    let glyphs = with_ascii(&(0..TICKS).map(|i| (b'0' + i as u8) as char).collect::<String>(), |c| {
+    let glyphs = (0..TICKS).map(|i| (b'0' + i as u8) as char).map(|c| {
         let turn = (c as u8 - b'0') as f32 / TICKS as f32 * std::f32::consts::TAU;
         let (dx, dy) = (turn.sin(), -turn.cos());
         let straight = (LENGTH - WIDTH) / 2.0;
@@ -348,9 +300,10 @@ fn ticks() -> (Vec<u8>, String) {
         }
         let (w, h) = ((right - left) as usize, (bottom - top) as usize);
         assert!(h as i32 <= LINE);
-        Glyph { code: c as u16, advance: w as u16 * 16, w, h, x: 0, y: 0, coverage }
+        Drawn { code: c, advance: w as u16 * 16, w, h, x: 0, y: 0, coverage }
     });
-    (pack(glyphs.len(), LINE, LINE, glyphs), places + "]\n")
+    let font = pack(LINE, glyphs.collect());
+    (font, places + "]\n")
 }
 
 /// Already the right size and on their own ground, so every pixel stays as it is.

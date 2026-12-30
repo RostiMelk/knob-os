@@ -3,7 +3,7 @@ import { ESPLoader, Transport } from "esptool-js";
 /** Next to the page: see `.github/workflows/page.yml`. */
 const FILES = "firmware/";
 
-/** From `crates/knob/bootloader/partitions.csv` and `crates/knob/src/store.rs`. */
+/** From `crates/knob/bootloader/partitions.csv`. */
 const BOOTLOADER = 0x0;
 const LAYOUT = 0x8000;
 const RADIO_SETTINGS = { at: 0x9000, size: 0x6000 };

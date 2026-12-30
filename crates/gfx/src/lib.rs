@@ -10,29 +10,53 @@
 //! - `engine`: compares it with the previous frame, finds the pixels that can
 //!   have changed, and cuts them into tiles that fit internal SRAM. Corners the
 //!   round glass hides are never drawn or sent.
-//! - `raster`: draws one tile while DMA sends the one before it.
-//! - `effects`: the glass.
+//! - `raster`: draws one tile while DMA sends the one before it, with a module
+//!   in `shape` for each kind of thing.
+//! - `effects`: gets glass ready, which is `frost` or the light in the `rim`.
 //! - `kernels`: inner loops, in vector assembly on the chip.
 
 mod effects;
 pub mod engine;
 pub mod font;
-pub mod kernels;
+mod frost;
+mod kernels;
 pub mod list;
 mod raster;
-mod swarm;
+mod rim;
+mod shape;
+mod tile;
 pub mod trig;
 
 pub use engine::Engine;
 pub use font::Font;
-pub use list::{Align, Arc, Code, Image, List, Rim, Zoom};
-pub use swarm::Swarm;
+pub use kernels::mix;
+pub use list::{Align, Image, List, Zoom};
+pub use rim::Rim;
+pub use shape::arc::Arc;
+pub use shape::code::Code;
+pub use shape::swarm::Swarm;
 
 pub const W: i32 = 360;
 pub const H: i32 = 360;
 
 pub const fn rgb(c: u32) -> u16 {
     ((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x001f)) as u16
+}
+
+/// 4x4 ordered dither, 0..16, hiding the steps RGB565 shows in smooth light.
+pub(crate) const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+/// A file of little-endian RGB565, built in. The vector copy is quickest from a
+/// multiple of 16.
+#[macro_export]
+macro_rules! pixels {
+    ($file:expr) => {{
+        #[repr(C, align(16))]
+        struct Aligned<T>(T);
+        static FILE: Aligned<[u8; include_bytes!($file).len()]> = Aligned(*include_bytes!($file));
+        // SAFETY: it's aligned, and any two bytes are a pixel.
+        unsafe { core::slice::from_raw_parts(FILE.0.as_ptr().cast::<u16>(), FILE.0.len() / 2) }
+    }};
 }
 
 /// Half-open: `x1` and `y1` are just outside.

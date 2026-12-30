@@ -4,7 +4,7 @@
 //! One face leaves upward and the next rises from below, top to bottom like a
 //! wave, so that no place on the screen ever shows two of them.
 
-use gfx::kernels::mix;
+use gfx::mix;
 use gfx::{Align, H, List, Rect, W, rgb, trig};
 
 use crate::anim::{Spring, Step, fade};

@@ -4,6 +4,7 @@ about = "Talk to your knob. It can use every other app you install."
 version = "0.1.0"
 order = 50
 opens = "hold"
+pretends = true
 permissions = ["network", "microphone"]
 
 [[settings]]

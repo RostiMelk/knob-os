@@ -21,14 +21,14 @@ export interface KnobHandle {
 }
 
 const TAP = 60;
+/** Longer than `HOLD_MS` in `crates/shell/src/touch.rs`. */
 const HOLD = 520;
 
 /** Degrees between two clicks of the knob. */
 export const DETENT = 15;
-/** The screen's radius, with the body's being 100. */
-const GLASS = 69.2;
 
-/** What the fingertip does: how long, when it's down, and where it is from the middle. */
+/** What the fingertip does: how long, when it's down, and where it is
+ * from the middle, with the knob's radius being 100. */
 const SHOWS: Record<Gesture, { ms: number; down: [number, number]; at: (t: number) => [number, number] }> = {
   turn: { ms: 1500, down: [0.15, 0.85], at: (t) => [91 * Math.sin(sweep(t)), -91 * Math.cos(sweep(t))] },
   tap: { ms: 560, down: [0.5, 0.66], at: () => [0, 0] },
@@ -48,14 +48,12 @@ const COAST = 160;
 interface Props {
   ref: Ref<KnobHandle>;
   modules: number;
-  /** The app to start in. */
-  first: number;
   finish: Finish;
   /** Something else that turns along. */
   wheel: RefObject<RingHandle | null>;
 }
 
-export function Knob({ ref, modules, first, finish, wheel }: Props) {
+export function Knob({ ref, modules, finish, wheel }: Props) {
   const whole = useRef<HTMLDivElement>(null);
   const ring = useRef<RingHandle>(null);
   const glass = useRef<HTMLCanvasElement>(null);
@@ -71,20 +69,20 @@ export function Knob({ ref, modules, first, finish, wheel }: Props) {
   const finger = useRef<HTMLDivElement>(null);
   const cutIn = useRef<() => void>(null);
   const touching = useRef(false);
-  const latest = useRef({ modules, first });
-  latest.current = { modules, first };
+  const latest = useRef(modules);
+  latest.current = modules;
 
   useEffect(() => {
     let gone = false;
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
     const follow = () => emulator.current?.calm(calm.matches);
     calm.addEventListener("change", follow);
-    void Emulator.start(latest.current.modules, latest.current.first).then((e) => {
+    void Emulator.start(latest.current, calm.matches).then((e) => {
       const screen = glass.current?.getContext("2d", { alpha: false });
       if (gone || !screen) return;
       emulator.current = e;
       // It may have changed while this one was starting.
-      e.install(latest.current.modules);
+      e.install(latest.current);
       follow();
       e.run(screen);
     });
@@ -189,6 +187,7 @@ export function Knob({ ref, modules, first, finish, wheel }: Props) {
       const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const onGlass = gesture !== "turn";
       const start = performance.now();
+      const scale = whole.current && glass.current ? whole.current.offsetWidth / glass.current.offsetWidth : 1;
       let pressed = false;
       let moved = 0;
       let next = 0;
@@ -208,7 +207,7 @@ export function Knob({ ref, modules, first, finish, wheel }: Props) {
         const t = Math.min(1, Math.max(0, now - start) / ms);
         const along = smooth(Math.min(1, Math.max(0, (t - down[0]) / (down[1] - down[0]))));
         const [x, y] = at(along);
-        const px: [number, number] = [180 + (x * 180) / GLASS, 180 + (y * 180) / GLASS];
+        const px: [number, number] = [180 + x * 1.8 * scale, 180 + y * 1.8 * scale];
         const away = Math.max(0, (down[0] - t) / down[0], (t - down[1]) / (1 - down[1]));
         if (!calm) {
           tip.style.opacity = String(1 - away);
@@ -256,7 +255,7 @@ export function Knob({ ref, modules, first, finish, wheel }: Props) {
     show,
     view: () => emulator.current?.view() ?? "app",
     open: (app) => {
-      emulator.current?.install(latest.current.modules | (1 << app));
+      emulator.current?.install(latest.current | (1 << app));
       emulator.current?.open(app);
     },
   }));

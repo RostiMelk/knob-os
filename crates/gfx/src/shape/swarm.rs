@@ -3,7 +3,7 @@
 
 use crate::Rect;
 use crate::kernels::mix;
-use crate::raster::{Disc, Target};
+use crate::tile::{Disc, Target};
 use crate::trig::{cos, isqrt, sin};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -14,6 +14,13 @@ pub struct Swarm {
     pub r: i32,
     /// Milliseconds, for turning it.
     pub t: u32,
+}
+
+impl Swarm {
+    pub fn bounds(&self) -> Rect {
+        let reach = self.r + 3;
+        Rect::sized(self.x - reach, self.y - reach, reach * 2, reach * 2)
+    }
 }
 
 const COUNT: usize = 380;

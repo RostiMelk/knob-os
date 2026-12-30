@@ -113,13 +113,13 @@ impl App for AppMain {
 
     fn draw(&self, l: &mut List, s: &Services) {
         let a = &s.assistant;
-        let palette = match a.talk {
-            Talk::Done => 1,
-            Talk::Failed => 2,
-            _ => 0,
+        let colors = match a.talk {
+            Talk::Done => [0x5aff96, 0x00be8c],
+            Talk::Failed => [0xff323c, 0xe61e78],
+            _ => [0xff783c, 0x3c6eff],
         };
         let energy = (self.energy.at.clamp(0.0, 1.0) * 256.0) as u16;
-        l.rim(Rim { t: self.clock, energy, palette }, 32);
+        l.rim(Rim { t: self.clock, energy, colors }, 32);
 
         let text = match a.talk {
             Talk::Idle => "Tap to talk",

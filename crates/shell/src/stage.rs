@@ -130,7 +130,7 @@ pub fn bar(l: &mut List, r: i32, shown: f32) {
     let alpha = (shown * 12.0) as u32;
     if alpha > 0 {
         let sweep = LONG * 10430 / r;
-        let arc = Arc { outer: r * 16 + 40, inner: r * 16 - 40, start: (32768 - sweep / 2) as u16, sweep: sweep as u32, aside: (0, 0) };
+        let arc = Arc { outer: r * 16 + 40, inner: r * 16 - 40, start: (32768 - sweep / 2) as u16, sweep: sweep as u32 };
         l.arc(arc, WHITE, alpha);
     }
 }
@@ -513,7 +513,6 @@ impl Rows {
                 inner: 167 * 16,
                 start: (16384.0 - LONG / 2.0 + from * LONG) as u16,
                 sweep: ((to - from) * LONG) as u32,
-                aside: (0, 0),
             };
             let all = count as f32;
             l.arc(bar(0.0, 1.0), WHITE, 5);
@@ -709,7 +708,7 @@ impl Dial {
         let arc = |share: f32| {
             // Steps finer than a pixel at this radius would redraw for nothing.
             let sweep = ((share.clamp(0.0, 1.0) * SWEEP) as u32 & !31).max(32);
-            Arc { outer: OUTER, inner: OUTER - width, start: START, sweep, aside: (0, 0) }
+            Arc { outer: OUTER, inner: OUTER - width, start: START, sweep }
         };
         l.arc(arc(open), THIN, (lerp(4.0, 6.0, bold) * seen) as u32);
         l.arc(arc(self.value.at * open), WHITE, (lerp(14.0, 32.0, bold) * seen) as u32);

@@ -22,8 +22,12 @@ export interface AppManifest {
   /** A `data:` picture. */
   icon: string;
   system: boolean;
+  /** Not finished, so a real knob doesn't get it. */
+  pretends: boolean;
   /** Without one it works behind the others. */
   screen: boolean;
+  /** The gesture that brings it up from anywhere. */
+  opens?: string;
   gives: string[];
   needs: string[];
   permissions: string[];
@@ -32,7 +36,14 @@ export interface AppManifest {
 
 export const apps: AppManifest[] = baked;
 export const optional = apps.filter((a) => !a.system);
+export const inWords = new Intl.ListFormat("en");
 export const system = apps.filter((a) => a.system);
+
+export function openedBy(gesture: string): AppManifest {
+  const app = apps.find((a) => a.opens === gesture);
+  if (!app) throw new Error(`No app opens with ${gesture}`);
+  return app;
+}
 
 /** The set as the knob's code wants it: one bit per app. */
 export function bits(chosen: ReadonlySet<string>): number {

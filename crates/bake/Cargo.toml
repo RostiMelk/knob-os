@@ -6,6 +6,7 @@ description = "Turns fonts, icons and logos into what the renderer reads straigh
 
 [dependencies]
 fontdue = "0.9"
+gfx = { path = "../gfx" }
 manifest = { path = "../manifest" }
 base64 = "0.22"
 png = "0.18"

@@ -27,8 +27,6 @@ const OURS: (usize, usize) = (0xff_0000, 0x1_0000);
 /// each: `apps=radio,sonos,timer`, `spotify.client_id=1234`. It has one sector
 /// to itself.
 const CHOSEN: u32 = 0xfe_f000;
-/// All that work so far.
-const APPS: &str = "radio,sonos,spotify,timer";
 const SPACE: esp_nvs::Key = named("knob");
 
 const fn named(name: &str) -> esp_nvs::Key {
@@ -50,7 +48,7 @@ impl Chosen {
     }
 
     fn modules(&self) -> Modules {
-        Modules::from_ids(self.get("apps").unwrap_or(APPS))
+        self.get("apps").map_or(Modules::FINISHED, Modules::from_ids)
     }
 }
 
@@ -167,7 +165,6 @@ impl Store {
         }
         self.set(Key::Moved, "1");
     }
-
 }
 
 impl Memory for Store {

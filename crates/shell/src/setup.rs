@@ -6,7 +6,7 @@
 //! knob's own to type it. The host does the actual work and says how far it is.
 
 use gfx::trig::{cos, sin};
-use gfx::{Arc, Code, List, Rect, Swarm, W, rgb};
+use gfx::{Arc, Code, H, List, Rect, Swarm, W, rgb};
 
 use crate::anim::{Spring, Step, lerp};
 use crate::app::Opens;
@@ -427,7 +427,7 @@ impl Setup {
     fn draw_wait(&self, l: &mut List, s: &Services) {
         if !s.preferences.calm {
             let start = self.now.wrapping_sub(self.since).wrapping_mul(52) as u16;
-            l.arc(Arc { outer: 172 * 16, inner: 167 * 16, start, sweep: 9000, aside: (0, 0) }, WHITE, stage::SOFT);
+            l.arc(Arc { outer: 172 * 16, inner: 167 * 16, start, sweep: 9000 }, WHITE, stage::SOFT);
         }
     }
 
@@ -458,7 +458,7 @@ impl Setup {
                 x += sin(turn) * 152 >> 14;
                 y = W / 2 - (cos(turn) * 152 >> 14);
                 // The way it has come.
-                let way = Arc { outer: 155 * 16, inner: 149 * 16, start: FROM as u16, sweep: (there * FAR) as u32, aside: (0, 0) };
+                let way = Arc { outer: 155 * 16, inner: 149 * 16, start: FROM as u16, sweep: (there * FAR) as u32 };
                 l.arc(way, WHITE, (shown * 9.0) as u32);
             }
             Gesture::Up => y = 184 - (there * 110.0) as i32,
@@ -471,8 +471,9 @@ impl Setup {
             // Until it has been long enough.
             let sweep = (there * 65535.0) as u32;
             if sweep > 0 {
-                let at = (0, y - W / 2);
-                l.arc(Arc { outer: 34 * 16, inner: 31 * 16, start: 0, sweep, aside: at }, WHITE, (shown * 32.0) as u32);
+                l.offset.1 = y - H / 2;
+                l.arc(Arc { outer: 34 * 16, inner: 31 * 16, start: 0, sweep }, WHITE, (shown * 32.0) as u32);
+                l.offset.1 = 0;
             }
         }
     }

@@ -4,7 +4,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { useRef, useState } from "react";
 
 import { AppIcon } from "./AppIcon";
-import { type AppManifest, apps, bits, missing, optional, system } from "./apps";
+import { type AppManifest, apps, bits, inWords, missing, openedBy, optional, system } from "./apps";
 import type { Finish, RingHandle } from "./Ring";
 import { Guide } from "./Guide";
 import { Install } from "./Install";
@@ -12,12 +12,14 @@ import { type Gesture, Knob, type KnobHandle } from "./Knob";
 import { Wall } from "./Wall";
 import { Wheel } from "./Wheel";
 
-const words = new Intl.ListFormat("en");
 const START = "radio,sonos,timer";
 const FINISHES: { value: Finish; label: string }[] = [
   { value: "blue", label: "Blue" },
   { value: "black", label: "Black" },
 ];
+
+const HOLDS = openedBy("hold");
+const PULLS = openedBy("pull-down");
 
 const GESTURES = ["Turn", "Tap", "Hold", "Swipe"] as const;
 type Shown = (typeof GESTURES)[number];
@@ -65,6 +67,7 @@ export function App() {
   /** Up and down take turns. */
   const swipes = useRef(0);
 
+
   /** What to do on the knob as it is now, and what that's for. */
   const explain = (what: Shown): [string, Gesture?] => {
     const view = knob.current?.view() ?? "app";
@@ -82,13 +85,13 @@ export function App() {
         if (view === "idle") return ["Tap to go back to the app", "tap"];
         return ["Tap to play or pause", "tap"];
       case "Hold":
-        if (!chosen.has("assistant")) return ["Hold for the assistant, once it's installed"];
-        return ["Hold for the assistant", "hold"];
+        if (!chosen.has(HOLDS.id)) return [`Hold for the ${HOLDS.name.toLowerCase()}, once it's installed`];
+        return [`Hold for the ${HOLDS.name.toLowerCase()}`, "hold"];
       case "Swipe":
         if (view === "launcher") return ["Swipe to go back", "down"];
         if (view === "speakers" || view === "songs") return ["Swipe down to close", "down"];
         if (view === "timer") return ["Swipe up to put it away", "up"];
-        if (chosen.has("timer") && swipes.current++ % 2) return ["Swipe down for a timer", "down"];
+        if (chosen.has(PULLS.id) && swipes.current++ % 2) return [`Swipe down for the ${PULLS.name.toLowerCase()}`, "down"];
         return ["Swipe up to see all apps", "up"];
     }
   };
@@ -122,7 +125,6 @@ export function App() {
             finish={finish}
             wheel={wheel}
             modules={bits(chosen)}
-            first={apps.findIndex((a) => a.screen && (a.system || chosen.has(a.id)))}
           />
           <Wheel ref={wheel} knob={() => knob.current} />
           <div className="gestures" role="group" aria-label="Show me how to">
@@ -205,7 +207,7 @@ function AppRow({ app, chosen, choose }: RowProps) {
   const asks = app.settings.filter((s) => !s.optional).map((s) => s.label);
   const facts = [
     app.permissions.includes("microphone") && "Uses the microphone.",
-    asks.length > 0 && `Asks for your ${words.format(asks)}.`,
+    asks.length > 0 && `Asks for your ${inWords.format(asks)}.`,
   ].filter(Boolean);
 
   return (

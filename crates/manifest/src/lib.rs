@@ -33,6 +33,10 @@ pub struct Manifest {
     /// Part of the OS; can't be left out.
     #[serde(default)]
     pub system: bool,
+    /// It only pretends so far, so it's in the simulator and on the page but
+    /// not on knobs.
+    #[serde(default)]
+    pub pretends: bool,
     /// Without one it isn't in the launcher: it only gives other apps something.
     #[serde(default = "yes")]
     pub screen: bool,

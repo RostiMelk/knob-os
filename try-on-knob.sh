@@ -53,7 +53,15 @@ undo)
   rm "$kept/choice.bin"
   echo "The radio is back."
   ;;
-measure | shot) exec python3 cable.py "$@" ;;
+measure)
+  [ -f "$kept/choice.bin" ] || { echo "Put knob-os on it first: ./try-on-knob.sh"; exit 1; }
+  ./build-knob.sh
+  ./build-knob.sh measure
+  esp write-bin $slot target/measure.bin
+  python3 cable.py measure || echo "That didn't work; putting knob-os back."
+  esp write-bin $slot target/knob.bin
+  ;;
+shot) exec python3 cable.py "$@" ;;
 log) esp monitor ;;
-*) sed -n '2,13p' "$0" ;;
+*) sed -n '2,/^[^#]/{ /^#/p; }' "$0" ;;
 esac

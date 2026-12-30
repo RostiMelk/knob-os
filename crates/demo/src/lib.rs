@@ -4,7 +4,7 @@
 
 use shell::assets::{LIKED_SONGS, STATIONS};
 use shell::knob::Host;
-use shell::gfx::{Code, H, Image, W};
+use shell::gfx::{Code, H, Image, W, pixels};
 use shell::{
     Access, Account, Action, Ask, Clock, Cover, Event, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Power, Progress, Seek, Shell,
     Sky, Source, State, THUMB, TILE, Weather, first_song,
@@ -143,27 +143,22 @@ const BY_PHONE: &[(u32, Step)] =
     &[(600, Step::Code), (5000, Step::Phone), (9000, Step::Joining), (11_500, Step::Joined)];
 const KNOWN: &[(u32, Step)] = &[(2200, Step::Joined)];
 
-/// The vector copy wants them aligned.
-#[repr(C, align(16))]
-struct Aligned<T: ?Sized>(T);
-
-const fn sky(px: &'static Aligned<[u8]>) -> Option<Image> {
-    Some(Image::new(W as u16, H as u16, &px.0))
+const fn sky(px: &'static [u16]) -> Option<Image> {
+    Some(Image::new(W as u16, H as u16, px))
 }
 
-static DAY: &Aligned<[u8]> = &Aligned(*include_bytes!("../baked/sky_day.565"));
-static NIGHT: &Aligned<[u8]> = &Aligned(*include_bytes!("../baked/sky_night.565"));
-
-static ART: (&Aligned<[u8]>, &Aligned<[u8]>) =
-    (&Aligned(*include_bytes!("../baked/covers.565")), &Aligned(*include_bytes!("../baked/thumbs.565")));
+static DAY: &[u16] = pixels!("../baked/sky_day.565");
+static NIGHT: &[u16] = pixels!("../baked/sky_night.565");
+static COVERS: &[u16] = pixels!("../baked/covers.565");
+static THUMBS: &[u16] = pixels!("../baked/thumbs.565");
 
 /// Of a song, or a list that goes by its cover.
 fn cover(i: usize) -> Option<Cover> {
-    let picture = |all: &'static Aligned<[u8]>, side: u16| {
-        let each = side as usize * side as usize * 2;
-        Some(Image::new(side, side, all.0.chunks_exact(each).nth(i % SONGS.len())?))
+    let picture = |all: &'static [u16], side: u16| {
+        let each = side as usize * side as usize;
+        Some(Image::new(side, side, all.chunks_exact(each).nth(i % SONGS.len())?))
     };
-    Some(Cover { small: picture(ART.1, THUMB as u16)?, large: picture(ART.0, TILE as u16) })
+    Some(Cover { small: picture(THUMBS, THUMB as u16)?, large: picture(COVERS, TILE as u16) })
 }
 
 fn art(i: usize) -> Option<Image> {
@@ -219,12 +214,12 @@ impl Home {
         }
     }
 
-    /// Call before the first frame.
-    pub fn start(&mut self, shell: &mut Shell, data: Data, apps: Modules, calm: bool, app: Module) {
+    /// Call before the first frame. Starts in the first app if it isn't told which.
+    pub fn start(&mut self, shell: &mut Shell, data: Data, apps: Modules, calm: bool, app: Option<Module>) {
         self.data = data;
         shell.services.preferences.calm = calm;
         shell.set_modules(apps);
-        self.open(shell, app);
+        self.open(shell, app.unwrap_or(apps.first()));
     }
 
     /// Jumps straight to an app, with something for it to show.

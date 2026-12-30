@@ -1,7 +1,7 @@
-use gfx::{H, List};
+use gfx::{H, List, Rect, W};
 
 use crate::anim::{Spring, Step, stretch};
-use crate::{FLICK, LIGHT, stage};
+use crate::{FLICK, stage};
 
 const HEIGHT: f32 = H as f32;
 /// Let go gently, it has to have come a third of the way, about as far as a
@@ -98,13 +98,15 @@ impl Drawer {
         if !self.visible {
             return;
         }
+        const RADIUS: i32 = stage::SHEET_RADIUS;
+        // Its other end is off the screen, corners and all.
         if self.from_top {
             let bottom = (self.shown.at * HEIGHT) as i32;
-            l.frost_above(bottom, stage::SHEET_RADIUS, LIGHT);
+            l.frost(Rect { x0: 0, y0: -RADIUS, x1: W, y1: bottom }, RADIUS);
             l.offset.1 = bottom - H;
         } else {
             let top = ((1.0 - self.shown.at) * HEIGHT) as i32;
-            l.frost(top, stage::SHEET_RADIUS, LIGHT);
+            l.frost(Rect { x0: 0, y0: top, x1: W, y1: H + RADIUS }, RADIUS);
             l.offset.1 = top;
         }
         content(l);

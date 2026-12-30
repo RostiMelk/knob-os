@@ -41,7 +41,7 @@ impl Frame {
 
     pub fn image(&self) -> Image {
         // SAFETY: the same memory, which stays.
-        let px = unsafe { core::slice::from_raw_parts(self.px.as_ptr().cast::<u8>(), self.px.len() * 2) };
+        let px = unsafe { core::slice::from_raw_parts(self.px.as_ptr(), self.px.len()) };
         Image::new(self.side as u16, self.side as u16, px)
     }
 }

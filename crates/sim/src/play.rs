@@ -104,7 +104,7 @@ pub fn play(args: &[String]) -> Result<(), String> {
         }
         i += 2;
     }
-    p.knob.host.start(&mut p.knob.shell, data, apps, false, apps.first());
+    p.knob.host.start(&mut p.knob.shell, data, apps, false, None);
     p.wait(400);
     while let Some(&word) = words.get(i) {
         i += 1;

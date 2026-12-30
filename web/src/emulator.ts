@@ -5,9 +5,13 @@ interface Exports {
   knob_frame(ms: number): number;
   knob_render(tile: number): number;
   knob_buffer(tile: number): number;
-  knob_input(kind: number, a: number, b: number): void;
+  knob_start(data: number, apps: number, calm: boolean, app: number): void;
+  knob_turn(by: number): void;
+  knob_down(x: number, y: number): void;
+  knob_move(x: number, y: number): void;
+  knob_up(): void;
+  knob_install(apps: number): void;
   knob_open(app: number): void;
-  knob_modules(bits: number): void;
   knob_calm(on: boolean): void;
   knob_view(): number;
   knob_scene(name: number, ms: number): number;
@@ -17,10 +21,10 @@ interface Exports {
 const VIEWS = ["app", "launcher", "speakers", "songs", "timer", "setup", "idle"] as const;
 export type View = (typeof VIEWS)[number];
 
-const TURN = 0;
-const DOWN = 1;
-const MOVE = 2;
-const UP = 3;
+/** The first of `demo::Data`: a home where everything works. */
+const HOME = 0;
+/** Not a number any app has, so the first of those installed. */
+const FIRST = -1;
 
 const compiled = fetch(wasmUrl).then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
@@ -56,11 +60,10 @@ export class Emulator {
 
   private constructor(private readonly knob: Exports) {}
 
-  static async start(modules: number, first: number): Promise<Emulator> {
+  static async start(modules: number, calm: boolean): Promise<Emulator> {
     const instance = await WebAssembly.instantiate(await compiled);
     const knob = instance.exports as unknown as Exports;
-    knob.knob_modules(modules);
-    knob.knob_open(first);
+    knob.knob_start(HOME, modules, calm, FIRST);
     return new Emulator(knob);
   }
 
@@ -86,23 +89,23 @@ export class Emulator {
   }
 
   turn(by: number) {
-    this.knob.knob_input(TURN, by, 0);
+    this.knob.knob_turn(by);
   }
 
   down(x: number, y: number) {
-    this.knob.knob_input(DOWN, x, y);
+    this.knob.knob_down(x, y);
   }
 
   move(x: number, y: number) {
-    this.knob.knob_input(MOVE, x, y);
+    this.knob.knob_move(x, y);
   }
 
   up() {
-    this.knob.knob_input(UP, 0, 0);
+    this.knob.knob_up();
   }
 
   install(modules: number) {
-    this.knob.knob_modules(modules);
+    this.knob.knob_install(modules);
   }
 
   open(app: number) {
