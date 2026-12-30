@@ -1,0 +1,14 @@
+[package]
+name = "sim"
+version = "0.1.0"
+edition = "2024"
+description = "Runs the ESP32-S3 image on an emulated chip and panel, and says how fast it is"
+
+[dependencies]
+gfx = { path = "../gfx" }
+image = { path = "../image" }
+lx7 = { path = "../lx7" }
+png = "0.18"
+
+[lints]
+workspace = true

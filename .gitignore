@@ -1,0 +1,2 @@
+target/
+!crates/lx7/tests/fixtures/*.elf

@@ -1,0 +1,14 @@
+name = "Timer"
+tagline = "Turn to set"
+about = "A kitchen timer. Rings over whatever app is open."
+version = "0.1.0"
+order = 40
+
+[[tools]]
+name = "set_timer"
+about = "Start a countdown"
+parameters = { seconds = "How long" }
+
+[[tools]]
+name = "cancel_timer"
+about = "Stop the countdown"

@@ -1,0 +1,148 @@
+//! What an app is, and the ones there are. The list itself is generated from
+//! `apps/*/app.toml`; see `crates/manifest`.
+
+use gfx::{Image, List};
+
+use crate::Swipe;
+use crate::assets::app_icon;
+use crate::services::Services;
+use crate::stage;
+use crate::text::Str;
+
+/// One full-screen app. Only the one in front gets input and time.
+pub trait App {
+    /// `asked` is whether someone chose it, or it's just the one that's there.
+    fn enter(&mut self, _asked: bool, _s: &mut Services) {}
+    fn leave(&mut self, _s: &mut Services) {}
+    /// Whether it had a use for the turn; if not, it's the volume's.
+    fn turn(&mut self, _by: i32, _s: &mut Services) -> bool {
+        false
+    }
+    fn tap(&mut self, _x: i32, _y: i32, _s: &mut Services) {}
+    /// It's showing something that plays, so the shell puts the speakers above
+    /// it and the volume around it.
+    fn plays(&self, _s: &Services) -> bool {
+        false
+    }
+    /// A finger moved sideways, `dx` px from where it went down. Say `true` to
+    /// follow it; then `drop` comes when it lifts.
+    fn drag(&mut self, _dx: i32, _s: &mut Services) -> bool {
+        false
+    }
+    /// The finger lifted, moving at `speed` px per second.
+    fn drop(&mut self, _speed: f32, _s: &mut Services) {}
+    /// Whether it wanted the swipe; if not, the shell does something with it.
+    fn swipe(&mut self, _to: Swipe, _s: &mut Services) -> bool {
+        false
+    }
+    /// Where the bar goes that says all apps are a swipe up away. Higher when
+    /// something runs around the edge.
+    fn bar_at(&self, _s: &Services) -> i32 {
+        stage::BAR_R
+    }
+    /// Someone is busy with what it shows, though not with the knob.
+    fn waits(&self, _s: &Services) -> bool {
+        false
+    }
+    /// A few words for the launcher. Empty shows the manifest's tagline.
+    fn status(&self, _s: &Services) -> Str<48> {
+        Str::new()
+    }
+    /// Whether anything on screen is still moving.
+    fn tick(&mut self, _dt: u32, _s: &mut Services) -> bool {
+        false
+    }
+    /// Over the backdrop, which the shell has drawn.
+    fn draw(&self, l: &mut List, s: &Services);
+}
+
+/// Something one app offers and another can lean on. Radio doesn't know what
+/// a Sonos is, only that it needs somewhere to send a stream.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ability {
+    Streams,
+    Volume,
+}
+
+/// The part of a manifest the knob itself needs.
+pub struct Manifest {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub tagline: &'static str,
+    pub gives: &'static [Ability],
+    pub needs: &'static [Ability],
+    pub tools: &'static [&'static str],
+}
+
+include!(concat!(env!("OUT_DIR"), "/registry.rs"));
+
+impl Module {
+    pub fn manifest(self) -> &'static Manifest {
+        &MODULES[self as usize]
+    }
+
+    pub fn icon(self) -> Image {
+        app_icon(self as usize)
+    }
+}
+
+/// A set of installed apps. Every knob runs the same image, and this says
+/// which parts of it are switched on. System apps always are; without
+/// Settings a knob couldn't be rescued.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Modules(u32);
+
+impl Modules {
+    pub const ALL: Modules = Modules::from_bits(u32::MAX);
+
+    /// Bits follow launcher order, which changes between versions: don't
+    /// store them, store `ids`.
+    pub const fn from_bits(bits: u32) -> Modules {
+        Modules((bits | SYSTEM) & ((1u64 << Module::ALL.len()) - 1) as u32)
+    }
+
+    /// From `radio,sonos,timer`, as kept in flash. Apps this version doesn't
+    /// have are skipped.
+    pub fn from_ids(ids: &str) -> Modules {
+        let bits = Module::ALL
+            .iter()
+            .filter(|m| ids.split(',').any(|id| id == m.manifest().id))
+            .fold(0, |bits, m| bits | 1 << *m as u32);
+        Modules::from_bits(bits)
+    }
+
+    pub const fn has(self, m: Module) -> bool {
+        self.0 >> m as u32 & 1 == 1
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = Module> {
+        Module::ALL.into_iter().filter(move |m| self.has(*m))
+    }
+
+    pub fn count(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
+    /// Those with a screen of their own, which the launcher shows.
+    pub const fn shown(self) -> Modules {
+        Modules(self.0 & SCREENS)
+    }
+
+    pub const fn first(self) -> Module {
+        Module::ALL[self.shown().0.trailing_zeros() as usize]
+    }
+
+    /// An installed app by its id, for the few the shell has a shortcut to.
+    pub fn find(self, id: &str) -> Option<Module> {
+        self.iter().find(|m| m.manifest().id == id)
+    }
+
+    pub fn offers(self, a: Ability) -> bool {
+        self.iter().any(|m| m.manifest().gives.contains(&a))
+    }
+
+    /// The first thing `m` needs that nothing in the set gives.
+    pub fn missing(self, m: Module) -> Option<Ability> {
+        m.manifest().needs.iter().copied().find(|a| !self.offers(*a))
+    }
+}

@@ -1,0 +1,38 @@
+[package]
+name = "knob"
+version = "0.1.0"
+edition = "2024"
+description = "knob-os on the real thing: a Waveshare ESP32-S3-Knob-Touch-LCD-1.8"
+
+[dependencies]
+critical-section = "1"
+esp-backtrace = { version = "0.21", features = ["esp32s3", "panic-handler", "println"] }
+esp-bootloader-esp-idf = { version = "0.7", features = ["esp32s3"] }
+esp-hal = { version = "1.3", features = ["esp32s3", "unstable"] }
+esp-println = { version = "0.19", features = ["esp32s3"] }
+embassy-executor = "0.10"
+embassy-net = { version = "0.9", features = ["dhcpv4", "dns", "tcp", "udp", "multicast", "medium-ethernet", "proto-ipv4"] }
+embassy-sync = "0.9"
+embassy-time = "0.5"
+embassy-futures = "0.1"
+esp-alloc = "0.12"
+embedded-storage = "0.3"
+embedded-io-async = "0.7"
+esp-nvs = "0.6"
+esp-radio = { version = "1.0.0-rc.0", features = ["esp32s3", "wifi", "unstable"] }
+esp-rtos = { version = "0.5", features = ["esp32s3", "embassy", "esp-radio", "esp-alloc"] }
+demo = { path = "../demo" }
+gfx = { path = "../gfx" }
+house = { path = "../house" }
+mbedtls-rs = "0.4"
+image = { path = "../image", default-features = false }
+shell = { path = "../shell" }
+static_cell = "2"
+
+[profile.release]
+debug = "line-tables-only"
+lto = "fat"
+codegen-units = 1
+
+# It's built by another compiler, for another chip.
+[workspace]

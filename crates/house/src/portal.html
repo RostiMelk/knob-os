@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Set up your knob</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{min-height:100dvh;padding:40px 20px calc(24px + env(safe-area-inset-bottom));background:#101010;color:#fff;font:17px/1.4 ui-rounded,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:400px;margin:auto}
+h1{font-size:28px;line-height:1.2;letter-spacing:-.02em;font-weight:650;text-wrap:balance}
+p{color:#a8a8a8;margin-top:6px}
+ul{list-style:none;padding:0;margin-top:28px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+button,input{font:inherit;color:inherit;border:0;width:100%;border-radius:26px;min-height:52px;padding:0 20px}
+button{background:#232323;text-align:left;display:flex;align-items:center;gap:12px;transition:scale .12s ease-out,background .12s;-webkit-tap-highlight-color:transparent}
+button:active{scale:.98;background:#2d2d2d}
+button span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+svg{width:20px;height:20px;flex:none}
+form{margin-top:28px;display:grid;gap:12px}
+label{display:grid;gap:6px;color:#a8a8a8;font-size:15px}
+input{background:#1c1c1c;color:#fff;font-size:17px;box-shadow:inset 0 0 0 1px #3a3a3a}
+input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.main{background:#fff;color:#000;justify-content:center;font-weight:600}
+.main:active{background:#ddd}
+.quiet{background:none;justify-content:center;color:#a8a8a8}
+.show{display:flex;align-items:center;gap:10px}
+.show input{width:20px;min-height:20px;accent-color:#fff}
+.wrong{color:#ff6961}
+[hidden]{display:none!important}
+</style>
+<main>
+<section id="list">
+<h1>Which Wi-Fi should your knob use?</h1>
+<p id="hint">Looking for networks…</p>
+<ul id="networks"></ul>
+</section>
+<section id="ask" hidden>
+<h1 id="which"></h1>
+<p id="wrong" class="wrong" role="alert" hidden>That didn’t work. Check the password and try again.</p>
+<form id="form">
+<label id="other" hidden>Name<input id="name" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="32"></label>
+<label id="secret">Password<input id="password" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64"></label>
+<label class="show" id="peek"><input type="checkbox" id="show">Show password</label>
+<button class="main">Connect</button>
+<button class="quiet" type="button" id="back">Other networks</button>
+</form>
+</section>
+<section id="wait" hidden>
+<h1 id="title">Connecting…</h1>
+<p id="more">Watch your knob. It says when it’s online.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const show=id=>['list','ask','wait'].forEach(s=>$(s).hidden=s!==id)
+let chosen=null,asked=false,first=true
+const row=(text,bars,open,pick)=>{
+ const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('span')
+ s.textContent=text
+ b.append(s)
+ if(bars){
+  b.insertAdjacentHTML('beforeend',`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0" opacity="${bars>1?1:.25}"/><path d="M5 12.9a10 10 0 0 1 14 0" opacity="${bars>2?1:.25}"/></svg>`)
+  b.setAttribute('aria-label',text+(open?', open':''))
+ }
+ b.onclick=pick
+ li.append(b)
+ return li
+}
+const ask=(name,open,wrong)=>{
+ chosen={name,open}
+ $('which').textContent=name||'Your network'
+ $('other').hidden=!!name
+ $('secret').hidden=$('peek').hidden=open
+ $('wrong').hidden=!wrong
+ show('ask')
+ if(!open||!name)$(name?'password':'name').focus()
+}
+const draw=s=>{
+ if(asked){
+  if(s.state==='refused'){asked=false;ask(chosen.name,chosen.open,true)}
+  if(s.state==='online'){$('title').textContent='Your knob is online';$('more').textContent='You can close this page.';return false}
+  return true
+ }
+ if(first&&s.chosen!==undefined)ask(s.chosen,false)
+ first=false
+ if(!s.networks.length)return true
+ $('hint').textContent='The knob uses 2.4 GHz networks.'
+ $('networks').replaceChildren(...s.networks.map(n=>row(n.name,n.bars,n.open,()=>ask(n.name,n.open))),row('Other…',0,false,()=>ask('',false)))
+ return true
+}
+const look=async()=>{
+ let on=true
+ try{on=draw(await(await fetch('/state')).json())}catch{}
+ if(on)setTimeout(look,1500)
+}
+$('show').onchange=e=>$('password').type=e.target.checked?'text':'password'
+$('back').onclick=()=>show('list')
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ const name=chosen.name||$('name').value,password=chosen.open?'':$('password').value
+ if(!name||(password&&password.length<8)){$('wrong').hidden=false;return}
+ $('title').textContent='Connecting…'
+ show('wait')
+ // The knob changes channel to join, and the phone may lose it for a moment.
+ try{const r=await fetch('/join',{method:'POST',body:new URLSearchParams({name,password,zone:Intl.DateTimeFormat().resolvedOptions().timeZone||''})});if(!r.ok)throw 0;asked=true;chosen.name=name}
+ catch{ask(chosen.name,chosen.open,true)}
+}
+look()
+</script>
+</html>

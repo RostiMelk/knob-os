@@ -1,0 +1,549 @@
+Africa/Abidjan 5.32 -4.03 GMT0
+Africa/Accra 5.55 -0.22 GMT0
+Africa/Addis_Ababa 9.03 38.70 EAT-3
+Africa/Algiers 36.78 3.05 CET-1
+Africa/Asmara 15.33 38.88 EAT-3
+Africa/Asmera =Africa/Nairobi
+Africa/Bamako 12.65 -8.00 GMT0
+Africa/Bangui 4.37 18.58 WAT-1
+Africa/Banjul 13.47 -16.65 GMT0
+Africa/Bissau 11.85 -15.58 GMT0
+Africa/Blantyre -15.78 35.00 CAT-2
+Africa/Brazzaville -4.27 15.28 WAT-1
+Africa/Bujumbura -3.38 29.37 CAT-2
+Africa/Cairo 30.05 31.25 EET-2EEST,M4.5.5/0,M10.5.4/24
+Africa/Casablanca 33.65 -7.58 <+00>0
+Africa/Ceuta 35.88 -5.32 CET-1CEST,M3.5.0,M10.5.0/3
+Africa/Conakry 9.52 -13.72 GMT0
+Africa/Dakar 14.67 -17.43 GMT0
+Africa/Dar_es_Salaam -6.80 39.28 EAT-3
+Africa/Djibouti 11.60 43.15 EAT-3
+Africa/Douala 4.05 9.70 WAT-1
+Africa/El_Aaiun 27.15 -13.20 <+00>0
+Africa/Freetown 8.50 -13.25 GMT0
+Africa/Gaborone -24.65 25.92 CAT-2
+Africa/Harare -17.83 31.05 CAT-2
+Africa/Johannesburg -26.25 28.00 SAST-2
+Africa/Juba 4.85 31.62 CAT-2
+Africa/Kampala 0.32 32.42 EAT-3
+Africa/Khartoum 15.60 32.53 CAT-2
+Africa/Kigali -1.95 30.07 CAT-2
+Africa/Kinshasa -4.30 15.30 WAT-1
+Africa/Lagos 6.45 3.40 WAT-1
+Africa/Libreville 0.38 9.45 WAT-1
+Africa/Lome 6.13 1.22 GMT0
+Africa/Luanda -8.80 13.23 WAT-1
+Africa/Lubumbashi -11.67 27.47 CAT-2
+Africa/Lusaka -15.42 28.28 CAT-2
+Africa/Malabo 3.75 8.78 WAT-1
+Africa/Maputo -25.97 32.58 CAT-2
+Africa/Maseru -29.47 27.50 SAST-2
+Africa/Mbabane -26.30 31.10 SAST-2
+Africa/Mogadishu 2.07 45.37 EAT-3
+Africa/Monrovia 6.30 -10.78 GMT0
+Africa/Nairobi -1.28 36.82 EAT-3
+Africa/Ndjamena 12.12 15.05 WAT-1
+Africa/Niamey 13.52 2.12 WAT-1
+Africa/Nouakchott 18.10 -15.95 GMT0
+Africa/Ouagadougou 12.37 -1.52 GMT0
+Africa/Porto-Novo 6.48 2.62 WAT-1
+Africa/Sao_Tome 0.33 6.73 GMT0
+Africa/Timbuktu =Africa/Abidjan
+Africa/Tripoli 32.90 13.18 EET-2
+Africa/Tunis 36.80 10.18 CET-1
+Africa/Windhoek -22.57 17.10 CAT-2
+America/Adak 51.87 -176.65 HST10HDT,M3.2.0,M11.1.0
+America/Anchorage 61.22 -149.90 AKST9AKDT,M3.2.0,M11.1.0
+America/Anguilla 18.20 -63.07 AST4
+America/Antigua 17.05 -61.80 AST4
+America/Araguaina -7.20 -48.20 <-03>3
+America/Argentina/Buenos_Aires -34.60 -58.45 <-03>3
+America/Argentina/Catamarca -28.47 -65.78 <-03>3
+America/Argentina/ComodRivadavia =America/Argentina/Catamarca
+America/Argentina/Cordoba -31.40 -64.18 <-03>3
+America/Argentina/Jujuy -24.18 -65.30 <-03>3
+America/Argentina/La_Rioja -29.43 -66.85 <-03>3
+America/Argentina/Mendoza -32.88 -68.82 <-03>3
+America/Argentina/Rio_Gallegos -51.63 -69.22 <-03>3
+America/Argentina/Salta -24.78 -65.42 <-03>3
+America/Argentina/San_Juan -31.53 -68.52 <-03>3
+America/Argentina/San_Luis -33.32 -66.35 <-03>3
+America/Argentina/Tucuman -26.82 -65.22 <-03>3
+America/Argentina/Ushuaia -54.80 -68.30 <-03>3
+America/Aruba 12.50 -69.97 AST4
+America/Asuncion -25.27 -57.67 <-03>3
+America/Atikokan 48.75 -91.62 EST5
+America/Atka =America/Adak
+America/Bahia -12.98 -38.52 <-03>3
+America/Bahia_Banderas 20.80 -105.25 CST6
+America/Barbados 13.10 -59.62 AST4
+America/Belem -1.45 -48.48 <-03>3
+America/Belize 17.50 -88.20 CST6
+America/Blanc-Sablon 51.42 -57.12 AST4
+America/Boa_Vista 2.82 -60.67 <-04>4
+America/Bogota 4.60 -74.08 <-05>5
+America/Boise 43.60 -116.20 MST7MDT,M3.2.0,M11.1.0
+America/Buenos_Aires =America/Argentina/Buenos_Aires
+America/Cambridge_Bay 69.10 -105.05 MST7MDT,M3.2.0,M11.1.0
+America/Campo_Grande -20.45 -54.62 <-04>4
+America/Cancun 21.08 -86.77 EST5
+America/Caracas 10.50 -66.93 <-04>4
+America/Catamarca =America/Argentina/Catamarca
+America/Cayenne 4.93 -52.33 <-03>3
+America/Cayman 19.30 -81.38 EST5
+America/Chicago 41.85 -87.65 CST6CDT,M3.2.0,M11.1.0
+America/Chihuahua 28.63 -106.08 CST6
+America/Ciudad_Juarez 31.73 -106.48 MST7MDT,M3.2.0,M11.1.0
+America/Coral_Harbour =America/Panama
+America/Cordoba =America/Argentina/Cordoba
+America/Costa_Rica 9.93 -84.08 CST6
+America/Coyhaique -45.57 -72.07 <-03>3
+America/Creston 49.10 -116.52 MST7
+America/Cuiaba -15.58 -56.08 <-04>4
+America/Curacao 12.18 -69.00 AST4
+America/Danmarkshavn 76.77 -18.67 GMT0
+America/Dawson 64.07 -139.42 MST7
+America/Dawson_Creek 55.77 -120.23 MST7
+America/Denver 39.73 -104.98 MST7MDT,M3.2.0,M11.1.0
+America/Detroit 42.32 -83.03 EST5EDT,M3.2.0,M11.1.0
+America/Dominica 15.30 -61.40 AST4
+America/Edmonton 53.55 -113.47 CST6
+America/Eirunepe -6.67 -69.87 <-05>5
+America/El_Salvador 13.70 -89.20 CST6
+America/Ensenada =America/Tijuana
+America/Fort_Nelson 58.80 -122.70 MST7
+America/Fort_Wayne =America/Indiana/Indianapolis
+America/Fortaleza -3.72 -38.50 <-03>3
+America/Glace_Bay 46.20 -59.95 AST4ADT,M3.2.0,M11.1.0
+America/Godthab =America/Nuuk
+America/Goose_Bay 53.33 -60.42 AST4ADT,M3.2.0,M11.1.0
+America/Grand_Turk 21.47 -71.13 EST5EDT,M3.2.0,M11.1.0
+America/Grenada 12.05 -61.75 AST4
+America/Guadeloupe 16.23 -61.53 AST4
+America/Guatemala 14.63 -90.52 CST6
+America/Guayaquil -2.17 -79.83 <-05>5
+America/Guyana 6.80 -58.17 <-04>4
+America/Halifax 44.65 -63.60 AST4ADT,M3.2.0,M11.1.0
+America/Havana 23.13 -82.37 CST5CDT,M3.2.0/0,M11.1.0/1
+America/Hermosillo 29.07 -110.97 MST7
+America/Indiana/Indianapolis 39.77 -86.15 EST5EDT,M3.2.0,M11.1.0
+America/Indiana/Knox 41.28 -86.62 CST6CDT,M3.2.0,M11.1.0
+America/Indiana/Marengo 38.37 -86.33 EST5EDT,M3.2.0,M11.1.0
+America/Indiana/Petersburg 38.48 -87.27 EST5EDT,M3.2.0,M11.1.0
+America/Indiana/Tell_City 37.95 -86.75 CST6CDT,M3.2.0,M11.1.0
+America/Indiana/Vevay 38.73 -85.07 EST5EDT,M3.2.0,M11.1.0
+America/Indiana/Vincennes 38.67 -87.52 EST5EDT,M3.2.0,M11.1.0
+America/Indiana/Winamac 41.05 -86.60 EST5EDT,M3.2.0,M11.1.0
+America/Indianapolis =America/Indiana/Indianapolis
+America/Inuvik 68.33 -133.72 CST6
+America/Iqaluit 63.73 -68.47 EST5EDT,M3.2.0,M11.1.0
+America/Jamaica 17.97 -76.78 EST5
+America/Jujuy =America/Argentina/Jujuy
+America/Juneau 58.30 -134.42 AKST9AKDT,M3.2.0,M11.1.0
+America/Kentucky/Louisville 38.25 -85.75 EST5EDT,M3.2.0,M11.1.0
+America/Kentucky/Monticello 36.82 -84.83 EST5EDT,M3.2.0,M11.1.0
+America/Knox_IN =America/Indiana/Knox
+America/Kralendijk 12.15 -68.27 AST4
+America/La_Paz -16.50 -68.15 <-04>4
+America/Lima -12.05 -77.05 <-05>5
+America/Los_Angeles 34.05 -118.23 PST8PDT,M3.2.0,M11.1.0
+America/Louisville =America/Kentucky/Louisville
+America/Lower_Princes 18.05 -63.03 AST4
+America/Maceio -9.67 -35.72 <-03>3
+America/Managua 12.15 -86.28 CST6
+America/Manaus -3.13 -60.02 <-04>4
+America/Marigot 18.07 -63.08 AST4
+America/Martinique 14.60 -61.08 AST4
+America/Matamoros 25.83 -97.50 CST6CDT,M3.2.0,M11.1.0
+America/Mazatlan 23.22 -106.42 MST7
+America/Mendoza =America/Argentina/Mendoza
+America/Menominee 45.10 -87.60 CST6CDT,M3.2.0,M11.1.0
+America/Merida 20.97 -89.62 CST6
+America/Metlakatla 55.12 -131.57 AKST9AKDT,M3.2.0,M11.1.0
+America/Mexico_City 19.40 -99.15 CST6
+America/Miquelon 47.05 -56.33 <-03>3<-02>,M3.2.0,M11.1.0
+America/Moncton 46.10 -64.78 AST4ADT,M3.2.0,M11.1.0
+America/Monterrey 25.67 -100.32 CST6
+America/Montevideo -34.90 -56.20 <-03>3
+America/Montreal =America/Toronto
+America/Montserrat 16.72 -62.22 AST4
+America/Nassau 25.08 -77.35 EST5EDT,M3.2.0,M11.1.0
+America/New_York 40.70 -74.00 EST5EDT,M3.2.0,M11.1.0
+America/Nipigon =America/Toronto
+America/Nome 64.50 -165.40 AKST9AKDT,M3.2.0,M11.1.0
+America/Noronha -3.85 -32.42 <-02>2
+America/North_Dakota/Beulah 47.25 -101.77 CST6CDT,M3.2.0,M11.1.0
+America/North_Dakota/Center 47.10 -101.28 CST6CDT,M3.2.0,M11.1.0
+America/North_Dakota/New_Salem 46.83 -101.40 CST6CDT,M3.2.0,M11.1.0
+America/Nuuk 64.18 -51.73 <-02>2<-01>,M3.5.0/-1,M10.5.0/0
+America/Ojinaga 29.57 -104.42 CST6CDT,M3.2.0,M11.1.0
+America/Panama 8.97 -79.53 EST5
+America/Pangnirtung =America/Iqaluit
+America/Paramaribo 5.83 -55.17 <-03>3
+America/Phoenix 33.43 -112.07 MST7
+America/Port-au-Prince 18.53 -72.33 EST5EDT,M3.2.0,M11.1.0
+America/Port_of_Spain 10.65 -61.52 AST4
+America/Porto_Acre =America/Rio_Branco
+America/Porto_Velho -8.77 -63.90 <-04>4
+America/Puerto_Rico 18.47 -66.10 AST4
+America/Punta_Arenas -53.15 -70.92 <-03>3
+America/Rainy_River =America/Winnipeg
+America/Rankin_Inlet 62.82 -92.07 CST6CDT,M3.2.0,M11.1.0
+America/Recife -8.05 -34.90 <-03>3
+America/Regina 50.40 -104.65 CST6
+America/Resolute 74.68 -94.82 CST6CDT,M3.2.0,M11.1.0
+America/Rio_Branco -9.97 -67.80 <-05>5
+America/Rosario =America/Argentina/Cordoba
+America/Santa_Isabel =America/Tijuana
+America/Santarem -2.43 -54.87 <-03>3
+America/Santiago -33.45 -70.67 <-04>4<-03>,M9.1.6/24,M4.1.6/24
+America/Santo_Domingo 18.47 -69.90 AST4
+America/Sao_Paulo -23.53 -46.62 <-03>3
+America/Scoresbysund 70.48 -21.97 <-02>2<-01>,M3.5.0/-1,M10.5.0/0
+America/Shiprock =America/Denver
+America/Sitka 57.17 -135.30 AKST9AKDT,M3.2.0,M11.1.0
+America/St_Barthelemy 17.88 -62.85 AST4
+America/St_Johns 47.57 -52.72 NST3:30NDT,M3.2.0,M11.1.0
+America/St_Kitts 17.30 -62.72 AST4
+America/St_Lucia 14.02 -61.00 AST4
+America/St_Thomas 18.35 -64.93 AST4
+America/St_Vincent 13.15 -61.23 AST4
+America/Swift_Current 50.28 -107.83 CST6
+America/Tegucigalpa 14.10 -87.22 CST6
+America/Thule 76.57 -68.78 AST4ADT,M3.2.0,M11.1.0
+America/Thunder_Bay =America/Toronto
+America/Tijuana 32.53 -117.02 PST8PDT,M3.2.0,M11.1.0
+America/Toronto 43.65 -79.38 EST5EDT,M3.2.0,M11.1.0
+America/Tortola 18.45 -64.62 AST4
+America/Vancouver 49.27 -123.12 MST7
+America/Virgin =America/Puerto_Rico
+America/Whitehorse 60.72 -135.05 MST7
+America/Winnipeg 49.88 -97.15 EST5
+America/Yakutat 59.53 -139.72 AKST9AKDT,M3.2.0,M11.1.0
+America/Yellowknife =America/Edmonton
+Antarctica/Casey -66.28 110.52 <+08>-8
+Antarctica/Davis -68.58 77.97 <+07>-7
+Antarctica/DumontDUrville -66.67 140.02 <+10>-10
+Antarctica/Macquarie -54.50 158.95 AEST-10AEDT,M10.1.0,M4.1.0/3
+Antarctica/Mawson -67.60 62.88 <+05>-5
+Antarctica/McMurdo -77.83 166.60 NZST-12NZDT,M9.5.0,M4.1.0/3
+Antarctica/Palmer -64.80 -64.10 <-03>3
+Antarctica/Rothera -67.57 -68.13 <-03>3
+Antarctica/South_Pole =Pacific/Auckland
+Antarctica/Syowa -69.00 39.58 <+03>-3
+Antarctica/Troll -72.00 2.53 <+00>0<+02>-2,M3.5.0/1,M10.5.0/3
+Antarctica/Vostok -78.40 106.90 <+05>-5
+Arctic/Longyearbyen 78.00 16.00 CET-1CEST,M3.5.0,M10.5.0/3
+Asia/Aden 12.75 45.20 <+03>-3
+Asia/Almaty 43.25 76.95 <+05>-5
+Asia/Amman 31.95 35.93 <+03>-3
+Asia/Anadyr 64.75 177.48 <+12>-12
+Asia/Aqtau 44.52 50.27 <+05>-5
+Asia/Aqtobe 50.28 57.17 <+05>-5
+Asia/Ashgabat 37.95 58.38 <+05>-5
+Asia/Ashkhabad =Asia/Ashgabat
+Asia/Atyrau 47.12 51.93 <+05>-5
+Asia/Baghdad 33.35 44.42 <+03>-3
+Asia/Bahrain 26.38 50.58 <+03>-3
+Asia/Baku 40.38 49.85 <+04>-4
+Asia/Bangkok 13.75 100.52 <+07>-7
+Asia/Barnaul 53.37 83.75 <+07>-7
+Asia/Beirut 33.88 35.50 EET-2EEST,M3.5.0/0,M10.5.0/0
+Asia/Bishkek 42.90 74.60 <+06>-6
+Asia/Brunei 4.93 114.92 <+08>-8
+Asia/Calcutta =Asia/Kolkata
+Asia/Chita 52.05 113.47 <+09>-9
+Asia/Choibalsan =Asia/Ulaanbaatar
+Asia/Chongqing =Asia/Shanghai
+Asia/Chungking =Asia/Shanghai
+Asia/Colombo 6.93 79.85 <+0530>-5:30
+Asia/Dacca =Asia/Dhaka
+Asia/Damascus 33.50 36.30 <+03>-3
+Asia/Dhaka 23.72 90.42 <+06>-6
+Asia/Dili -8.55 125.58 <+09>-9
+Asia/Dubai 25.30 55.30 <+04>-4
+Asia/Dushanbe 38.58 68.80 <+05>-5
+Asia/Famagusta 35.12 33.95 EET-2EEST,M3.5.0/3,M10.5.0/4
+Asia/Gaza 31.50 34.47 EET-2EEST,M3.4.4/50,M10.4.4/50
+Asia/Harbin =Asia/Shanghai
+Asia/Hebron 31.53 35.08 EET-2EEST,M3.4.4/50,M10.4.4/50
+Asia/Ho_Chi_Minh 10.75 106.67 <+07>-7
+Asia/Hong_Kong 22.28 114.15 HKT-8
+Asia/Hovd 48.02 91.65 <+07>-7
+Asia/Irkutsk 52.27 104.33 <+08>-8
+Asia/Istanbul =Europe/Istanbul
+Asia/Jakarta -6.17 106.80 WIB-7
+Asia/Jayapura -2.53 140.70 WIT-9
+Asia/Jerusalem 31.77 35.22 IST-2IDT,M3.4.4/26,M10.5.0
+Asia/Kabul 34.52 69.20 <+0430>-4:30
+Asia/Kamchatka 53.02 158.65 <+12>-12
+Asia/Karachi 24.87 67.05 PKT-5
+Asia/Kashgar =Asia/Urumqi
+Asia/Kathmandu 27.72 85.32 <+0545>-5:45
+Asia/Katmandu =Asia/Kathmandu
+Asia/Khandyga 62.65 135.55 <+09>-9
+Asia/Kolkata 22.53 88.37 IST-5:30
+Asia/Krasnoyarsk 56.02 92.83 <+07>-7
+Asia/Kuala_Lumpur 3.17 101.70 <+08>-8
+Asia/Kuching 1.55 110.33 <+08>-8
+Asia/Kuwait 29.33 47.98 <+03>-3
+Asia/Macao =Asia/Macau
+Asia/Macau 22.18 113.53 CST-8
+Asia/Magadan 59.57 150.80 <+11>-11
+Asia/Makassar -5.12 119.40 WITA-8
+Asia/Manila 14.58 120.97 PST-8
+Asia/Muscat 23.60 58.58 <+04>-4
+Asia/Nicosia 35.17 33.37 EET-2EEST,M3.5.0/3,M10.5.0/4
+Asia/Novokuznetsk 53.75 87.12 <+07>-7
+Asia/Novosibirsk 55.03 82.92 <+07>-7
+Asia/Omsk 55.00 73.40 <+06>-6
+Asia/Oral 51.22 51.35 <+05>-5
+Asia/Phnom_Penh 11.55 104.92 <+07>-7
+Asia/Pontianak -0.03 109.33 WIB-7
+Asia/Pyongyang 39.02 125.75 KST-9
+Asia/Qatar 25.28 51.53 <+03>-3
+Asia/Qostanay 53.20 63.62 <+05>-5
+Asia/Qyzylorda 44.80 65.47 <+05>-5
+Asia/Rangoon =Asia/Yangon
+Asia/Riyadh 24.63 46.72 <+03>-3
+Asia/Saigon =Asia/Ho_Chi_Minh
+Asia/Sakhalin 46.97 142.70 <+11>-11
+Asia/Samarkand 39.67 66.80 <+05>-5
+Asia/Seoul 37.55 126.97 KST-9
+Asia/Shanghai 31.23 121.47 CST-8
+Asia/Singapore 1.28 103.85 <+08>-8
+Asia/Srednekolymsk 67.47 153.72 <+11>-11
+Asia/Taipei 25.05 121.50 CST-8
+Asia/Tashkent 41.33 69.30 <+05>-5
+Asia/Tbilisi 41.72 44.82 <+04>-4
+Asia/Tehran 35.67 51.43 <+0330>-3:30
+Asia/Tel_Aviv =Asia/Jerusalem
+Asia/Thimbu =Asia/Thimphu
+Asia/Thimphu 27.47 89.65 <+06>-6
+Asia/Tokyo 35.65 139.73 JST-9
+Asia/Tomsk 56.50 84.97 <+07>-7
+Asia/Ujung_Pandang =Asia/Makassar
+Asia/Ulaanbaatar 47.92 106.88 <+08>-8
+Asia/Ulan_Bator =Asia/Ulaanbaatar
+Asia/Urumqi 43.80 87.58 <+06>-6
+Asia/Ust-Nera 64.55 143.22 <+10>-10
+Asia/Vientiane 17.97 102.60 <+07>-7
+Asia/Vladivostok 43.17 131.93 <+10>-10
+Asia/Yakutsk 62.00 129.67 <+09>-9
+Asia/Yangon 16.78 96.17 <+0630>-6:30
+Asia/Yekaterinburg 56.85 60.60 <+05>-5
+Asia/Yerevan 40.18 44.50 <+04>-4
+Atlantic/Azores 37.73 -25.67 <-01>1<+00>,M3.5.0/0,M10.5.0/1
+Atlantic/Bermuda 32.28 -64.77 AST4ADT,M3.2.0,M11.1.0
+Atlantic/Canary 28.10 -15.40 WET0WEST,M3.5.0/1,M10.5.0
+Atlantic/Cape_Verde 14.92 -23.52 <-01>1
+Atlantic/Faeroe =Atlantic/Faroe
+Atlantic/Faroe 62.02 -6.77 WET0WEST,M3.5.0/1,M10.5.0
+Atlantic/Jan_Mayen =Europe/Berlin
+Atlantic/Madeira 32.63 -16.90 WET0WEST,M3.5.0/1,M10.5.0
+Atlantic/Reykjavik 64.15 -21.85 GMT0
+Atlantic/South_Georgia -54.27 -36.53 <-02>2
+Atlantic/St_Helena -15.92 -5.70 GMT0
+Atlantic/Stanley -51.70 -57.85 <-03>3
+Australia/ACT =Australia/Sydney
+Australia/Adelaide -34.92 138.58 ACST-9:30ACDT,M10.1.0,M4.1.0/3
+Australia/Brisbane -27.47 153.03 AEST-10
+Australia/Broken_Hill -31.95 141.45 ACST-9:30ACDT,M10.1.0,M4.1.0/3
+Australia/Canberra =Australia/Sydney
+Australia/Currie =Australia/Hobart
+Australia/Darwin -12.47 130.83 ACST-9:30
+Australia/Eucla -31.72 128.87 <+0845>-8:45
+Australia/Hobart -42.88 147.32 AEST-10AEDT,M10.1.0,M4.1.0/3
+Australia/LHI =Australia/Lord_Howe
+Australia/Lindeman -20.27 149.00 AEST-10
+Australia/Lord_Howe -31.55 159.08 <+1030>-10:30<+11>-11,M10.1.0,M4.1.0
+Australia/Melbourne -37.82 144.97 AEST-10AEDT,M10.1.0,M4.1.0/3
+Australia/NSW =Australia/Sydney
+Australia/North =Australia/Darwin
+Australia/Perth -31.95 115.85 AWST-8
+Australia/Queensland =Australia/Brisbane
+Australia/South =Australia/Adelaide
+Australia/Sydney -33.87 151.22 AEST-10AEDT,M10.1.0,M4.1.0/3
+Australia/Tasmania =Australia/Hobart
+Australia/Victoria =Australia/Melbourne
+Australia/West =Australia/Perth
+Australia/Yancowinna =Australia/Broken_Hill
+Brazil/Acre =America/Rio_Branco
+Brazil/DeNoronha =America/Noronha
+Brazil/East =America/Sao_Paulo
+Brazil/West =America/Manaus
+CET =Europe/Brussels
+Canada/Atlantic =America/Halifax
+Canada/Central =America/Winnipeg
+Canada/Eastern =America/Toronto
+Canada/Mountain =America/Edmonton
+Canada/Newfoundland =America/St_Johns
+Canada/Pacific =America/Vancouver
+Canada/Saskatchewan =America/Regina
+Canada/Yukon =America/Whitehorse
+Chile/Continental =America/Santiago
+Chile/EasterIsland =Pacific/Easter
+Cuba =America/Havana
+EET =Europe/Athens
+EST =America/Panama
+Egypt =Africa/Cairo
+Eire =Europe/Dublin
+Europe/Amsterdam 52.37 4.90 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Andorra 42.50 1.52 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Astrakhan 46.35 48.05 <+04>-4
+Europe/Athens 37.97 23.72 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Belfast =Europe/London
+Europe/Belgrade 44.83 20.50 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Berlin 52.50 13.37 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Bratislava 48.15 17.12 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Brussels 50.83 4.33 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Bucharest 44.43 26.10 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Budapest 47.50 19.08 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Busingen 47.70 8.68 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Chisinau 47.00 28.83 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Copenhagen 55.67 12.58 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Dublin 53.33 -6.25 GMT0IST,M3.5.0/1,M10.5.0
+Europe/Gibraltar 36.13 -5.35 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Guernsey 49.45 -2.53 GMT0BST,M3.5.0/1,M10.5.0
+Europe/Helsinki 60.17 24.97 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Isle_of_Man 54.15 -4.47 GMT0BST,M3.5.0/1,M10.5.0
+Europe/Istanbul 41.02 28.97 <+03>-3
+Europe/Jersey 49.18 -2.10 GMT0BST,M3.5.0/1,M10.5.0
+Europe/Kaliningrad 54.72 20.50 EET-2
+Europe/Kiev =Europe/Kyiv
+Europe/Kirov 58.60 49.65 MSK-3
+Europe/Kyiv 50.43 30.52 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Lisbon 38.72 -9.13 WET0WEST,M3.5.0/1,M10.5.0
+Europe/Ljubljana 46.05 14.52 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/London 51.50 -0.12 GMT0BST,M3.5.0/1,M10.5.0
+Europe/Luxembourg 49.60 6.15 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Madrid 40.40 -3.68 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Malta 35.90 14.52 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Mariehamn 60.10 19.95 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Minsk 53.90 27.57 <+03>-3
+Europe/Monaco 43.70 7.38 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Moscow 55.75 37.62 MSK-3
+Europe/Nicosia =Asia/Nicosia
+Europe/Oslo 59.92 10.75 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Paris 48.87 2.33 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Podgorica 42.43 19.27 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Prague 50.08 14.43 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Riga 56.95 24.10 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Rome 41.90 12.48 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Samara 53.20 50.15 <+04>-4
+Europe/San_Marino 43.92 12.47 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Sarajevo 43.87 18.42 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Saratov 51.57 46.03 <+04>-4
+Europe/Simferopol 44.95 34.10 MSK-3
+Europe/Skopje 41.98 21.43 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Sofia 42.68 23.32 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Stockholm 59.33 18.05 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Tallinn 59.42 24.75 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Tirane 41.33 19.83 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Tiraspol =Europe/Chisinau
+Europe/Ulyanovsk 54.33 48.40 <+04>-4
+Europe/Uzhgorod =Europe/Kyiv
+Europe/Vaduz 47.15 9.52 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Vatican 41.90 12.45 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Vienna 48.22 16.33 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Vilnius 54.68 25.32 EET-2EEST,M3.5.0/3,M10.5.0/4
+Europe/Volgograd 48.73 44.42 MSK-3
+Europe/Warsaw 52.25 21.00 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Zagreb 45.80 15.97 CET-1CEST,M3.5.0,M10.5.0/3
+Europe/Zaporozhye =Europe/Kyiv
+Europe/Zurich 47.38 8.53 CET-1CEST,M3.5.0,M10.5.0/3
+GB =Europe/London
+GB-Eire =Europe/London
+HST =Pacific/Honolulu
+Hongkong =Asia/Hong_Kong
+Iceland =Africa/Abidjan
+Indian/Antananarivo -18.92 47.52 EAT-3
+Indian/Chagos -7.33 72.42 <+06>-6
+Indian/Christmas -10.42 105.72 <+07>-7
+Indian/Cocos -12.17 96.92 <+0630>-6:30
+Indian/Comoro -11.68 43.27 EAT-3
+Indian/Kerguelen -49.35 70.22 <+05>-5
+Indian/Mahe -4.67 55.47 <+04>-4
+Indian/Maldives 4.17 73.50 <+05>-5
+Indian/Mauritius -20.17 57.50 <+04>-4
+Indian/Mayotte -12.78 45.23 EAT-3
+Indian/Reunion -20.87 55.47 <+04>-4
+Iran =Asia/Tehran
+Israel =Asia/Jerusalem
+Jamaica =America/Jamaica
+Japan =Asia/Tokyo
+Kwajalein =Pacific/Kwajalein
+Libya =Africa/Tripoli
+MET =Europe/Brussels
+MST =America/Phoenix
+Mexico/BajaNorte =America/Tijuana
+Mexico/BajaSur =America/Mazatlan
+Mexico/General =America/Mexico_City
+NZ =Pacific/Auckland
+NZ-CHAT =Pacific/Chatham
+Navajo =America/Denver
+PRC =Asia/Shanghai
+Pacific/Apia -13.83 -171.73 <+13>-13
+Pacific/Auckland -36.87 174.77 NZST-12NZDT,M9.5.0,M4.1.0/3
+Pacific/Bougainville -6.22 155.57 <+11>-11
+Pacific/Chatham -43.95 -176.55 <+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45
+Pacific/Chuuk 7.42 151.78 <+10>-10
+Pacific/Easter -27.15 -109.43 <-06>6<-05>,M9.1.6/22,M4.1.6/22
+Pacific/Efate -17.67 168.42 <+11>-11
+Pacific/Enderbury =Pacific/Kanton
+Pacific/Fakaofo -9.37 -171.23 <+13>-13
+Pacific/Fiji -18.13 178.42 <+12>-12
+Pacific/Funafuti -8.52 179.22 <+12>-12
+Pacific/Galapagos -0.90 -89.60 <-06>6
+Pacific/Gambier -23.13 -134.95 <-09>9
+Pacific/Guadalcanal -9.53 160.20 <+11>-11
+Pacific/Guam 13.47 144.75 ChST-10
+Pacific/Honolulu 21.30 -157.85 HST10
+Pacific/Johnston =Pacific/Honolulu
+Pacific/Kanton -2.78 -171.72 <+13>-13
+Pacific/Kiritimati 1.87 -157.33 <+14>-14
+Pacific/Kosrae 5.32 162.98 <+11>-11
+Pacific/Kwajalein 9.08 167.33 <+12>-12
+Pacific/Majuro 7.15 171.20 <+12>-12
+Pacific/Marquesas -9.00 -139.50 <-0930>9:30
+Pacific/Midway 28.22 -177.37 SST11
+Pacific/Nauru -0.52 166.92 <+12>-12
+Pacific/Niue -19.02 -169.92 <-11>11
+Pacific/Norfolk -29.05 167.97 <+11>-11<+12>,M10.1.0,M4.1.0/3
+Pacific/Noumea -22.27 166.45 <+11>-11
+Pacific/Pago_Pago -14.27 -170.70 SST11
+Pacific/Palau 7.33 134.48 <+09>-9
+Pacific/Pitcairn -25.07 -130.08 <-08>8
+Pacific/Pohnpei 6.97 158.22 <+11>-11
+Pacific/Ponape =Pacific/Guadalcanal
+Pacific/Port_Moresby -9.50 147.17 <+10>-10
+Pacific/Rarotonga -21.23 -159.77 <-10>10
+Pacific/Saipan 15.20 145.75 ChST-10
+Pacific/Samoa =Pacific/Pago_Pago
+Pacific/Tahiti -17.53 -149.57 <-10>10
+Pacific/Tarawa 1.42 173.00 <+12>-12
+Pacific/Tongatapu -21.13 -175.20 <+13>-13
+Pacific/Truk =Pacific/Port_Moresby
+Pacific/Wake 19.28 166.62 <+12>-12
+Pacific/Wallis -13.30 -176.17 <+12>-12
+Pacific/Yap =Pacific/Port_Moresby
+Poland =Europe/Warsaw
+Portugal =Europe/Lisbon
+ROC =Asia/Taipei
+ROK =Asia/Seoul
+Singapore =Asia/Singapore
+Turkey =Europe/Istanbul
+US/Alaska =America/Anchorage
+US/Aleutian =America/Adak
+US/Arizona =America/Phoenix
+US/Central =America/Chicago
+US/East-Indiana =America/Indiana/Indianapolis
+US/Eastern =America/New_York
+US/Hawaii =Pacific/Honolulu
+US/Indiana-Starke =America/Indiana/Knox
+US/Michigan =America/Detroit
+US/Mountain =America/Denver
+US/Pacific =America/Los_Angeles
+US/Samoa =Pacific/Pago_Pago
+W-SU =Europe/Moscow
+WET =Europe/Lisbon

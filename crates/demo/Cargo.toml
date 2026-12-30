@@ -1,0 +1,16 @@
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2024"
+description = "A pretend home: speakers, music, a voice and an update, so the shell has something to talk to"
+
+[features]
+# Two pictures for its weather, 518 KB.
+skies = []
+
+[dependencies]
+gfx = { path = "../gfx" }
+shell = { path = "../shell" }
+
+[lints]
+workspace = true

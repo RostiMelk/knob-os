@@ -1,0 +1,16 @@
+[build]
+target = "xtensa-esp32s3-none-elf"
+target-dir = "../../target/knob"
+
+[target.xtensa-esp32s3-none-elf]
+rustflags = ["-C", "link-arg=-nostartfiles", "-C", "link-arg=-Tlinkall.x"]
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]
+
+[env]
+# As in the simulator's model of the chip.
+ESP_HAL_CONFIG_DATA_CACHE_SIZE = "32KB"
+ESP_HAL_CONFIG_DATA_CACHE_LINE_SIZE = "64B"
+ESP_HAL_CONFIG_INSTRUCTION_CACHE_SIZE = "32KB"

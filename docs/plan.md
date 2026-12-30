@@ -1,0 +1,203 @@
+# Plan: from one app per knob to a knob with apps
+
+## Where this stands
+
+| Part | State |
+| --- | --- |
+| Simulator, renderer, launcher, five apps and a speaker module, manifests | Works in the simulator and browser |
+| Web page for choosing apps | Works, but can't flash |
+| Running on a knob, Wi-Fi, setup with a phone | Works: `./try-on-knob.sh`. Not tried yet: joining from a real phone, and a knob that knows no network |
+| Sonos | Shows rooms, groups, songs and covers. Playing, grouping and the timer's sound haven't been tried on real speakers |
+| Clock and weather at rest | Works on a knob, with real time and weather |
+| Spotify sign-in and playlists | Written and tested against made-up answers. The code and its page work on a knob. Nobody has signed in yet, and no playlist has played on a real speaker |
+| Voice, updates | Pretend, in `crates/demo`. To be written in Rust; the [radio firmware's C++](https://github.com/RostiMelk/knob/tree/main/components) shows what the devices expect |
+
+## Rust, not Blood
+
+Checked on 29 December 2026.
+
+- Blood has been public for under three weeks. It calls itself early pre-alpha, promises no compatibility between versions, and says not to use its TLS in production. The knob needs TLS for Spotify, the assistant and updates.
+- The official compiler doesn't support the ESP32-S3. [Community forks do](https://github.com/anomalyco/blood/issues/3561), also on real boards, each with its own patches to the compiler.
+- It wouldn't be faster. Both compile through LLVM, and the loops that matter are hand-written assembly either way. In [blood-esp's own measurements](https://github.com/nskier/blood-esp) tuned Rust and Blood are within 1%.
+
+**What Blood does better is checking.** Property tests, a model checker and refinement types come with the language. Its ownership checker has known gaps, though, and its `requires` and `ensures` run with the program; they aren't proofs. Rust gets close with separate tools: [Kani](https://github.com/model-checking/kani) proves things about Rust code for every input within a bound. That suits `crates/shell` and `crates/gfx`, which do no I/O.
+
+The renderer sits behind a small C interface, so trying Blood later means replacing one library. Look again once the S3 is in an official release.
+
+## How it draws
+
+The screen takes 10.4 ms to send in full, so at 60 frames a second there are 19 processor cycles per pixel. That rules out drawing everything every frame.
+
+1. Each frame, the app describes the whole screen as a list of shapes.
+2. The engine compares the list with the last one and finds the boxes that changed.
+3. Those are cut into tiles, trimmed to the round glass, and drawn in fast internal memory. One tile is drawn while the previous one is sent.
+4. Fills, blends, copies and glass use the S3's vector instructions, eight pixels at a time.
+
+### Without tearing
+
+The panel's sync wire isn't connected, so the chip can't see where a refresh is. It can set it, though: how many lines the panel rests between refreshes takes effect when the next one starts. The firmware asks for a long rest just before each of its own frames is due and a short one just after, 60 times a second. The panel then falls in step with it by itself.
+
+It refreshes from the bottom of the picture up. Tiles go out in the same order, each once the panel has passed that part, which leaves it a whole refresh to arrive.
+
+Lines have to take 43 µs (`0x37` in register C2). Faster ones leave the left of the screen black.
+
+Slow one-off work is spread out. Blurring what's behind a sheet takes about 25 ms, so it starts when a finger lands and is ready before the sheet moves.
+
+### Modeled times
+
+Milliseconds for the slowest frame. The budget is 16.7. "First version" is this renderer before optimizing, not the LVGL firmware, and some scenarios changed slightly in between.
+
+| Scenario | First version | Now |
+| --- | --- | --- |
+| Browsing stations | 21.2 | 12.4 |
+| Starting a station | 20.1 | 12.6 |
+| Volume | 16.6 | 9.1 |
+| Launcher | 22.2 | 14.0 |
+| Opening an app | 43.8 | 12.1 |
+| Rooms sheet | 36.6 | 14.0 |
+| Assistant | 35.9 | 10.5 |
+| Timer ringing | 47.1 | 14.8 |
+| Spotify | 14.8 | 12.0 |
+| Settings | 11.1 | 11.1 |
+
+The slowest of these is 15.2 ms, with long names and six rooms. That's a 9% margin, and real Wi-Fi traffic could use it up. Then a frame arrives late; nothing breaks.
+
+People aren't as careful as those scenarios. In 48 rounds of random, impatient use, 7 of about 16,700 frames are late, by up to 7 ms. They come from pulling up the speakers while stations still glide, and from starting a station mid-glide.
+
+When nothing happens the chip can sleep, also with a station playing. A song wakes it once a second.
+
+## Look
+
+The design is the LVGL radio's, so both feel like one product. Every screen is built from [`stage.rs`](../crates/shell/src/stage.rs):
+
+- One layout: a small pill on top, a 120 px tile, a title and two quieter lines. Moving between apps, only the content changes.
+- Tiles have an iOS icon's outline. Rows are pills, and round marks show what's chosen.
+- Volume runs around the edge from lower left to lower right. The timer and updates use sixty marks.
+- The background is a dark shade of whatever is playing, in every app.
+
+The font differs. The radio uses Apple's San Francisco, which can't be released with this. This uses Google Sans Flex, with rounded numerals for the big times.
+
+## Apps
+
+This follows Pebble: one app on screen, and a small set of shared services for what outlives it.
+
+- **Services** hold playback, the timer, the assistant and the system state. A timer keeps running, and rings, whatever app is open.
+- **Abilities** connect apps that don't know each other. Radio needs `streams`; Sonos gives it. A different speaker app could give it instead. Sonos has no screen of its own (`screen = false`): what plays shows in the app that plays it, and the speakers are behind the pill on top of every app.
+- **Manifests** say what an app is called, needs and asks for. The assistant's tools come from them too, so it can only do what's installed.
+
+### Installing means switching on
+
+Every knob gets the same firmware, plus a stored list such as `radio,sonos,timer`. Changing apps changes the list, with no reflash.
+
+The alternative is loading apps as separate files, as Flipper Zero does or through WebAssembly. That lets strangers publish apps, but it costs memory, a stable interface to maintain and a security boundary. The apps' interface code and pictures come to about 0.7 MB of a 3.5 MB slot, so there's no space reason to do it. The manifests leave the door open.
+
+## Setting up a knob from the browser
+
+1. Choose apps on the page.
+2. Plug in the knob and press Install. [ESP Web Tools](https://esphome.github.io/esp-web-tools/) flashes over USB, in Chrome and Edge only.
+3. Type the Wi-Fi password on the page. [Improv](https://www.improv-wifi.com/serial/) sends it over the same cable.
+4. The page sends the app list and settings, such as the Spotify token.
+
+**The cable matters.** This board has two chips behind one USB-C port, and which one you reach depends on which way up the plug is. The page has to check for an ESP32-S3 before writing, and otherwise say "Flip the plug over and try again."
+
+Without a computer, the knob does it with a phone.
+
+### First start on the knob
+
+1. **Wi-Fi.** Turn to a network and tap it. One that's open, or that the knob knows, needs nothing more. For a password the knob shows a QR code, which joins the phone to the knob's own network, and the page there asks for just that. Settings, Wi-Fi leads to the same list.
+2. **Speaker.** The knob lists what it finds. Turn and tap.
+3. **Try it.** Turn, swipe up, swipe down, hold, each once. Skippable.
+
+The code is black on white with a clear edge because phones have to read it. Rounder squares in its corners, or loose dots around it, made it harder to scan in simulated camera pictures.
+
+Spotify isn't part of it. The Spotify app shows its own QR code until someone has signed in. Songs playing on a Sonos speaker need no sign-in, because the speaker itself says what's on.
+
+### Signing in to Spotify
+
+1. Scan the code. It leads to `http://<knob>/spotify`, so the phone has to be on the same Wi-Fi.
+2. The first time, that page asks for a Client ID and explains how to get one. After that it goes to Spotify.
+3. Spotify only sends people back to an https address. That's [`docs/callback`](callback/index.html), which has a button to the knob and is published with GitHub Pages. The Spotify app has to list its address. Set `SPOTIFY_RETURN` while building to use another than `https://rostimelk.github.io/knob-os/callback/`.
+4. The knob keeps a token for each person, up to five, and may only read playlists. It's in flash, unencrypted, like the Wi-Fi password.
+
+Everyone's playlists are in one row, 16 at most, taking turns. With more than one person each says whose it is. The last one lets someone else sign in. Nobody can sign out on the knob yet; removing it on spotify.com works.
+
+The speakers play a playlist with the Spotify account linked in the Sonos app. So a private playlist of someone else may not play, and without Spotify there the knob says "Add Spotify in the Sonos app". A playlist replaces what was queued.
+
+**Spotify's limits decide who this can be for.** An app in development mode allows five people, each added by hand, and its owner needs Premium. One shared client ID works for a household. Anyone else has to make their own.
+
+## Updates
+
+[Another knob of ours](https://github.com/RostiMelk/knob/tree/main/apps/kaffi) already updates over Wi-Fi, and the partitions already have two slots.
+
+1. The knob checks for a version and shows it in Settings. Nothing installs by itself.
+2. It downloads into the unused slot, checks it, and restarts.
+3. The new version has to draw a frame and reach Wi-Fi before it marks itself good. If it doesn't, the old one comes back.
+
+Updates should be signed before anyone else uses this. That's a one-way switch on each chip, so it needs a decision first.
+
+## Getting there
+
+Each step leaves the shipping firmware working.
+
+1. **Measure on a knob.** A test app that runs the renderer and plays the scenarios. Compare real cycle counts with the model. *Everything after this depends on the result.*
+2. **Wi-Fi, storage and updates in Rust**, then **Sonos and Radio**. That makes a complete knob without LVGL or our C++.
+3. **Timer, assistant and Spotify**, one at a time.
+4. **Installed list and rollback.**
+5. **Installer page**, once there's firmware worth flashing.
+
+### No C++ of ours, but whose code underneath?
+
+Espressif's Wi-Fi driver is a closed library whatever we write. What goes around it is a choice, and step 1 should measure both:
+
+| | Rust on ESP-IDF (`esp-idf-svc`) | Rust alone (`esp-hal`, `esp-radio`) |
+| --- | --- | --- |
+| Wi-Fi, TLS, updates | Espressif's C code, long in use | `esp-radio` 1.0 is a release candidate, and TLS needs a separate choice |
+| Memory and scheduling | FreeRTOS decides | Ours to decide |
+
+The screen doesn't wait for either: the network gets the other core. The gain is memory, one language, and checks across all of it.
+
+## Keep what works on the wall
+
+The person this is for likes how the LVGL radio works day to day, so that's what a knob does when left alone:
+
+- **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after 20 seconds without a touch, or a minute if something is paused. A running timer shows instead.
+- **It wakes** with a tap or three clicks of the knob. One click only nudges the numerals, so bumping it does nothing. A swipe sideways changes between clock and weather; up and down do what they always do.
+- **When something plays**, from the radio or from Spotify, it goes to that app. Nobody has to open the right one first. A TV doesn't count.
+- **The light** goes from 80% to 10% after 20 seconds, but not while a timer runs.
+- **The colors** follow the sun: morning, day, evening, and a dim blue at night and from 23 to 5.
+
+The time comes from `time.cloudflare.com` or `pool.ntp.org`. The weather comes from [MET Norway](https://api.met.no/) (CC BY 4.0) every half hour, for the city the time zone is named after. A phone tells the knob its time zone while it sets up Wi-Fi; until then it's Oslo. Nobody can change it afterwards yet.
+
+`crates/house/src/zones.txt` keeps each zone's current rule, not its history. That's an hour off in Cuba in the winter of 2026, which stays on summer time that once.
+
+Servers have to prove who they are, against the 14 authorities in `crates/knob/src/roots.pem`. The dates on certificates aren't checked.
+
+## What the Sonos code has to get right
+
+Two bugs people met in the LVGL radio. The interface already handles its half, with tests in `crates/shell/tests`.
+
+**A song paused long ago kept the radio in Spotify mode.** After five minutes the screen goes back to the radio (`on_external_idle_timeout` in [its `ui.cpp`](https://github.com/RostiMelk/knob/blob/main/apps/radio/main/ui/ui.cpp)). But the speaker still says "paused, Spotify", and the next poll puts it straight back. If the song was already paused when the knob connected, the five minutes never start. Here:
+
+- No app has a mode another app can switch. Radio always offers its stations.
+- Saying the same `Event::Track` again changes nothing, so polling can't undo anything.
+- When a speaker has nothing left to resume, send `State::Stopped`.
+
+**The timer and the assistant weren't heard with the speaker in a group.** Not yet reproduced. The timer code does aim at the group's coordinator, and its tests pass, but it replaces what the group plays, tries once, and tells nobody when that fails. The assistant plays through the knob's own audio output and never through Sonos, in a group or not. Here:
+
+- `Action::Ring` lists every room. Play the sound on each speaker by itself, as a clip over the music, not as the group's stream. That also leaves the music alone.
+- If no speaker takes it, send `Event::Unheard`. The alarm then says "Ringing only here", and the knob keeps buzzing.
+- Spoken answers should go to the same speakers, the same way. The answer is always on screen too.
+- Test with one room, a group, a member that isn't the coordinator, a stereo pair and a TV speaker.
+
+## Open questions
+
+- **Internal memory.** The interface uses 156 KB of the chip's 512 KB. Voice, TLS and Wi-Fi also want internal memory, and running them together is untested. The glass effects' 82 KB would be the first to cut.
+- **Station logos and the Sonos and Spotify names** need a look before others use this.
+
+## Sources
+
+- Blood: [the compiler](https://github.com/anomalyco/blood), [blood-esp](https://github.com/nskier/blood-esp)
+- Inspiration: [glass on an ESP32](https://x.com/localghost/status/2137408538947580364), [blood on an ESP32](https://x.com/gacskier/status/2137230890598318530)
+- Chip timings: [ESP-DSP benchmarks](https://docs.espressif.com/projects/esp-dsp/en/latest/esp32/esp-dsp-benchmarks.html)
+- App models: [PebbleOS](https://github.com/coredevices/pebbleos)
+- Installing: [ESP Web Tools](https://esphome.github.io/esp-web-tools/), [Improv](https://www.improv-wifi.com/serial/)

@@ -1,0 +1,608 @@
+//! The look every screen shares: where things go, how loud text is, and the
+//! few parts they're all built from.
+//!
+//! ```text
+//!   the bezel   volume
+//!   y  68       where it plays
+//!     162       a 120 px tile
+//!     250       title
+//!     279       a line about it
+//!     305       how far along: "4 / 12"
+//!     342       the bar to swipe up from
+//! ```
+//!
+//! It's the layout of the LVGL radio, so that the two feel like one product.
+
+use gfx::{Align, Arc, Code, Image, List, Rect, W, rgb};
+
+use crate::anim::{Spring, coast, lerp};
+use crate::app::Ability;
+use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, TEXT_16, TEXT_18, TEXT_22, TITLE_28};
+use crate::services::{Action, Haptic, Playback, Services, Source, State};
+use crate::text::{Str, fit};
+use crate::{BLACK, FLICK, WHITE};
+
+pub const TILE: i32 = 120;
+pub const TILE_Y: i32 = 162;
+const PILL_Y: i32 = 68;
+pub const PILL_TEXT: i32 = 172;
+const TITLE_Y: i32 = 250;
+const LINE_Y: i32 = 279;
+const DETAIL_Y: i32 = 305;
+/// In the gap at the bottom of the volume, and inside the sixty marks.
+/// How far out the bar at the bottom runs, along the edge of the glass.
+pub const BAR_R: i32 = 170;
+pub const BAR_IN_TICKS_R: i32 = 128;
+pub const CLOCK_Y: i32 = 172;
+const MID: i32 = W / 2;
+pub const SHEET_RADIUS: i32 = 36;
+
+// Colors with a meaning. Everything else is white over the backdrop.
+pub const ORANGE: u16 = rgb(0xff9f0a);
+pub const GREEN: u16 = rgb(0x30d158);
+pub const RED: u16 = rgb(0xff453a);
+const THIN: u16 = rgb(0xffdaff);
+/// Behind everything when nothing plays.
+pub const PLAIN: u16 = rgb(0x101010);
+
+/// How strong white text is, of 32.
+pub const SOFT: u32 = 26;
+pub const QUIET: u32 = 20;
+pub const FAINT: u32 = 15;
+
+/// One line of text around the middle of the screen, `y` being its own middle.
+pub fn line(l: &mut List, y: i32, font: gfx::Font, text: &str, color: u16, alpha: u32) {
+    l.text_at(MID, y - font.line_height() / 2, Align::Center, font, text, color, alpha);
+}
+
+pub fn icon(l: &mut List, x: i32, y: i32, font: gfx::Font, icon: &str, color: u16, alpha: u32) {
+    l.text_at(x, y - font.line_height() / 2, Align::Center, font, icon, color, alpha);
+}
+
+/// What the tile above it is.
+pub fn caption(l: &mut List, title: &str, about: &str) {
+    line(l, TITLE_Y, TITLE_28, fit(&TITLE_28, title, 280).as_str(), WHITE, 32);
+    line(l, LINE_Y, TEXT_16, fit(&TEXT_16, about, 250).as_str(), WHITE, QUIET);
+}
+
+/// What's left on the timer, under what an app shows. Says whether there is one.
+pub fn countdown(l: &mut List, s: &Services) -> bool {
+    let t = &s.timer;
+    if t.left > 0 {
+        let mut left = Str::<16>::new();
+        left.clock(t.seconds_left());
+        let (color, alpha) = if t.running { (ORANGE, 32) } else { (WHITE, FAINT) };
+        line(l, DETAIL_Y, TEXT_16, left.as_str(), color, alpha);
+    }
+    t.left > 0
+}
+
+pub fn detail(l: &mut List, text: &str) {
+    line(l, DETAIL_Y, TEXT_16, text, WHITE, FAINT);
+}
+
+/// A title with small print over two lines.
+pub fn note(l: &mut List, y: i32, title: &str, lines: [&str; 2]) {
+    line(l, y, TITLE_28, fit(&TITLE_28, title, 280).as_str(), WHITE, 32);
+    line(l, y + 32, TEXT_16, lines[0], WHITE, QUIET);
+    line(l, y + 53, TEXT_16, lines[1], WHITE, QUIET);
+}
+
+/// A thin layer of white. Colors on this screen have one more bit of green, so
+/// the thinnest layers need less of it to come out white.
+fn veil(l: &mut List, rect: Rect, radius: i32, alpha: u32) {
+    l.round(rect, radius, if alpha < 6 { THIN } else { WHITE }, alpha);
+}
+
+/// On top, small: where something plays, or what.
+pub fn pill(l: &mut List, icon: &str, label: &str) {
+    let label = fit(&TEXT_16, label, PILL_TEXT);
+    let text = TEXT_16.measure(label.as_str());
+    let x = MID - (text + 23) / 2;
+    veil(l, Rect::sized(x - 11, PILL_Y - 15, text + 23 + 23, 30), 15, 3);
+    l.text_at(x, PILL_Y - 9, Align::Left, ICONS_18, icon, WHITE, SOFT);
+    l.text_at(x + 23, PILL_Y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, label.as_str(), WHITE, SOFT);
+}
+
+/// At the bottom of every app: swipe up from here for the others.
+/// It follows the glass, `r` px from the middle.
+pub fn bar(l: &mut List, r: i32, shown: f32) {
+    const LONG: i32 = 60;
+    let alpha = (shown * 12.0) as u32;
+    if alpha > 0 {
+        let sweep = LONG * 10430 / r;
+        let arc = Arc { outer: r * 16 + 40, inner: r * 16 - 40, start: (32768 - sweep / 2) as u16, sweep: sweep as u32, aside: (0, 0) };
+        l.arc(arc, WHITE, alpha);
+    }
+}
+
+pub fn on_bar(x: i32, y: i32) -> bool {
+    (x - MID).abs() < 70 && y > MID + BAR_R - 26
+}
+
+pub fn on_pill(x: i32, y: i32) -> bool {
+    (x - MID).abs() < 120 && y < TILE_Y - TILE / 2 - 8
+}
+
+/// Let go in the direction it was moved, at speed. In px, and px per second.
+pub fn flicked(moved: f32, speed: f32) -> bool {
+    moved.abs() > 16.0 && speed * moved.signum() > FLICK
+}
+
+/// A row of tiles to turn through, or to slide with a finger.
+pub struct Carousel {
+    /// Which is in the middle. Not wrapped, so it can go round either way.
+    pub at: Spring,
+    grabbed: Option<f32>,
+}
+
+impl Carousel {
+    pub const fn new() -> Carousel {
+        Carousel { at: Spring::new(0.0, 26.0), grabbed: None }
+    }
+
+    pub fn jump(&mut self, to: i32) {
+        self.at.jump(to as f32);
+    }
+
+    pub fn by(&mut self, by: i32) {
+        self.at.to += by as f32;
+    }
+
+    /// The tiles got other numbers, `by` higher. Nothing moves on screen.
+    pub fn shift(&mut self, by: i32) {
+        self.at.at += by as f32;
+        self.at.to += by as f32;
+        self.grabbed = self.grabbed.map(|from| from + by as f32);
+    }
+
+    pub fn drag(&mut self, dx: i32, gap: f32) {
+        let from = *self.grabbed.get_or_insert(self.at.at);
+        self.at.jump(from - dx as f32 / gap);
+    }
+
+    /// Coasts on at `speed`, px per second, but no further than `reach` tiles.
+    pub fn drop(&mut self, speed: f32, gap: f32, reach: f32) {
+        let Some(from) = self.grabbed.take() else { return };
+        let moved = (from - self.at.at) * gap;
+        let mut target = self.at.at + coast(-speed / gap);
+        // However short a flick, it goes one further.
+        if flicked(moved, speed) && (target - from).abs() < 0.5 {
+            target = from - moved.signum();
+        }
+        let target = target.clamp(from - reach, from + reach);
+        let speed = -speed / gap;
+        self.at.to = floor(target + 0.5) as f32;
+        self.at.speed = speed;
+    }
+
+    pub fn held(&self) -> bool {
+        self.grabbed.is_some()
+    }
+
+    /// What it points at, not where the glide has got to.
+    pub fn points_at(&self) -> i32 {
+        if self.held() { floor(self.at.at + 0.5) } else { self.at.to as i32 }
+    }
+
+    pub fn step(&mut self, dt: u32) -> bool {
+        !self.held() && self.at.step(dt)
+    }
+}
+
+/// Which way a tap at `x` was from the tile in the middle, if it wasn't on it.
+pub fn beside(x: i32) -> Option<i32> {
+    let side = x - MID;
+    (side.abs() > TILE / 2 + 8).then_some(side.signum())
+}
+
+/// Tiles in a row, `at` in the middle and full size. `gap` apart, and `small`
+/// of their size once they're a whole place away.
+pub fn tiles(l: &mut List, at: f32, gap: f32, small: f32, press: f32, tile: impl Fn(i32) -> Option<Image>) {
+    let base = floor(at);
+    for i in base - 1..=base + 2 {
+        let away = i as f32 - at;
+        let far = away.abs().min(1.0);
+        let x = MID as f32 + away * gap;
+        let mut size = TILE as f32 * lerp(1.0, small, far);
+        let Some(image) = tile(i) else { continue };
+        if x + size / 2.0 < 0.0 || x - size / 2.0 > W as f32 {
+            continue;
+        }
+        if far < 0.5 {
+            size = pressed(size, press);
+        }
+        l.scaled((x * 16.0) as i32, TILE_Y * 16, (size * 16.0) as i32, image, lerp(32.0, 15.0, far) as u32);
+    }
+}
+
+/// Just the one.
+pub fn tile(l: &mut List, press: f32, image: Image) {
+    tiles(l, 0.0, W as f32, 1.0, press, |i| (i == 0).then_some(image));
+}
+
+/// A dot of a code for phones, and the white around it.
+pub const PITCH: i32 = 5;
+pub const MARGIN: i32 = 3 * PITCH;
+
+/// `y` is its middle.
+pub fn code_dots(l: &mut List, code: &'static Code, y: i32, alpha: u32) {
+    let side = code.side as i32 * PITCH;
+    l.code((W - side) / 2, y - side / 2, PITCH, code, BLACK, alpha);
+    // One corner inside another, all around the same point.
+    let far = side / 2 - 7 * PITCH / 2;
+    for (dx, dy) in [(-far, -far), (far, -far), (-far, far)] {
+        for (dots, round, color) in [(7, 5, BLACK), (5, 2, WHITE), (3, 3, BLACK)] {
+            let side = dots * PITCH;
+            l.round(Rect::sized(W / 2 + dx - side / 2, y + dy - side / 2, side, side), round, color, alpha);
+        }
+    }
+}
+
+const CARD_Y: i32 = 142;
+
+/// On a white card, where a tile would be.
+pub fn code(l: &mut List, code: &'static Code) {
+    let half = code.side as i32 * PITCH / 2 + MARGIN;
+    l.round(Rect::sized(W / 2 - half, CARD_Y - half, half * 2, half * 2), 20, WHITE, 32);
+    code_dots(l, code, CARD_Y, 32);
+}
+
+pub fn code_caption(l: &mut List, title: &str, about: &str) {
+    line(l, 256, assets::TITLE_28, title, WHITE, 32);
+    line(l, 284, assets::TEXT_16, about, WHITE, QUIET);
+}
+
+/// On a tile that would play if it were tapped.
+pub fn play_badge(l: &mut List) {
+    l.round(Rect::sized(MID - 26, TILE_Y - 26, 52, 52), 26, BLACK, 19);
+    icon(l, MID + 1, TILE_Y, ICONS_26, assets::PLAY, WHITE, 32);
+}
+
+/// Pictures give a little under the finger.
+fn pressed(size: f32, press: f32) -> f32 {
+    // Whole pixels, or every step of it would redraw the picture.
+    (size - size * 0.04 * press) as i32 as f32
+}
+
+fn floor(v: f32) -> i32 {
+    (v + 1000.0) as i32 - 1000
+}
+
+/// What's on and how it's doing. While the volume turns, the number takes that
+/// line at once.
+pub fn playing(l: &mut List, p: &Playback) {
+    let mut volume = Str::<16>::new();
+    let about = match p.state {
+        _ if p.turning => {
+            volume.push("Volume ");
+            volume.number(p.volume as u32);
+            volume.as_str()
+        }
+        State::Stopped => "Tap to choose",
+        State::Loading => "Loading…",
+        State::Paused => "Paused",
+        State::Playing if p.by.is_empty() => if p.source == Source::Spotify { "Playing" } else { "Live" },
+        State::Playing => p.by.as_str(),
+    };
+    caption(l, p.title.as_str(), about);
+}
+
+/// Which one of how many, for few enough to count at a glance.
+pub fn dots(l: &mut List, count: usize, at: usize) {
+    let x = MID - (count as i32 - 1) * 8;
+    for i in 0..count {
+        let alpha = if i == at { 32 } else { 10 };
+        l.round(Rect::sized(x + i as i32 * 16 - 3, DETAIL_Y - 3, 7, 7), 3, WHITE, alpha);
+    }
+}
+
+pub struct Button {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+}
+
+impl Button {
+    pub fn holds(&self, x: i32, y: i32) -> bool {
+        // Fingers are wider than what they aim for.
+        (x - self.x).abs() <= self.w / 2 + 4 && (y - self.y).abs() <= 28
+    }
+
+    fn rect(&self) -> Rect {
+        Rect::sized(self.x - self.w / 2, self.y - 20, self.w, 40)
+    }
+
+    pub fn draw(&self, l: &mut List, icon: &str, text: &str, solid: Option<u16>) {
+        let rect = self.rect();
+        match solid {
+            Some(color) => l.round(rect, 20, color, 32),
+            None => veil(l, rect, 20, 6),
+        }
+        self.write(l, icon, text, if solid.is_some() { BLACK } else { WHITE });
+    }
+
+    fn write(&self, l: &mut List, icon: &str, text: &str, ink: u16) {
+        let lead = if icon.is_empty() { 0 } else { 22 };
+        let x = self.x - (TEXT_16.measure(text) + lead) / 2;
+        l.text_at(x, self.y - 9, Align::Left, ICONS_18, icon, ink, 32);
+        l.text_at(x + lead, self.y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, text, ink, 32);
+    }
+}
+
+/// Two answers to one question, the likely one on the right.
+pub const LEFT: Button = Button { x: MID - 52, y: 246, w: 92 };
+pub const RIGHT: Button = Button { x: MID + 52, y: 246, w: 92 };
+
+/// Where every sheet and page closes.
+pub const BACK: Button = Button { x: MID, y: 303, w: 96 };
+
+pub fn back(l: &mut List) {
+    BACK.draw(l, assets::BACK, "Back", None);
+}
+
+/// On top of a list.
+pub fn heading(l: &mut List, title: &str, hint: &str) {
+    line(l, 46, TEXT_22, title, WHITE, 32);
+    line(l, 72, TEXT_16, hint, WHITE, QUIET);
+}
+
+pub enum End {
+    Value(Str<48>),
+    Chosen(bool),
+}
+
+pub struct Row<'a> {
+    pub icon: &'a str,
+    pub name: &'a str,
+    pub end: End,
+}
+
+/// A list of pills. The knob moves through it, and a finger can go straight
+/// to any of them.
+pub struct Rows {
+    cursor: Spring,
+    /// Middle of the first one.
+    top: i32,
+    /// How many are on screen; the rest scrolls.
+    fits: usize,
+}
+
+const ROW: i32 = 58;
+const ROW_W: i32 = 240;
+
+impl Rows {
+    pub const fn new(top: i32, fits: usize) -> Rows {
+        Rows { cursor: Spring::new(0.0, 40.0), top, fits }
+    }
+
+    pub fn at(&self) -> usize {
+        self.cursor.to as usize
+    }
+
+    pub fn jump(&mut self, to: usize) {
+        self.cursor.jump(to as f32);
+    }
+
+    pub fn turn(&mut self, by: i32, count: usize, s: &mut Services) {
+        let to = (self.cursor.to + by as f32).clamp(0.0, count.max(1) as f32 - 1.0);
+        if to != self.cursor.to {
+            self.cursor.to = to;
+            s.act(Action::Haptic(Haptic::Tick));
+        }
+    }
+
+    pub fn tick(&mut self, dt: u32) -> bool {
+        self.cursor.step(dt)
+    }
+
+    /// There's more than fits on screen.
+    pub fn longer(&self, count: usize) -> bool {
+        count > self.fits
+    }
+
+    /// Follows a finger `dy` px from where it took hold, at `from`. Returns how
+    /// far past the top of the list it has pulled.
+    pub fn drag(&mut self, from: f32, dy: i32, count: usize) -> i32 {
+        let most = count.saturating_sub(self.fits) as f32;
+        let scroll = from - dy as f32 / ROW as f32;
+        if most > 0.0 && self.scroll(count) != scroll.clamp(0.0, most) {
+            self.cursor.jump(scroll.clamp(0.0, most) + (self.fits / 2) as f32);
+        }
+        (-scroll * ROW as f32).max(0.0) as i32
+    }
+
+    /// The finger let go, moving at `speed` px per second.
+    pub fn drop(&mut self, speed: f32, count: usize) {
+        let to = self.cursor.at - coast(speed) / ROW as f32;
+        self.cursor.to = floor(to.clamp(0.0, count.max(1) as f32 - 1.0) + 0.5) as f32;
+    }
+
+    pub fn scroll(&self, count: usize) -> f32 {
+        let most = count.saturating_sub(self.fits) as f32;
+        (self.cursor.at - (self.fits / 2) as f32).clamp(0.0, most)
+    }
+
+    /// The row under the finger.
+    pub fn tap(&mut self, y: i32, count: usize) -> Option<usize> {
+        let slot = (y - self.top + ROW / 2).div_euclid(ROW);
+        (0..self.fits.min(count) as i32).contains(&slot).then(|| {
+            self.cursor.to = (slot as f32 + self.scroll(count) + 0.5) as i32 as f32;
+            self.at()
+        })
+    }
+
+    pub fn draw<'a>(&self, l: &mut List, count: usize, row: impl Fn(usize) -> Row<'a>) {
+        let scroll = self.scroll(count);
+        // At the edge, how much of the list this is. It can't slide along.
+        if count > self.fits && l.offset.1 == 0 {
+            const LONG: f32 = 7000.0;
+            let bar = |from: f32, to: f32| Arc {
+                outer: 172 * 16,
+                inner: 167 * 16,
+                start: (16384.0 - LONG / 2.0 + from * LONG) as u16,
+                sweep: ((to - from) * LONG) as u32,
+                aside: (0, 0),
+            };
+            let all = count as f32;
+            l.arc(bar(0.0, 1.0), WHITE, 5);
+            l.arc(bar(scroll / all, (scroll + self.fits as f32) / all), WHITE, 26);
+        }
+        let last = self.fits as f32 - 1.0;
+        let more = (count as f32 - self.fits as f32 - scroll).clamp(0.0, 1.0);
+        let less = scroll.min(1.0);
+        for i in 0..count {
+            let slot = i as f32 - scroll;
+            // Gone half a row outside the list. The outermost ones are dimmed
+            // while there's more past them.
+            let out = (-slot).max(slot - last).max(0.0) * 2.0;
+            let edge = less * (1.0 - slot).clamp(0.0, 1.0) + more * (slot - last + 1.0).clamp(0.0, 1.0);
+            let seen = (1.0 - out) * (1.0 - edge.min(1.0) * 0.45);
+            if seen <= 0.03 {
+                continue;
+            }
+            let lit = 1.0 - (i as f32 - self.cursor.at).abs().min(1.0);
+            let y = self.top + (slot * ROW as f32) as i32;
+            let before = l.alpha;
+            l.alpha = (before as f32 * seen) as u8;
+            pill_row(l, y, lit, row(i));
+            l.alpha = before;
+        }
+    }
+}
+
+fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
+    let left = MID - ROW_W / 2;
+    veil(l, Rect::sized(left, y - 25, ROW_W, 50), 25, lerp(3.0, 7.0, lit) as u32);
+    let text = y - TEXT_18.line_height() / 2;
+    let ink = lerp(SOFT as f32, 32.0, lit) as u32;
+    let mut x = left + 22;
+    if !r.icon.is_empty() {
+        l.text_at(left + 18, y - 9, Align::Left, ICONS_18, r.icon, WHITE, ink);
+        x = left + 47;
+    }
+    let right = left + ROW_W;
+    match r.end {
+        End::Chosen(on) => {
+            l.text_at(x, text, Align::Left, TEXT_18, fit(&TEXT_18, r.name, right - 46 - x).as_str(), WHITE, ink);
+            if on {
+                l.round(Rect::sized(right - 38, y - 13, 26, 26), 13, WHITE, 32);
+                icon(l, right - 25, y, ICONS_18, assets::CHECK, BLACK, 32);
+            } else {
+                icon(l, right - 25, y, ICONS_26, assets::RING, WHITE, FAINT);
+            }
+        }
+        End::Value(v) => {
+            x += l.text_at(x, text, Align::Left, TEXT_18, r.name, WHITE, ink) + 12;
+            let v = fit(&TEXT_16, v.as_str(), right - 20 - x);
+            l.text_at(right - 20, y - TEXT_16.line_height() / 2, Align::Right, TEXT_16, v.as_str(), WHITE, QUIET);
+        }
+    }
+}
+
+/// Sixty marks around the edge, `lit` of them bright.
+pub fn ticks(l: &mut List, lit: f32, color: u16, alpha: u32) {
+    for (i, (x, y)) in assets::TICK_AT.iter().enumerate() {
+        let mark = [b'0' + i as u8];
+        let Ok(mark) = core::str::from_utf8(&mark) else { return };
+        let on = (lit - i as f32).clamp(0.0, 1.0);
+        l.text_at(*x, *y, Align::Left, assets::TICKS, mark, color, lerp(8.0, alpha as f32, on) as u32);
+    }
+}
+
+/// The big time in the middle.
+pub fn clock(l: &mut List, y: i32, seconds: u32) {
+    let x = MID - time_width(DIGITS_84, seconds) / 2;
+    time(l, x, y, DIGITS_84, seconds, 32);
+}
+
+/// The seconds each get as much room as a zero, so nothing else moves when
+/// they change.
+fn time(l: &mut List, x: i32, y: i32, font: gfx::Font, seconds: u32, alpha: u32) {
+    let y = y - font.line_height() / 2;
+    let slot = font.measure("0");
+    let mut text = Str::<16>::new();
+    text.clock(seconds);
+    let (minutes, digits) = text.as_str().split_at(text.as_str().len() - 2);
+    let x = x + l.text_at(x, y, Align::Left, font, minutes, WHITE, alpha) + slot / 2;
+    l.text_at(x, y, Align::Center, font, &digits[..1], WHITE, alpha);
+    l.text_at(x + slot, y, Align::Center, font, &digits[1..], WHITE, alpha);
+}
+
+fn time_width(font: gfx::Font, seconds: u32) -> i32 {
+    let mut minutes = Str::<16>::new();
+    minutes.number(seconds / 60);
+    minutes.push(":");
+    font.measure(minutes.as_str()) + 2 * font.measure("0")
+}
+
+/// Volume around the bezel, from lower left to lower right. Bold while it's being
+/// turned, then thin.
+pub struct Dial {
+    /// Sweeps in once the app it's around has arrived.
+    open: Spring,
+    value: Spring,
+    bold: Spring,
+    seen: Spring,
+    turned_at: u32,
+    /// The number is worth showing.
+    pub turned: bool,
+}
+
+const REST_MS: u32 = 1100;
+/// Three quarters of the way around; the gap is at the bottom.
+const SWEEP: f32 = 49152.0;
+const START: u16 = 40960;
+const OUTER: i32 = 178 * 16;
+
+impl Dial {
+    pub const fn new() -> Dial {
+        Dial {
+            open: Spring::new(0.0, 18.0),
+            value: Spring::new(-1.0, 50.0), bold: Spring::new(0.0, 30.0), seen: Spring::new(1.0, 30.0), turned_at: 0, turned: false }
+    }
+
+    pub fn turn(&mut self, by: i32, s: &mut Services) {
+        s.volume_by(by);
+        self.turned_at = s.now();
+        self.turned = s.modules.offers(Ability::Volume);
+    }
+
+    /// `still` while the app fills the screen. The volume belongs to the edge of
+    /// the glass, so it goes as the app leaves that and returns when it's back.
+    pub fn tick(&mut self, dt: u32, around: bool, still: bool, s: &Services) -> bool {
+        if !around {
+            self.open.jump(0.0);
+        }
+        self.open.to = around as i32 as f32;
+        let volume = s.playback.volume as f32 / 100.0;
+        if self.value.to < 0.0 {
+            self.value.jump(volume);
+        }
+        self.value.to = volume;
+        self.turned &= s.now().wrapping_sub(self.turned_at) < REST_MS;
+        self.bold.to = self.turned as i32 as f32;
+        // Slower down than up.
+        self.bold.rate = if self.turned { 40.0 } else { 16.0 };
+        // Ticks on while the timeout runs, or it would never end.
+        self.seen.to = still as i32 as f32;
+        self.seen.rate = if still { 24.0 } else { 160.0 };
+        self.seen.step(dt) | self.open.step(dt) | self.value.step(dt) | self.bold.step(dt) | self.turned
+    }
+
+    pub fn draw(&self, l: &mut List) {
+        let (open, seen) = (self.open.at, self.seen.at);
+        if open < 0.01 || seen < 0.02 {
+            return;
+        }
+        let bold = self.bold.at.clamp(0.0, 1.0);
+        let width = (4.0 + bold * 4.0) as i32 * 16;
+        let arc = |share: f32| {
+            // Steps finer than a pixel at this radius would redraw for nothing.
+            let sweep = ((share.clamp(0.0, 1.0) * SWEEP) as u32 & !31).max(32);
+            Arc { outer: OUTER, inner: OUTER - width, start: START, sweep, aside: (0, 0) }
+        };
+        l.arc(arc(open), THIN, (lerp(4.0, 6.0, bold) * seen) as u32);
+        l.arc(arc(self.value.at * open), WHITE, (lerp(14.0, 32.0, bold) * seen) as u32);
+    }
+}

@@ -1,0 +1,83 @@
+//! What the rest needs of a network, small enough to fake in a test.
+
+use alloc::vec::Vec;
+use core::net::{Ipv4Addr, SocketAddrV4};
+
+use embassy_time::Duration;
+
+pub struct Ask<'a> {
+    pub method: &'a str,
+    pub url: &'a str,
+    pub headers: &'a [(&'a str, &'a str)],
+    pub body: &'a [u8],
+    /// The most that may come back.
+    pub limit: usize,
+    pub wait: Duration,
+    /// Speakers sign for themselves, so there's nobody to check that with.
+    pub anyone: bool,
+}
+
+impl<'a> Ask<'a> {
+    pub fn get(url: &'a str) -> Ask<'a> {
+        Ask {
+            method: "GET",
+            url,
+            headers: &[],
+            body: &[],
+            limit: 64 * 1024,
+            wait: Duration::from_secs(8),
+            anyone: false,
+        }
+    }
+}
+
+pub struct Answer {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    pub fn ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    pub fn text(&self) -> &str {
+        core::str::from_utf8(&self.body).unwrap_or("")
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Trouble {
+    /// Not a URL this can do anything with, or a name nobody knows.
+    Address,
+    Unreachable,
+    Slow,
+    Garbled,
+    TooLong,
+}
+
+#[allow(async_fn_in_trait)]
+pub trait Net {
+    async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble>;
+
+    /// Says something to everyone at an address, and gives back the first
+    /// answer.
+    async fn shout(&self, to: SocketAddrV4, text: &[u8], wait: Duration) -> Option<Vec<u8>>;
+
+    /// Where a name leads.
+    async fn find(&self, host: &str) -> Option<Ipv4Addr>;
+
+    /// Ours, while there's a network.
+    fn address(&self) -> Option<Ipv4Addr>;
+}
+
+/// Splits `scheme://host:port/path`. No port is 0, no path is `/`.
+pub fn split(url: &str) -> Option<(&str, &str, u16, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let (host, path) = rest.find('/').map_or((rest, "/"), |i| rest.split_at(i));
+    let (host, port) = match host.split_once(':') {
+        Some((host, port)) => (host, port.parse().ok()?),
+        None => (host, 0),
+    };
+    (!host.is_empty()).then_some((scheme, host, port, path))
+}

@@ -1,0 +1,228 @@
+use gfx::{H, Image, List, W, Zoom};
+
+use crate::anim::{Spring, lerp, stretch};
+use crate::app::{MODULES, Module, Modules};
+use crate::services::{Action, Haptic, Services, State};
+use crate::stage::{Carousel, TILE, TILE_Y};
+use crate::{FLICK, assets, stage};
+
+/// Between apps, and before they've closed in on each other.
+const GAP: f32 = 124.0;
+const FAR: f32 = 250.0;
+const SMALL: f32 = 0.7;
+/// How far a finger moves for an app to become its icon. The app's bottom edge
+/// then stays right under it.
+const PULL: f32 = (H - TILE) as f32 / 2.0;
+/// How large a stroke of the bar makes the app hop, in `away`s per second.
+const HOP: f32 = 5.0;
+
+/// Every app in a row, turned past like stations. The one in front isn't
+/// covered by it: it shrinks until it's its own icon, with a finger or without.
+pub struct Launcher {
+    /// 0 with the app filling the screen, 1 when it's an icon among the others.
+    away: Spring,
+    /// How far a finger has pulled it sideways, in px.
+    aside: Spring,
+    /// `away` when a finger took hold of it.
+    grabbed: f32,
+    row: Carousel,
+}
+
+fn nth(modules: Modules, i: i32) -> Module {
+    let n = modules.count() as i32;
+    modules.iter().nth(i.rem_euclid(n) as usize).unwrap_or(modules.first())
+}
+
+/// How far `at` is from `from` to `to`, 0 before and 1 after.
+fn part(at: f32, from: f32, to: f32) -> f32 {
+    ((at - from) / (to - from)).clamp(0.0, 1.0)
+}
+
+/// Where the app in front is while it's on its way, and how much of it there
+/// still is: the rest is its icon already.
+pub struct Card {
+    pub zoom: Zoom,
+    pub app: f32,
+    pub icon: f32,
+}
+
+impl Launcher {
+    pub const fn new() -> Launcher {
+        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), grabbed: 0.0, row: Carousel::new() }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.away.to > 0.5
+    }
+
+    /// The app fills the screen, and stays there.
+    pub fn is_gone(&self) -> bool {
+        self.away.at == 0.0 && self.away.to == 0.0
+    }
+
+    /// 0 with the app filling the screen, 1 when it's an icon.
+    pub fn away(&self) -> f32 {
+        self.away.at.clamp(0.0, 1.0)
+    }
+
+    /// Puts the app in front in the middle, unless the row is in use already.
+    fn line_up(&mut self, front: Module, s: &Services) {
+        if self.is_gone() {
+            let at = s.modules.shown().iter().position(|m| m == front).unwrap_or(0);
+            self.row.jump(at as i32);
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.away.to = 0.0;
+        self.away.rate = 24.0;
+    }
+
+    /// Without the way back.
+    pub fn vanish(&mut self) {
+        self.away.jump(0.0);
+        self.aside.jump(0.0);
+    }
+
+    /// A finger takes hold of the app, wherever it's got to.
+    pub fn grab(&mut self, front: Module, s: &Services) {
+        self.line_up(front, s);
+        self.grabbed = self.away.at;
+    }
+
+    /// It was an icon when a finger took hold of it.
+    pub fn grabbed_open(&self) -> bool {
+        self.grabbed > 0.5
+    }
+
+    /// It follows, `dx` and `dy` px from where it was grabbed.
+    pub fn pull(&mut self, dx: i32, dy: i32) {
+        let to = self.grabbed - dy as f32 / PULL;
+        self.away.jump(if to > 1.0 { 1.0 + stretch(to - 1.0, 0.25) } else { to.max(0.0) });
+        self.aside.jump(dx as f32 * self.away());
+    }
+
+    /// The finger let go at `speed` px per second, down positive. A flick
+    /// decides by itself, else it's how far it has come.
+    pub fn let_go(&mut self, speed: f32) {
+        let open = if speed.abs() > FLICK { speed < 0.0 } else { self.away.at > 0.4 };
+        self.away.to = open as i32 as f32;
+        self.away.speed = -speed / PULL;
+        self.away.rate = 22.0;
+        self.aside.to = 0.0;
+    }
+
+    /// The app gives a little and falls back: there's something behind it.
+    pub fn hop(&mut self, front: Module, s: &Services) {
+        self.line_up(front, s);
+        self.away.rate = 20.0;
+        self.away.speed = HOP;
+    }
+
+    pub fn turn(&mut self, by: i32, s: &mut Services) {
+        let before = self.row.points_at();
+        self.row.by(by);
+        self.stay(s);
+        if self.row.points_at() != before {
+            s.act(Action::Haptic(Haptic::Tick));
+        }
+    }
+
+    pub fn drag(&mut self, dx: i32) {
+        self.row.drag(dx, GAP);
+    }
+
+    pub fn drop(&mut self, speed: f32, s: &Services) {
+        self.row.drop(speed, GAP, 6.0);
+        self.stay(s);
+    }
+
+    /// Two apps don't go round: the other one would be on both sides.
+    fn stay(&mut self, s: &Services) {
+        let count = s.modules.shown().count() as i32;
+        if count < 3 {
+            self.row.at.to = self.row.at.to.clamp(0.0, count as f32 - 1.0);
+        }
+    }
+
+    pub fn selected(&self, s: &Services) -> Module {
+        nth(s.modules.shown(), self.row.points_at())
+    }
+
+    /// The app to open. A tap on a neighbor brings that to the middle first.
+    pub fn tap(&mut self, x: i32, s: &mut Services) -> Option<Module> {
+        match stage::beside(x) {
+            Some(side) => {
+                self.turn(side, s);
+                None
+            }
+            None => Some(self.selected(s)),
+        }
+    }
+
+    pub fn tick(&mut self, dt: u32, s: &Services) -> bool {
+        let busy = self.away.step(dt) | self.aside.step(dt) | (!self.is_gone() && self.row.step(dt));
+        if !busy && self.is_open() && !self.row.held() {
+            // Unwind whole laps while nothing moves.
+            self.row.jump(self.row.points_at().rem_euclid(s.modules.shown().count() as i32));
+        }
+        busy
+    }
+
+    /// Where `front` sits in the row, counted from the middle.
+    fn place(&self, front: Module, s: &Services) -> f32 {
+        let n = s.modules.shown().count() as f32;
+        let at = s.modules.shown().iter().position(|m| m == front).unwrap_or(0) as f32;
+        let off = at - self.row.at.at;
+        // The nearest of all its places, as the row goes round.
+        if n < 3.0 { off } else { off - ((off / n + 1000.5) as i32 - 1000) as f32 * n }
+    }
+
+    /// Nothing while the app fills the screen, or has become just an icon.
+    pub fn card(&self, front: Module, s: &Services) -> Option<Card> {
+        let away = self.away.at;
+        if away <= 0.0 || away == 1.0 && self.aside.at == 0.0 {
+            return None;
+        }
+        let t = away.clamp(0.0, 1.0);
+        let place = self.place(front, s);
+        let size = TILE as f32 * lerp(1.0, SMALL, place.abs().min(1.0));
+        // Pulled further than that, it still gives.
+        let size = lerp(W as f32, size, t) - (away - t) * PULL;
+        let x = lerp(W as f32 / 2.0, W as f32 / 2.0 + place * GAP, t) + self.aside.at;
+        let y = lerp(H as f32 / 2.0, TILE_Y as f32, t) - (away - t) * PULL;
+        Some(Card {
+            zoom: Zoom { size: (size * 256.0 / W as f32) as i32, x: (x * 16.0) as i32, y: (y * 16.0) as i32 },
+            app: 1.0 - part(t, 0.28, 0.42),
+            icon: part(t, 0.42, 0.58),
+        })
+    }
+
+    /// Everything but the app on its way.
+    pub fn draw(&self, l: &mut List, s: &Services, front: Module, status: &str) {
+        let count = s.modules.shown().count() as i32;
+        let t = self.away();
+        let others = part(t, 0.6, 1.0);
+        let on_its_way = self.card(front, s).is_some();
+        let icon = |i: i32| -> Option<Image> {
+            let app = nth(s.modules.shown(), i);
+            let seen = (count > 2 || (0..count).contains(&i)) && !(on_its_way && app == front);
+            seen.then(|| app.icon())
+        };
+        // The press that opened it isn't meant for the app in the middle.
+        let press = if t == 1.0 { s.press } else { 0.0 };
+        l.alpha = (others * 32.0) as u8;
+        stage::tiles(l, self.row.at.at, lerp(FAR, GAP, others), SMALL, press, icon);
+        l.alpha = (part(t, 0.7, 1.0) * 32.0) as u8;
+        let p = &s.playback;
+        match (p.state, s.system.wifi.as_str()) {
+            (State::Playing | State::Loading, _) => stage::pill(l, assets::MUSIC, p.title.as_str()),
+            (_, "") => stage::pill(l, assets::WIFI, "Not connected"),
+            (_, wifi) => stage::pill(l, assets::WIFI, wifi),
+        }
+        let app = &MODULES[self.selected(s) as usize];
+        stage::caption(l, app.name, if status.is_empty() { app.tagline } else { status });
+        stage::dots(l, count as usize, self.row.points_at().rem_euclid(count) as usize);
+        l.alpha = 32;
+    }
+}

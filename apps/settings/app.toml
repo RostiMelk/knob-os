@@ -1,0 +1,7 @@
+name = "Settings"
+tagline = "Wi-Fi, updates"
+about = "Wi-Fi, software updates and motion."
+version = "0.1.0"
+order = 100
+system = true
+permissions = ["network"]

@@ -1,0 +1,428 @@
+//! Bakes `assets/` and the apps' icons into `crates/shell/baked/`. The
+//! output is checked in, so only run this after changing an asset:
+//!
+//!     cargo run -p bake
+//!
+//! A font is `[glyphs u16][ascent u8][line height u8]`, a 12-byte record per
+//! glyph (`gfx::font::Glyph`), then 4-bit coverage, low nibble first. A picture
+//! is bare little-endian RGB565.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+
+use house::sky;
+use resvg::{tiny_skia, usvg};
+use shell::services::Sky;
+
+struct Glyph {
+    code: u16,
+    advance: u16,
+    w: usize,
+    h: usize,
+    x: i32,
+    y: i32,
+    coverage: Vec<u8>,
+}
+
+/// The shell's own icons, in the order of `shell::assets`.
+const ICONS: [&str; 13] = [
+    "arrow-left", "check", "download", "house", "motion", "music", "play", "ring", "speaker",
+    "wifi", "x", "wifi-high", "wifi-low",
+];
+
+/// And the ones that say what it's like outside.
+const SKY: [&str; 14] = [
+    "sun", "moon", "cloud", "cloud-sun", "cloud-moon", "cloud-rain", "cloud-drizzle", "cloud-snow", "cloud-fog",
+    "cloud-lightning", "sunrise", "sunset", "wind", "droplets",
+];
+
+/// As large as four of them fit around a clock.
+const NUMERALS: f32 = 200.0;
+
+/// How wide app icons are on the knob; `shell::assets` has to agree.
+const ICON: usize = 120;
+/// And on the page, for screens with two pixels per point.
+const PAGE_ICON: usize = 96;
+
+const EXTRA: &str = "£°·×ÄÅÆÉÖØÜßàáâäåæçèéêëíîïñóôöøúûüý–—‘’“”•…€";
+
+fn main() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let out = root.join("crates/shell/baked");
+    fs::create_dir_all(&out).unwrap();
+    let save = |name: &str, bytes: Vec<u8>| {
+        println!("{name:<20} {:>7} bytes", bytes.len());
+        fs::write(out.join(name), bytes).unwrap();
+    };
+
+    let ttf = |name: &str| {
+        let bytes = fs::read(root.join("assets/fonts").join(name)).unwrap();
+        fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).unwrap()
+    };
+    // Google Sans Flex, cut to three weights and sizes. The digits use its
+    // rounded end.
+    let (text, title, digits) =
+        (ttf("GoogleSansFlex-Text.ttf"), ttf("GoogleSansFlex-Title.ttf"), ttf("GoogleSansFlex-Digits.ttf"));
+    let all: String = (' '..='~').chain(EXTRA.chars()).collect();
+    // The bigger the type, the tighter it's set.
+    save("text_16.font", text_font(&text, 16.0, 0.2, &all));
+    save("text_18.font", text_font(&text, 18.0, 0.1, &all));
+    save("text_22.font", text_font(&text, 22.0, 0.0, &all));
+    save("title_28.font", text_font(&title, 28.0, -0.4, &all));
+    save("digits_84.font", text_font(&digits, 84.0, -3.0, "0123456789:%"));
+    // While nothing plays: a clock face, and how warm it is outside. The
+    // larger, the lighter.
+    save("numerals.font", text_font(&ttf("GoogleSansFlex-Numerals.ttf"), NUMERALS, 0.0, "12369"));
+    save("degrees.font", text_font(&ttf("GoogleSansFlex-Degrees.ttf"), 132.0, -4.0, "0123456789-°"));
+
+    let icons: Vec<_> = ICONS.iter().map(|i| root.join(format!("assets/icons/{i}.svg"))).collect();
+    save("icons_18.font", icon_font(&icons, 0xE000, 18));
+    save("icons_26.font", icon_font(&icons, 0xE000, 26));
+    save("icons_38.font", icon_font(&icons, 0xE000, 38));
+
+    let sky: Vec<_> = SKY.iter().map(|i| root.join(format!("assets/icons/{i}.svg"))).collect();
+    save("sky_26.font", icon_font(&sky, 0xE100, 26));
+
+    let (font, places) = ticks();
+    save("ticks.font", font);
+    save("ticks.rs", places.into_bytes());
+
+    let apps = manifest::load(&root.join("apps")).unwrap_or_else(|e| panic!("{e}"));
+    let icons: Vec<_> = apps.iter().map(|a| Picture::load(&a.folder.join("icon.png"))).collect();
+    // One under the other, in launcher order.
+    save("apps.565", icons.iter().flat_map(|i| i.shrink(ICON).to_565()).collect());
+    let ids: Vec<_> = apps.iter().map(|a| a.id.as_str()).collect();
+    save("apps.txt", ids.join(" ").into_bytes());
+    // For the installer page.
+    let page: Vec<_> = apps
+        .iter()
+        .zip(&icons)
+        .map(|(a, icon)| {
+            let mut app = serde_json::to_value(a).unwrap();
+            let png = base64::engine::general_purpose::STANDARD.encode(icon.shrink(PAGE_ICON).to_png());
+            app["icon"] = format!("data:image/png;base64,{png}").into();
+            app
+        })
+        .collect();
+    save("apps.json", serde_json::to_vec_pretty(&page).unwrap());
+
+    fs::write(root.join("crates/house/src/zones.txt"), zones(Path::new("/usr/share/zoneinfo"))).unwrap();
+
+    let mut stations: Vec<_> = fs::read_dir(root.join("assets/stations")).unwrap().map(|f| f.unwrap().path()).collect();
+    stations.sort();
+    for path in stations {
+        save(&format!("{}.565", path.file_stem().unwrap().to_str().unwrap()), logo(&path));
+    }
+    // On a real one they're painted when the weather changes.
+    let demo = root.join("crates/demo/baked");
+    fs::create_dir_all(&demo).unwrap();
+    for (name, sky, night) in [("sky_day", Sky::Partly, false), ("sky_night", Sky::Snow, true)] {
+        let mut px = vec![0; sky::PIXELS];
+        sky::paint(sky::picture(sky, night), &mut px).unwrap();
+        fs::write(demo.join(format!("{name}.565")), px.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<_>>()).unwrap();
+    }
+    // Stand-ins for album art, which arrives over the network on a real one.
+    for i in 0..3 {
+        save(&format!("cover_{i}.565"), cover(i));
+    }
+}
+
+fn pack(count: usize, ascent: i32, line: i32, glyphs: Vec<Glyph>) -> Vec<u8> {
+    assert_eq!(count, glyphs.len());
+    let mut out = vec![];
+    out.extend((count as u16).to_le_bytes());
+    out.extend([ascent as u8, line as u8]);
+    let mut at = 0u32;
+    for g in &glyphs {
+        out.extend(g.code.to_le_bytes());
+        out.extend(g.advance.to_le_bytes());
+        out.extend([g.w as u8, g.h as u8, i8::try_from(g.x).unwrap() as u8, i8::try_from(g.y).unwrap() as u8]);
+        out.extend(at.to_le_bytes());
+        at += (g.w.div_ceil(2) * g.h) as u32;
+    }
+    for g in &glyphs {
+        for row in g.coverage.chunks(g.w.max(1)).take(g.h) {
+            for pair in row.chunks(2) {
+                let level = |v: Option<&u8>| (v.copied().unwrap_or(0) as u32 * 15 + 127) / 255;
+                out.push((level(pair.first()) | level(pair.get(1)) << 4) as u8);
+            }
+        }
+    }
+    out
+}
+
+/// ASCII first and complete, so the renderer finds those without searching.
+/// Characters that weren't asked for are left blank.
+fn with_ascii(wanted: &str, mut make: impl FnMut(char) -> Glyph) -> Vec<Glyph> {
+    let mut rest: Vec<char> = wanted.chars().filter(|c| !(' '..='~').contains(c)).collect();
+    rest.sort();
+    rest.dedup();
+    let blank = |c| Glyph { code: c as u16, advance: 0, w: 0, h: 0, x: 0, y: 0, coverage: vec![] };
+    (' '..='~').map(|c| (c, wanted.contains(c))).chain(rest.into_iter().map(|c| (c, true)))
+        .map(|(c, wanted)| if wanted { make(c) } else { blank(c) })
+        .collect()
+}
+
+fn text_font(font: &fontdue::Font, px: f32, tracking: f32, chars: &str) -> Vec<u8> {
+    let lines = font.horizontal_line_metrics(px).unwrap();
+    let ascent = lines.ascent.round() as i32;
+    let line = ascent - lines.descent.round() as i32;
+    let glyphs = with_ascii(chars, |c| {
+        assert!(font.lookup_glyph_index(c) != 0, "the font has no {c:?}");
+        let (m, coverage) = font.rasterize(c, px);
+        Glyph {
+            code: c as u16,
+            advance: ((m.advance_width + tracking) * 16.0).round() as u16,
+            w: m.width,
+            h: m.height,
+            x: m.xmin,
+            y: ascent - m.ymin - m.height as i32,
+            coverage: coverage.into_iter().map(sharpen).collect(),
+        }
+    });
+    pack(glyphs.len(), ascent, line, glyphs)
+}
+
+/// White on black looks thin when coverage is mixed without gamma.
+fn sharpen(v: u8) -> u8 {
+    ((v as f32 / 255.0).powf(0.8) * 255.0).round() as u8
+}
+
+fn icon_font(files: &[PathBuf], first: u32, size: u32) -> Vec<u8> {
+    let icons: String = (0..files.len()).map(|i| char::from_u32(first + i as u32).unwrap()).collect();
+    let glyphs = with_ascii(&icons, |c| {
+        let file = &files[(c as u32 - first) as usize];
+        let svg = fs::read_to_string(file).unwrap().replace("currentColor", "#fff");
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+            .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        let mut map = tiny_skia::Pixmap::new(size, size).unwrap();
+        let k = size as f32 / tree.size().width();
+        resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut map.as_mut());
+        Glyph {
+            code: c as u16,
+            advance: size as u16 * 16,
+            w: size as usize,
+            h: size as usize,
+            x: 0,
+            y: 0,
+            coverage: map.pixels().iter().map(|p| p.alpha()).collect(),
+        }
+    });
+    pack(glyphs.len(), size as i32, size as i32, glyphs)
+}
+
+/// Every time zone a phone may call its own: name, a place in it, and when its
+/// clocks change. `America/Nuuk 64.18 -51.73 <-02>2<-01>,M3.5.0/-1,M10.5.0/0`, or
+/// `Asia/Calcutta =Asia/Kolkata` for another name.
+fn zones(db: &Path) -> String {
+    // `+5955+01045`, degrees and minutes, some with seconds.
+    let degrees = |s: &str, whole: usize| {
+        let part = |r: std::ops::Range<usize>| s.get(r).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let v = part(1..1 + whole) + part(1 + whole..3 + whole) / 60.0;
+        if s.starts_with('-') { -v } else { v }
+    };
+    let tab = fs::read_to_string(db.join("zone.tab")).unwrap();
+    let mut out = vec![];
+    for line in tab.lines().filter(|l| !l.starts_with('#')) {
+        let mut words = line.split('\t').skip(1);
+        let (Some(place), Some(name)) = (words.next(), words.next()) else { continue };
+        let (north, east) = place.split_at(place[1..].find(['+', '-']).unwrap() + 1);
+        // How it goes on after the changes a file lists, in its last line.
+        let file = fs::read(db.join(name)).unwrap();
+        let rule = file.rsplit(|b| *b == b'\n').nth(1).and_then(|l| std::str::from_utf8(l).ok()).unwrap();
+        out.push((name.to_string(), format!("{:.2} {:.2} {rule}", degrees(north, 2), degrees(east, 3))));
+    }
+    let links = fs::read_to_string(db.join("tzdata.zi")).unwrap();
+    for line in links.lines() {
+        let mut words = line.split(' ');
+        if words.next() == Some("L")
+            && let (Some(to), Some(name)) = (words.next(), words.next())
+            && out.iter().any(|z| z.0 == to)
+            && !out.iter().any(|z| z.0 == name)
+        {
+            out.push((name.to_string(), format!("={to}")));
+        }
+    }
+    out.sort();
+    out.iter().map(|(name, about)| format!("{name} {about}\n")).collect()
+}
+
+const TICKS: usize = 60;
+
+/// The marks around the timer, every one at its own angle: a font with a
+/// character for each, from `0` on, and where on the screen each goes.
+fn ticks() -> (Vec<u8>, String) {
+    const OUTER: f32 = 167.0;
+    const LENGTH: f32 = 23.0;
+    const WIDTH: f32 = 6.5;
+    /// Tall enough for any of them.
+    const LINE: i32 = 25;
+    let mut places = String::from("[\n");
+    let glyphs = with_ascii(&(0..TICKS).map(|i| (b'0' + i as u8) as char).collect::<String>(), |c| {
+        let turn = (c as u8 - b'0') as f32 / TICKS as f32 * std::f32::consts::TAU;
+        let (dx, dy) = (turn.sin(), -turn.cos());
+        let straight = (LENGTH - WIDTH) / 2.0;
+        let middle = OUTER - LENGTH / 2.0;
+        let (cx, cy) = (180.0 + dx * middle, 180.0 + dy * middle);
+        // The smallest box around it, so that little else is redrawn with it.
+        let span = |c: f32, d: f32| {
+            let reach = d.abs() * straight + WIDTH / 2.0;
+            ((c - reach).floor() as i32, (c + reach).ceil() as i32)
+        };
+        let ((left, right), (top, bottom)) = (span(cx, dx), span(cy, dy));
+        places += &format!("    ({left}, {top}),\n");
+        let mut coverage = vec![];
+        for y in top..bottom {
+            for x in left..right {
+                let (px, py) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+                // Distance to the line along its middle, less half its width.
+                let along = ((px * dx + py * dy).abs() - straight).max(0.0);
+                let out = along.hypot(px * dy - py * dx) - WIDTH / 2.0;
+                coverage.push(((0.5 - out).clamp(0.0, 1.0) * 255.0) as u8);
+            }
+        }
+        let (w, h) = ((right - left) as usize, (bottom - top) as usize);
+        assert!(h as i32 <= LINE);
+        Glyph { code: c as u16, advance: w as u16 * 16, w, h, x: 0, y: 0, coverage }
+    });
+    (pack(glyphs.len(), LINE, LINE, glyphs), places + "]\n")
+}
+
+const LOGO: usize = 120;
+
+/// Already the right size and on their own ground, so every pixel stays as it is.
+fn logo(path: &Path) -> Vec<u8> {
+    let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).unwrap())).read_info().unwrap();
+    let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut bytes).unwrap();
+    let kind = (info.width as usize, info.height as usize, info.color_type);
+    assert_eq!(kind, (LOGO, LOGO, png::ColorType::Rgb), "{}", path.display());
+    bytes.chunks(3).flat_map(|p| rgb565(p[0] as u32, p[1] as u32, p[2] as u32).to_le_bytes()).collect()
+}
+
+/// Square, in linear light, so shrinking keeps its brightness.
+struct Picture {
+    size: usize,
+    px: Vec<[f32; 3]>,
+}
+
+impl Picture {
+    fn load(path: &Path) -> Picture {
+        let wrong = |e: &dyn std::fmt::Display| -> ! { panic!("{}: {e}", path.display()) };
+        let file = std::io::BufReader::new(fs::File::open(path).unwrap_or_else(|e| wrong(&e)));
+        let mut decoder = png::Decoder::new(file);
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let mut reader = decoder.read_info().unwrap_or_else(|e| wrong(&e));
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut bytes).unwrap_or_else(|e| wrong(&e));
+        let each = info.color_type.samples();
+        if info.width != info.height || info.width < PAGE_ICON as u32 || each < 3 {
+            wrong(&format!("has to be a square color picture at least {PAGE_ICON} pixels wide"));
+        }
+        // Anything see-through goes onto black, like the launcher.
+        let alpha = |p: &[u8]| if each == 4 { p[3] as f32 / 255.0 } else { 1.0 };
+        let px = bytes[..info.buffer_size()]
+            .chunks(each)
+            .map(|p| [0, 1, 2].map(|i| (p[i] as f32 / 255.0).powf(2.2) * alpha(p)))
+            .collect();
+        Picture { size: info.width as usize, px }
+    }
+
+    /// Every new pixel is the average of what it covers.
+    fn shrink(&self, size: usize) -> Picture {
+        let step = self.size as f32 / size as f32;
+        let covered = |i: usize| {
+            let (from, to) = (i as f32 * step, (i + 1) as f32 * step);
+            (from as usize..(to.ceil() as usize).min(self.size))
+                .map(move |s| (s, (to.min(s as f32 + 1.0) - from.max(s as f32)).max(0.0)))
+        };
+        let mut px = Vec::with_capacity(size * size);
+        for y in 0..size {
+            for x in 0..size {
+                let mut sum = [0.0; 3];
+                for (sy, wy) in covered(y) {
+                    for (sx, wx) in covered(x) {
+                        let p = self.px[sy * self.size + sx];
+                        (0..3).for_each(|i| sum[i] += p[i] * wx * wy);
+                    }
+                }
+                px.push(sum.map(|v| v / (step * step)));
+            }
+        }
+        Picture { size, px }
+    }
+
+    fn screen(v: f32) -> f32 {
+        v.clamp(0.0, 1.0).powf(1.0 / 2.2)
+    }
+
+    fn to_565(&self) -> Vec<u8> {
+        const BAYER: [[f32; 4]; 4] =
+            [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
+        let mut out = vec![];
+        for (i, p) in self.px.iter().enumerate() {
+            // Dithered, or soft shading turns into bands.
+            let nudge = (BAYER[i / self.size % 4][i % self.size % 4] + 0.5) / 16.0;
+            let level = |v: f32, most: f32| ((Picture::screen(v) * most + nudge) as u16).min(most as u16);
+            let c = level(p[0], 31.0) << 11 | level(p[1], 63.0) << 5 | level(p[2], 31.0);
+            out.extend(c.to_le_bytes());
+        }
+        out
+    }
+
+    fn to_png(&self) -> Vec<u8> {
+        let mut out = vec![];
+        let mut encoder = png::Encoder::new(&mut out, self.size as u32, self.size as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        // Cut to the same outline as on the knob.
+        let half = self.size as f32 / 2.0;
+        let inside = |at: usize, sub: i32| ((at as f32 + (sub as f32 + 0.5) / 4.0 - half) / half).abs().powi(5);
+        let cover = |x, y| {
+            let hits = (0..16).filter(|s| inside(x, s % 4) + inside(y, s / 4) <= 1.0).count();
+            (hits * 255 / 16) as u8
+        };
+        let bytes: Vec<u8> = (self.px.iter().enumerate())
+            .flat_map(|(i, px)| {
+                let [r, g, b] = px.map(|v| (Picture::screen(v) * 255.0).round() as u8);
+                [r, g, b, cover(i % self.size, i / self.size)]
+            })
+            .collect();
+        encoder.write_header().unwrap().write_image_data(&bytes).unwrap();
+        out
+    }
+}
+
+fn rgb565(r: u32, g: u32, b: u32) -> u16 {
+    ((r * 31 + 127) / 255 << 11 | (g * 63 + 127) / 255 << 5 | (b * 31 + 127) / 255) as u16
+}
+
+fn cover(which: usize) -> Vec<u8> {
+    const SIZE: usize = LOGO;
+    type Color = [f32; 3];
+    let (base, blobs): (Color, [(f32, f32, f32, Color); 3]) = [
+        ([0.95, 0.42, 0.25], [(0.2, 0.1, 0.7, [1.0, 0.8, 0.45]), (0.9, 0.9, 0.8, [0.45, 0.08, 0.35]), (0.5, 0.55, 0.25, [1.0, 0.93, 0.8])]),
+        ([0.08, 0.16, 0.42], [(0.8, 0.2, 0.6, [0.25, 0.75, 0.9]), (0.1, 0.9, 0.7, [0.5, 0.2, 0.8]), (0.65, 0.35, 0.18, [0.95, 0.98, 1.0])]),
+        ([0.1, 0.32, 0.24], [(0.3, 0.3, 0.6, [0.75, 0.9, 0.4]), (0.9, 0.7, 0.6, [0.02, 0.1, 0.14]), (0.35, 0.7, 0.2, [1.0, 0.75, 0.55])]),
+    ][which];
+    let mut out = vec![];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let (u, v) = (x as f32 / SIZE as f32, y as f32 / SIZE as f32);
+            let mut c = base;
+            for (cx, cy, r, color) in blobs {
+                let d = ((u - cx).powi(2) + (v - cy).powi(2)).sqrt() / r;
+                let k = if r < 0.3 { ((1.0 - d) * r * SIZE as f32 + 0.5).clamp(0.0, 1.0) } else { (1.0 - d).clamp(0.0, 1.0).powf(1.3) };
+                for i in 0..3 {
+                    c[i] += (color[i] - c[i]) * k;
+                }
+            }
+            // A little noise instead of bands.
+            let n = ((x * 7 + y * 13 + x * y * 3) % 8) as f32 / 8.0 - 0.5;
+            let f = |v: f32, step: f32| ((v + n * step).clamp(0.0, 1.0) * 255.0) as u32;
+            out.extend(rgb565(f(c[0], 1.0 / 31.0), f(c[1], 1.0 / 63.0), f(c[2], 1.0 / 31.0)).to_le_bytes());
+        }
+    }
+    out
+}

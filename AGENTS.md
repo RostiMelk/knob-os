@@ -1,0 +1,11 @@
+# knob-os
+
+Read [`README.md`](README.md) first, then [`docs/plan.md`](docs/plan.md) for why things are the way they are.
+
+- After a change, run `cargo test --release`, `./sim.sh check` and `./sim.sh perf`. After changing `assets/` or a manifest, run `cargo run -p bake` first and commit what it writes.
+- `crates/knob` is outside the workspace. `./build-knob.sh` builds it.
+- The screen takes RGB565 only. RGB666 puts the knob in a boot loop it can't get out of.
+- On a knob, this controls the real speakers. Ask before playing anything, changing the volume or changing groups.
+- On a knob, only write the second app slot, the boot choice and our own settings in the last 64 KB of the flash. The radio and its settings stay as they are.
+- `cable.rs` lets a computer take screenshots and act as a finger over USB. After a pretend touch, nothing reaches the speakers until a restart.
+- `docs/callback` is live as soon as it's on `main`, and people sign in through it.

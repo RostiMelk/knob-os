@@ -1,0 +1,93 @@
+use gfx::Font;
+
+/// Text that needs no heap. What doesn't fit is dropped, whole characters only.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Str<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> Str<N> {
+    pub const fn new() -> Str<N> {
+        Str { bytes: [0; N], len: 0 }
+    }
+
+    pub fn from(s: &str) -> Str<N> {
+        let mut out = Str::new();
+        out.push(s);
+        out
+    }
+
+    pub fn as_str(&self) -> &str {
+        // Only `push` writes, and it copies whole characters.
+        unsafe { core::str::from_utf8_unchecked(&self.bytes[..self.len]) }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    pub fn push(&mut self, s: &str) {
+        let mut n = s.len().min(N - self.len);
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        self.bytes[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+    }
+
+    pub fn number(&mut self, v: u32) {
+        if v >= 10 {
+            self.number(v / 10);
+        }
+        self.push(DIGITS[(v % 10) as usize]);
+    }
+
+    pub fn signed(&mut self, v: i32) {
+        if v < 0 {
+            self.push("-");
+        }
+        self.number(v.unsigned_abs());
+    }
+
+    /// `09:05`, from the minute of the day.
+    pub fn hours(&mut self, minute: u16) {
+        if minute < 600 {
+            self.push("0");
+        }
+        self.clock(minute as u32);
+    }
+
+    /// `9:05`
+    pub fn clock(&mut self, seconds: u32) {
+        self.number(seconds / 60);
+        self.push(":");
+        self.push(DIGITS[(seconds % 60 / 10) as usize]);
+        self.push(DIGITS[(seconds % 10) as usize]);
+    }
+}
+
+const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+/// Cut to `width` px with an ellipsis if it's longer.
+pub fn fit(font: &Font, text: &str, width: i32) -> Str<64> {
+    if font.measure(text) <= width {
+        return Str::from(text);
+    }
+    let room = width - font.measure("…");
+    let mut end = 0;
+    for (i, c) in text.char_indices() {
+        let next = i + c.len_utf8();
+        if font.measure(&text[..next]) > room {
+            break;
+        }
+        end = next;
+    }
+    let mut out = Str::from(text[..end].trim_end());
+    out.push("…");
+    out
+}

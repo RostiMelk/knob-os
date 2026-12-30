@@ -1,0 +1,21 @@
+[package]
+name = "image"
+version = "0.1.0"
+edition = "2024"
+description = "The renderer and shell behind a C interface: for the chip, the browser and the simulator"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["alone"]
+# With nothing around it to say what a panic does.
+alone = ["demo/skies"]
+
+[dependencies]
+demo = { path = "../demo" }
+gfx = { path = "../gfx" }
+shell = { path = "../shell" }
+
+[lints]
+workspace = true

@@ -1,0 +1,106 @@
+import wasmUrl from "./knob.wasm?url";
+
+interface Exports {
+  memory: WebAssembly.Memory;
+  knob_frame(ms: number): number;
+  knob_render(tile: number): number;
+  knob_buffer(tile: number): number;
+  knob_input(kind: number, a: number, b: number): void;
+  knob_open(app: number): void;
+  knob_modules(bits: number): void;
+  knob_data(kind: number): void;
+  knob_calm(on: boolean): void;
+  knob_view(): number;
+}
+
+/** In the order of `shell::View`. */
+const VIEWS = ["app", "launcher", "speakers", "timer", "setup", "idle"] as const;
+export type View = (typeof VIEWS)[number];
+
+const TURN = 0;
+const DOWN = 1;
+const MOVE = 2;
+const UP = 3;
+
+const compiled = fetch(wasmUrl).then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
+
+/** From the panel's RGB565, high byte first, to a canvas pixel. */
+const colors = Uint32Array.from({ length: 65536 }, (_, c) => {
+  const v = ((c & 255) << 8) | (c >> 8);
+  const channel = (bits: number, most: number) => Math.round((bits * 255) / most);
+  const [r, g, b] = [channel(v >> 11, 31), channel((v >> 5) & 63, 63), channel(v & 31, 31)];
+  return (255 << 24) | (b << 16) | (g << 8) | r;
+});
+
+/** One knob: the firmware's own interface code, drawing into a canvas. */
+export class Emulator {
+  private readonly started = performance.now();
+  private frame = 0;
+
+  private constructor(private readonly knob: Exports) {}
+
+  static async start(home: number, modules: number, first: number): Promise<Emulator> {
+    const instance = await WebAssembly.instantiate(await compiled);
+    const knob = instance.exports as unknown as Exports;
+    knob.knob_data(home);
+    knob.knob_modules(modules);
+    knob.knob_open(first);
+    return new Emulator(knob);
+  }
+
+  run(screen: CanvasRenderingContext2D) {
+    const next = () => {
+      this.draw(screen);
+      this.frame = requestAnimationFrame(next);
+    };
+    this.frame = requestAnimationFrame(next);
+  }
+
+  stop() {
+    cancelAnimationFrame(this.frame);
+  }
+
+  private draw(screen: CanvasRenderingContext2D) {
+    const k = this.knob;
+    const tiles = k.knob_frame(performance.now() - this.started);
+    for (let i = 0; i < tiles; i++) {
+      const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = new Int32Array(k.memory.buffer, k.knob_render(i), 4);
+      const from = new Uint16Array(k.memory.buffer, k.knob_buffer(i), (x1 - x0) * (y1 - y0));
+      const image = new ImageData(x1 - x0, y1 - y0);
+      new Uint32Array(image.data.buffer).set(Uint32Array.from(from, (c) => colors[c] ?? 0));
+      screen.putImageData(image, x0, y0);
+    }
+  }
+
+  turn(by: number) {
+    this.knob.knob_input(TURN, by, 0);
+  }
+
+  down(x: number, y: number) {
+    this.knob.knob_input(DOWN, x, y);
+  }
+
+  move(x: number, y: number) {
+    this.knob.knob_input(MOVE, x, y);
+  }
+
+  up() {
+    this.knob.knob_input(UP, 0, 0);
+  }
+
+  install(modules: number) {
+    this.knob.knob_modules(modules);
+  }
+
+  open(app: number) {
+    this.knob.knob_open(app);
+  }
+
+  view(): View {
+    return VIEWS[this.knob.knob_view()] ?? "app";
+  }
+
+  calm(on: boolean) {
+    this.knob.knob_calm(on);
+  }
+}

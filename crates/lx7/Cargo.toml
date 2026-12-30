@@ -1,0 +1,8 @@
+[package]
+name = "lx7"
+version = "0.1.0"
+edition = "2024"
+description = "ESP32-S3 (Xtensa LX7) instruction-set simulator with a pipeline and cache timing model"
+
+[lints]
+workspace = true

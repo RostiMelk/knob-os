@@ -1,0 +1,29 @@
+name = "Sonos"
+tagline = "Speakers"
+about = "Plays the other apps on your Sonos speakers, one room or several, and turns the volume."
+screen = false
+version = "0.1.0"
+order = 20
+gives = ["streams", "volume"]
+permissions = ["network"]
+
+[[settings]]
+key = "room"
+label = "Start in"
+kind = "text"
+help = "The room to control after a restart. Leave empty for the last one used."
+optional = true
+
+[[tools]]
+name = "set_volume"
+about = "Set how loud the speakers are"
+parameters = { percent = "0 to 100" }
+
+[[tools]]
+name = "group_rooms"
+about = "Choose which rooms play together"
+parameters = { rooms = "Names of the rooms" }
+
+[[tools]]
+name = "pause"
+about = "Pause whatever is playing"

@@ -1,0 +1,12 @@
+name = "Assistant"
+tagline = "Ask out loud"
+about = "Talk to your knob. It can use every other app you install."
+version = "0.1.0"
+order = 50
+permissions = ["network", "microphone"]
+
+[[settings]]
+key = "api_key"
+label = "OpenAI key"
+kind = "secret"
+help = "Stays on the knob"

@@ -1,0 +1,22 @@
+name = "Spotify"
+tagline = "Your music"
+about = "Turn through everyone’s playlists and tap to play one on your speakers. Sign in with your phone."
+version = "0.1.0"
+order = 30
+gives = ["volume"]
+permissions = ["network"]
+
+[[settings]]
+key = "client_id"
+label = "Client ID"
+kind = "text"
+help = "From your app on developer.spotify.com"
+
+[[tools]]
+name = "play_music"
+about = "Play a song, album, artist or playlist"
+parameters = { search = "What to look for" }
+
+[[tools]]
+name = "skip"
+about = "Go to the next song"

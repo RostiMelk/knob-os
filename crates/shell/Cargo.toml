@@ -1,0 +1,14 @@
+[package]
+name = "shell"
+version = "0.1.0"
+edition = "2024"
+description = "The knob's OS: launcher, modules and the services they share"
+
+[dependencies]
+gfx = { path = "../gfx" }
+
+[build-dependencies]
+manifest = { path = "../manifest" }
+
+[lints]
+workspace = true

@@ -1,0 +1,177 @@
+//! An app is a folder in `apps/`:
+//!
+//! - `app.toml`: this manifest
+//! - `icon.png`: square and opaque; the knob rounds its corners
+//! - `app.rs`: a `pub struct AppMain` that implements `App`, unless the app
+//!   has no screen
+//!
+//! The build reads the manifests to make the launcher, the installer page and
+//! the list of things the assistant can do. Nothing else has to be edited to
+//! add an app.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    /// The folder's name. It's what gets stored on a knob, so it can't change.
+    #[serde(skip_deserializing)]
+    pub id: String,
+    pub name: String,
+    /// Under the name in the launcher, when the app has nothing to report.
+    pub tagline: String,
+    /// On the installer page.
+    pub about: String,
+    pub version: String,
+    /// Lower comes first in the launcher.
+    #[serde(default = "last")]
+    pub order: u32,
+    /// Part of the OS; can't be left out.
+    #[serde(default)]
+    pub system: bool,
+    /// Without one it isn't in the launcher: it only gives other apps something.
+    #[serde(default = "yes")]
+    pub screen: bool,
+    /// What other apps can count on when this one is installed.
+    #[serde(default)]
+    pub gives: Vec<Ability>,
+    /// What some other installed app has to give for this one to work.
+    #[serde(default)]
+    pub needs: Vec<Ability>,
+    #[serde(default)]
+    pub permissions: Vec<Permission>,
+    /// What the installer page asks for.
+    #[serde(default)]
+    pub settings: Vec<Setting>,
+    /// What the assistant may do with this app.
+    #[serde(default)]
+    pub tools: Vec<Tool>,
+    #[serde(skip)]
+    pub folder: PathBuf,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Ability {
+    /// Plays any stream it's given.
+    Streams,
+    /// Has a volume to turn.
+    Volume,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Permission {
+    Network,
+    Microphone,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Setting {
+    pub key: String,
+    pub label: String,
+    pub kind: SettingKind,
+    #[serde(default)]
+    pub help: String,
+    /// Works without it, so setup doesn't have to ask.
+    #[serde(default)]
+    pub optional: bool,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingKind {
+    Text,
+    /// Never shown again once saved.
+    Secret,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Tool {
+    pub name: String,
+    pub about: String,
+    #[serde(default)]
+    pub parameters: BTreeMap<String, String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn last() -> u32 {
+    1000
+}
+
+/// Every app, in launcher order. The error names the file and what's wrong.
+pub fn load(apps: &Path) -> Result<Vec<Manifest>, String> {
+    let mut all = vec![];
+    let entries = fs::read_dir(apps).map_err(|e| format!("{}: {e}", apps.display()))?;
+    for folder in entries.map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
+        let file = folder.join("app.toml");
+        let wrong = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
+        let text = fs::read_to_string(&file).map_err(|e| wrong(&e))?;
+        let mut m: Manifest = toml::from_str(&text).map_err(|e| wrong(&e))?;
+        m.id = folder.file_name().unwrap().to_string_lossy().into_owned();
+        m.folder = folder.clone();
+        m.check().map_err(|e| wrong(&e))?;
+        all.push(m);
+    }
+    all.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
+
+    let mut tools: Vec<_> = all.iter().flat_map(|m| &m.tools).map(|t| &t.name).collect();
+    tools.sort();
+    if let Some(w) = tools.windows(2).find(|w| w[0] == w[1]) {
+        return Err(format!("two apps have a tool called {}", w[0]));
+    }
+    for m in &all {
+        if let Some(a) = m.needs.iter().find(|a| !all.iter().any(|o| o.gives.contains(a))) {
+            return Err(format!("{} needs {a:?}, which no app gives", m.id));
+        }
+    }
+    if !all.iter().any(|m| m.system && m.screen) {
+        return Err("no app with a screen is marked system = true".into());
+    }
+    if all.len() > 32 {
+        return Err("at most 32 apps fit in the installed set".into());
+    }
+    Ok(all)
+}
+
+impl Manifest {
+    fn check(&self) -> Result<(), String> {
+        let word = |s: &str| {
+            s.starts_with(|c: char| c.is_ascii_lowercase())
+                && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        };
+        if !word(&self.id) {
+            return Err("the folder name has to be lowercase letters, digits and _".into());
+        }
+        // These widths are what fits between the launcher's icons.
+        if self.name.is_empty() || self.name.chars().count() > 12 {
+            return Err("name has to be 1 to 12 characters".into());
+        }
+        if self.tagline.is_empty() || self.tagline.chars().count() > 16 {
+            return Err("tagline has to be 1 to 16 characters".into());
+        }
+        for file in ["icon.png", "app.rs"] {
+            if (self.screen || file != "app.rs") && !self.folder.join(file).is_file() {
+                return Err(format!("{file} is missing from the folder"));
+            }
+        }
+        if let Some(bad) = self.tools.iter().map(|t| &t.name).chain(self.settings.iter().map(|s| &s.key)).find(|n| !word(n)) {
+            return Err(format!("{bad} has to be lowercase letters, digits and _"));
+        }
+        Ok(())
+    }
+
+    /// `radio` becomes `Radio`, for the generated code.
+    pub fn ident(&self) -> String {
+        self.id.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect()
+    }
+}

@@ -1,0 +1,126 @@
+//! Covers, from a JPEG to what the renderer draws.
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use shell::gfx::Image;
+use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
+
+/// As wide and high as a cover is drawn.
+pub const SIZE: usize = 120;
+/// The one shown, the two next to it, and those they're replacing.
+const KEPT: usize = 6;
+
+/// Pixels the interface may be reading. A place is only used again once
+/// several covers have come after it.
+pub struct Album {
+    places: [Option<&'static mut [u16]>; KEPT],
+    names: [String; KEPT],
+    next: usize,
+}
+
+impl Default for Album {
+    fn default() -> Self {
+        Album { places: [const { None }; KEPT], names: [const { String::new() }; KEPT], next: 0 }
+    }
+}
+
+impl Album {
+    fn image(&self, i: usize) -> Option<Image> {
+        let px: &[u16] = self.places[i].as_deref()?;
+        // SAFETY: the same memory, and it's never given back.
+        let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
+        Some(Image::new(SIZE as u16, SIZE as u16, px))
+    }
+
+    pub fn find(&self, name: &str) -> Option<Image> {
+        self.image(self.names.iter().position(|n| n == name)?)
+    }
+
+    /// Keeps the cover in a JPEG, cut to a square.
+    pub fn add(&mut self, name: &str, jpeg: &[u8]) -> Option<Image> {
+        let i = self.next;
+        let px = self.places[i].get_or_insert_with(|| Box::leak(vec![0; SIZE * SIZE].into_boxed_slice()));
+        // Half drawn is still not the old one.
+        self.names[i].clear();
+        shrink(jpeg, px)?;
+        self.names[i] = name.into();
+        self.next = (i + 1) % KEPT;
+        self.image(i)
+    }
+}
+
+/// The covers of everything there is to choose from, by place.
+#[derive(Default)]
+pub struct Shelf(Vec<(String, &'static mut [u16])>);
+
+impl Shelf {
+    pub fn has(&self, i: usize, name: &str) -> bool {
+        self.0.get(i).is_some_and(|(n, _)| n == name)
+    }
+
+    /// Someone may be looking at what was there. It's a glimpse of a mix, and
+    /// playlists rarely change places.
+    pub fn put(&mut self, i: usize, name: &str, jpeg: &[u8]) {
+        while self.0.len() <= i {
+            self.0.push((String::new(), Box::leak(vec![0; SIZE * SIZE].into_boxed_slice())));
+        }
+        let (n, px) = &mut self.0[i];
+        n.clear();
+        if shrink(jpeg, px).is_some() {
+            n.push_str(name);
+        }
+    }
+
+    pub fn get(&self, i: usize, name: &str) -> Option<Image> {
+        let (_, px) = self.0.get(i).filter(|(n, _)| n == name)?;
+        // SAFETY: as above.
+        let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
+        Some(Image::new(SIZE as u16, SIZE as u16, px))
+    }
+}
+
+/// Every new pixel is the average of what it covers.
+fn shrink(jpeg: &[u8], out: &mut [u16]) -> Option<()> {
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB).set_max_width(2048).set_max_height(2048);
+    let mut d = JpegDecoder::new_with_options(ZCursor::new(jpeg), options);
+    let rgb = d.decode().ok()?;
+    let (w, h) = d.dimensions()?;
+    let side = w.min(h);
+    let (left, top) = ((w - side) / 2, (h - side) / 2);
+    // From where to where a new pixel goes, in 256ths of an old one.
+    let span = |i: usize| (i * side * 256 / SIZE, ((i + 1) * side * 256 / SIZE).max(i * side * 256 / SIZE + 1));
+    let covered = |(from, to): (usize, usize), i: usize| (to.min((i + 1) * 256) - from.max(i * 256)) as u32;
+    for (y, row) in out.chunks_exact_mut(SIZE).enumerate() {
+        let ys = span(y);
+        for (x, px) in row.iter_mut().enumerate() {
+            let xs = span(x);
+            let (mut sum, mut weight) = ([0u32; 3], 0);
+            for sy in ys.0 / 256..ys.1.div_ceil(256) {
+                for sx in xs.0 / 256..xs.1.div_ceil(256) {
+                    let part = covered(ys, sy) * covered(xs, sx) / 256;
+                    let at = ((top + sy) * w + left + sx) * 3;
+                    (0..3).for_each(|c| sum[c] += rgb[at + c] as u32 * part);
+                    weight += part;
+                }
+            }
+            let [r, g, b] = sum.map(|c| c / weight.max(1));
+            *px = shell::gfx::rgb(r << 16 | g << 8 | b);
+        }
+    }
+    Some(())
+}
+
+/// Where to get the same picture with less to download and decode, and
+/// without a secret handshake for something that isn't secret.
+pub fn lighter(url: &str) -> String {
+    match url.strip_prefix("https://i.scdn.co/image/ab67616d0000b273") {
+        Some(id) => alloc::format!("http://i.scdn.co/image/ab67616d00001e02{id}"),
+        None => url.into(),
+    }
+}

@@ -1,0 +1,8 @@
+[package]
+name = "gfx"
+version = "0.1.0"
+edition = "2024"
+description = "Software renderer for a round 360x360 RGB565 panel: display list, damage tracking, tiles, glass"
+
+[lints]
+workspace = true
