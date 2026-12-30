@@ -7,8 +7,8 @@ cd "$(dirname "$0")/crates/knob"
 flash=../../target/tools/bin/espflash
 [ -x "$flash" ] || cargo install --root ../../target/tools espflash
 what=${1:-knob}
-cargo +esp build -q --release $([ "$what" = knob ] || echo "--features $what")
-built=../../target/knob/$target/release/knob
+cargo +esp build -q --release --bin "$what" $([ "$what" = knob ] || echo "--features $what")
+built=../../target/knob/$target/release/$what
 # What's left on the chip is the network's stack. Decoding a cover takes 31 KB,
 # and with less it crashes on the first one.
 stack=$(xtensa-esp32s3-elf-size -A $built | awk '$1 == ".stack" { print $2 }')

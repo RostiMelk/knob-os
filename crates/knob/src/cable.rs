@@ -31,7 +31,7 @@ pub struct Cable {
 }
 
 impl Cable {
-    pub fn new(p: crate::Cable<'static>) -> Cable {
+    pub fn new(p: knob::Cable<'static>) -> Cable {
         let usb = UsbSerialJtag::new(p.usb, p.plus, p.minus, Default::default()).unwrap();
         let other = UartRx::new(p.uart, Default::default()).unwrap().with_rx(p.receive);
         Cable { usb, other, line: [0; 32], n: 0 }

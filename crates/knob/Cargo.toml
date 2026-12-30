@@ -29,8 +29,11 @@ image = { path = "../image", default-features = false, optional = true }
 shell = { path = "../shell" }
 static_cell = "2"
 
+[[bin]]
+name = "measure"
+required-features = ["measure"]
+
 [features]
-# Plays the scenarios and times them, instead of being a knob.
 measure = ["dep:demo", "dep:image"]
 
 [profile.release]

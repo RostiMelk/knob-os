@@ -15,7 +15,7 @@ pub struct Gauge {
 }
 
 impl Gauge {
-    pub fn new(adc: ADC1<'static>, pin: GPIO1<'static>) -> Gauge {
+    pub fn new(knob::Battery { adc, pin }: knob::Battery<'static>) -> Gauge {
         let mut config = AdcConfig::new();
         let pin = config.enable_pin_with_cal(pin, Attenuation::_11dB).expect("the pin can measure");
         Gauge { adc: Adc::new(adc, config).expect("nobody else has it"), pin }

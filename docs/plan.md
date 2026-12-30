@@ -49,20 +49,20 @@ Milliseconds for the slowest frame. The budget is 16.7. "First version" is this 
 
 | Scenario | First version | Now |
 | --- | --- | --- |
-| Browsing stations | 21.2 | 12.4 |
-| Starting a station | 20.1 | 12.6 |
-| Volume | 16.6 | 9.1 |
-| Launcher | 22.2 | 14.0 |
-| Opening an app | 43.8 | 12.1 |
-| Rooms sheet | 36.6 | 14.0 |
-| Assistant | 35.9 | 10.5 |
-| Timer ringing | 47.1 | 14.8 |
-| Spotify | 14.8 | 12.0 |
-| Settings | 11.1 | 11.1 |
+| Browsing stations | 21.2 | 10.0 |
+| Starting a station | 20.1 | 11.3 |
+| Volume | 16.6 | 7.8 |
+| Launcher | 22.2 | 13.8 |
+| Opening an app | 43.8 | 13.4 |
+| Rooms sheet | 36.6 | 13.7 |
+| Assistant | 35.9 | 11.9 |
+| Timer ringing | 47.1 | 14.6 |
+| Spotify | 14.8 | 13.3 |
+| Settings | 11.1 | 14.4 |
 
-The slowest of these is 15.2 ms, with long names and six rooms. That's a 9% margin, and real Wi-Fi traffic could use it up. Then a frame arrives late; nothing breaks.
+The slowest of all is 16.5 ms: the clock giving way to the weather at night. That's next to no margin, and real Wi-Fi traffic could use it up. Then a frame arrives late; nothing breaks. `./try-on-knob.sh measure` times the same scenarios on a real knob.
 
-People aren't as careful as those scenarios. In 48 rounds of random, impatient use, 7 of about 16,700 frames are late, by up to 7 ms. They come from pulling up the speakers while stations still glide, and from starting a station mid-glide.
+People aren't as careful as those scenarios. In 48 rounds of random, impatient use, 6 of about 47,700 frames are late, by up to 2.4 ms. They come from closing the assistant, and from starting a station mid-glide.
 
 When nothing happens the chip can sleep, also with a station playing. A song wakes it once a second.
 
@@ -153,26 +153,17 @@ The speakers play a playlist with the Spotify account linked in the Sonos app. S
 
 Wi-Fi, sign-ins, the chosen apps and settings stay. Both slots then belong to knob-os.
 
-## Getting there
+## What's left
 
-Each step leaves the shipping firmware working.
+1. **The assistant.** Its app says `pretends = true` in its manifest, so new knobs start without it, until it's real.
+2. **Updates over Wi-Fi**, as above.
+3. **Trying what hasn't been tried**, in the table on top.
 
-1. **Measure on a knob.** A test app that runs the renderer and plays the scenarios. Compare real cycle counts with the model. *Everything after this depends on the result.*
-2. **Wi-Fi, storage and updates in Rust**, then **Sonos and Radio**. That makes a complete knob without LVGL or our C++.
-3. **Timer, assistant and Spotify**, one at a time.
-4. **Installed list and rollback.**
-5. **Installer page**, once there's firmware worth flashing.
+## No C++ of ours, but whose code underneath?
 
-### No C++ of ours, but whose code underneath?
+Espressif's Wi-Fi driver is a closed library whatever we write. What goes around it is a choice. This uses Rust alone, `esp-hal` and `esp-radio`, and not ESP-IDF: the memory and the timing are ours to decide, and one language can check all of it. The price is that `esp-radio` 1.0 is still a release candidate, and that TLS comes from elsewhere (`mbedtls-rs`).
 
-Espressif's Wi-Fi driver is a closed library whatever we write. What goes around it is a choice, and step 1 should measure both:
-
-| | Rust on ESP-IDF (`esp-idf-svc`) | Rust alone (`esp-hal`, `esp-radio`) |
-| --- | --- | --- |
-| Wi-Fi, TLS, updates | Espressif's C code, long in use | `esp-radio` 1.0 is a release candidate, and TLS needs a separate choice |
-| Memory and scheduling | FreeRTOS decides | Ours to decide |
-
-The screen doesn't wait for either: the network gets the other core. The gain is memory, one language, and checks across all of it.
+The screen doesn't wait for any of it: the network gets the other core.
 
 ## Keep what works on the wall
 
@@ -209,7 +200,7 @@ Two bugs people met in the LVGL radio. The interface already handles its half, w
 
 ## Open questions
 
-- **Internal memory.** The interface uses 156 KB of the chip's 512 KB. Voice, TLS and Wi-Fi also want internal memory, and running them together is untested. The glass effects' 82 KB would be the first to cut.
+- **Internal memory.** The interface uses 144 KB of the chip's 512 KB. TLS and Wi-Fi run beside it, with little to spare; voice comes on top. The glass effects are the largest part, and would be the first to cut.
 - **Station logos and the Sonos and Spotify names** need a look before others use this.
 
 ## Sources

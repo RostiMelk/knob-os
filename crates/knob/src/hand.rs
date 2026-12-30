@@ -62,7 +62,7 @@ fn look() {
     });
 }
 
-pub fn watch_ring(p: crate::Ring<'static>, mut timer: PeriodicTimer<'static, Blocking>) {
+pub fn watch_ring(p: knob::Ring<'static>, mut timer: PeriodicTimer<'static, Blocking>) {
     timer.set_interrupt_handler(look);
     timer.start(Duration::from_millis(3)).unwrap();
     timer.listen();
@@ -93,7 +93,7 @@ pub struct Skin {
 }
 
 impl Skin {
-    pub fn new(p: crate::Skin<'static>) -> Skin {
+    pub fn new(p: knob::Skin<'static>) -> Skin {
         // The longest takes a third of this. Without a limit, a stuck wire
         // would stop everything.
         let limit = SoftwareTimeout::Transaction(Duration::from_millis(1));

@@ -39,7 +39,7 @@ Needs `cargo install espup && espup install`, and a knob that already runs the [
 
 ```bash
 cargo test --release
-./sim.sh check    # the emulated chip and the desktop draw the same pixels
+./sim.sh check    # the emulated chip understands our code, and draws what the desktop does
 ./sim.sh perf     # modeled time per frame; fails over 16.7 ms
 ./sim.sh shots    # screenshots in target/shots
 ```
@@ -57,7 +57,7 @@ Copy [`apps/timer`](apps/timer): a manifest, an icon and one Rust file. Then run
 | `crates/gfx` | Renderer |
 | `crates/house` | Sonos, Spotify, time, weather and Wi-Fi setup |
 | `crates/demo` | A pretend home, for the browser and simulator |
-| `crates/knob` | The firmware |
+| `crates/knob` | The firmware, and one that only times frames |
 | `crates/image` | The C interface the browser and simulator use |
 | `crates/sim`, `crates/lx7` | The simulator and its emulated chip |
 | `crates/bake`, `crates/manifest` | Turn `assets/` and `app.toml` files into what the knob reads |
