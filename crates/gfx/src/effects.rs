@@ -4,7 +4,7 @@
 use crate::engine::TILE_PX;
 use crate::frost::{self, BLURS, Map, Planes};
 use crate::list::{Cmd, List, Shape};
-use crate::rim::{self, Table};
+use crate::rim::{self, Rim, Table};
 use crate::tile::Target;
 use crate::{H, Rect, W};
 
@@ -23,9 +23,11 @@ pub struct Effects {
     captured: i32,
     /// Things behind the frost changed after it was captured.
     outdated: bool,
-    /// `work` holds last frame's light.
-    lit: bool,
-    /// Which half of the rim's directions is up next.
+    /// `work` holds the light of this rim, at this alpha.
+    lit: Option<(Rim, u8)>,
+    /// All of that light. Every other direction may still be a frame behind.
+    whole: bool,
+    /// Which half of the rim's directions was last.
     odd: bool,
 }
 
@@ -43,58 +45,69 @@ impl Effects {
             ready: false,
             captured: 0,
             outdated: false,
-            lit: false,
+            lit: None,
+            whole: false,
             odd: false,
         }
     }
 
     /// Whether it would use another frame, even if nothing changes.
     pub fn unfinished(&self) -> bool {
-        self.captured > 0
+        self.captured > 0 || self.lit.is_some() && !self.whole
     }
 
     /// Whether frosted glass can appear without a frame taking too long. With a
     /// rim lit it can't be prepared, so there's no point in waiting.
     pub fn ready(&self) -> bool {
-        self.lit || self.ready
+        self.lit.is_some() || self.ready
     }
 
     /// Prepares the glass in `list`. `behind` draws the commands it's given, and
-    /// `px` holds a tile for it to do that in. Returns what has to be drawn
-    /// again, if that's more than what differs between the lists.
+    /// `px` holds a tile for it to do that in. `redraw` gets what has to be drawn
+    /// again besides what differs between the lists.
     pub fn plan(
         &mut self, list: &List, last: &List, px: &mut [u16], behind: impl FnMut(&mut Target, &[Cmd]),
-    ) -> Option<Rect> {
+        mut redraw: impl FnMut(Rect),
+    ) {
         let rim = list.cmds().iter().find_map(|c| match c.shape {
             Shape::Rim(rim) => Some((rim, c.alpha)),
             _ => None,
         });
-        let mut redraw = None;
         if let Some(glass) = list.glass() {
             let (under, over) = list.cmds().split_at(glass.at);
             let shown = over.first().filter(|c| matches!(c.shape, Shape::Frost { .. })).map(|c| c.bounds);
             let same = last.cmds().get(..glass.at).is_some_and(|l| l.iter().zip(under).all(|(a, b)| alike(a, b)));
             let still = last.cmds().get(glass.at..) == Some(over);
             let free = rim.is_none() && if shown.is_some() { still } else { same || glass.waits };
-            if self.frost(under, shown.is_some(), same, free, px, behind) {
-                redraw = shown;
+            if self.frost(under, shown.is_some(), same, free, px, behind)
+                && let Some(rect) = shown
+            {
+                redraw(rect);
             }
         } else {
             // What's behind the next one may change unseen.
             self.ready = false;
             self.captured = 0;
         }
-        if let Some((rim, alpha)) = rim {
-            self.odd &= self.lit;
-            // It drifts so slowly that every other direction can wait a frame. To
-            // start with, each stands in for its neighbor.
-            let copies = if self.lit { 1 } else { 2 };
-            // SAFETY: both are plain numbers.
-            rim::light(unsafe { &mut self.work.light }, &rim, alpha as i32, self.odd as usize, copies);
-            self.odd ^= true;
+        let Some((light, alpha)) = rim else {
+            self.lit = None;
+            return;
+        };
+        let same = self.lit == rim;
+        if same && self.whole {
+            return;
         }
-        self.lit = rim.is_some();
-        redraw
+        // It drifts so slowly that every other direction can wait a frame. To
+        // start with, each stands in for its neighbor.
+        let copies = if self.lit.is_some() { 1 } else { 2 };
+        self.odd = !self.odd && self.lit.is_some();
+        // SAFETY: both are plain numbers.
+        rim::light(unsafe { &mut self.work.light }, &light, alpha as i32, self.odd as usize, copies);
+        self.lit = rim;
+        self.whole = same;
+        if same {
+            rim::pieces(redraw);
+        }
     }
 
     /// Blurs everything `under` the glass, and says whether glass that's on
@@ -108,7 +121,7 @@ impl Effects {
         self.outdated |= !same;
         let now = shown && !self.ready;
         // What it has will do until things stand still.
-        if !now && (self.ready && !(self.outdated && same) || !free || self.lit) {
+        if !now && (self.ready && !(self.outdated && same) || !free || self.lit.is_some()) {
             return false;
         }
         if self.captured == 0 {

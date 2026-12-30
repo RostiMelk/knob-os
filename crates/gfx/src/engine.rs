@@ -72,9 +72,7 @@ impl Engine {
             }
         }
         let behind = |t: &mut Target, cmds: &[Cmd]| raster::draw(t, list, cmds, &self.dots, None);
-        if let Some(rect) = self.effects.plan(list, last, scratch, behind) {
-            self.add(rect);
-        }
+        self.effects.plan(list, last, scratch, behind, |r| push(&mut self.rects, &mut self.rect_count, r));
         self.merge();
         self.cut();
         // The knob's panel refreshes from the bottom up, and it can only stay out

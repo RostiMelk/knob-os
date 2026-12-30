@@ -1,19 +1,7 @@
-//! Decodes every instruction of the built image and compares with Espressif's
-//! disassembler. Skipped unless ./build-image.sh has been run.
-
-use std::path::PathBuf;
-use std::process::Command;
+//! Decodes every instruction of the image and compares with Espressif's
+//! disassembler: `./build-image.sh && cargo test -p lx7 -- --ignored`.
 
 use lx7::decode::{Op, decode};
-
-fn objdump() -> Option<String> {
-    let image = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/image.elf");
-    let gcc = PathBuf::from(std::env::var_os("HOME")?).join(".rustup/toolchains/esp/xtensa-esp-elf");
-    let version = std::fs::read_dir(gcc).ok()?.next()?.ok()?.path();
-    let tool = version.join("xtensa-esp-elf/bin/xtensa-esp32s3-elf-objdump");
-    let out = Command::new(tool).args(["-d", "-j", ".text", "-j", ".iram"]).arg(image).output().ok()?;
-    out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
-}
 
 /// `ee.vld.128.ip` and `Vld128ip` both become `vld128ip`.
 fn plain(name: &str) -> String {
@@ -23,10 +11,9 @@ fn plain(name: &str) -> String {
 }
 
 #[test]
+#[ignore = "needs ./build-image.sh"]
 fn agrees_with_objdump() {
-    let Some(text) = objdump() else {
-        return eprintln!("skipped: no image or no Espressif toolchain");
-    };
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/image.dis")).unwrap();
     let (mut seen, mut wrong) = (0, vec![]);
     // Sections open with constants, labeled as so far before the first function.
     // Some look like instructions.
@@ -49,6 +36,10 @@ fn agrees_with_objdump() {
         let junk = 0xa5a5_a5a5u32.checked_shl(hex.len() as u32 * 4).unwrap_or(0);
         let i = decode(pc, u32::from_str_radix(hex, 16).unwrap() | junk);
         if matches!(i.op, Op::Illegal | Op::Undecoded) {
+            // The compiler puts those after what never returns.
+            if !name.starts_with("ill") {
+                wrong.push(line.trim().to_string());
+            }
             continue;
         }
         seen += 1;
@@ -71,7 +62,6 @@ fn agrees_with_objdump() {
             wrong.push(format!("{}  ->  {i:?}", line.trim()));
         }
     }
-    println!("{seen} instructions");
     assert!(seen > 10_000);
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
 }

@@ -68,10 +68,24 @@ const STACK_TOP: u32 = DRAM + 0x8_0000 - 64;
 /// Returning here ends a `call`.
 const EXIT: u32 = IRAM;
 
+/// Where things can be.
+#[derive(Clone, Copy)]
+enum Place {
+    Dram,
+    Psram,
+    Drom,
+    Iram,
+    Irom,
+}
+
 struct Region {
     base: u32,
     mem: Vec<u8>,
+    /// Behind the data cache.
+    cached: bool,
 }
+
+const CODE: [Place; 2] = [Place::Iram, Place::Irom];
 
 /// Register windows are kept unspilled in a long array, and the cost of the
 /// overflow and underflow handlers is charged as the 64 real registers would.
@@ -90,7 +104,6 @@ pub struct Cpu {
     br: u16,
     sar: u32,
     sar_byte: u32,
-    accx: i64,
     callinc: u32,
     lbeg: u32,
     lend: u32,
@@ -109,7 +122,16 @@ pub struct Cpu {
 
 impl Cpu {
     pub fn new(elf: &Elf) -> Result<Cpu, String> {
-        let region = |base, size: usize| Region { base, mem: vec![0; size] };
+        let region = |place: Place| {
+            let (base, size, cached) = match place {
+                Place::Dram => (DRAM, 0x8_0000, false),
+                Place::Psram => (PSRAM, 0x80_0000, true),
+                Place::Drom => (DROM, 0x80_0000, true),
+                Place::Iram => (IRAM, 0x4_0000, false),
+                Place::Irom => (IROM, 0x20_0000, false),
+            };
+            Region { base, mem: vec![0; size], cached }
+        };
         let mut cpu = Cpu {
             ar: vec![0; REGS].into_boxed_slice().try_into().unwrap(),
             ready: vec![0; REGS].into_boxed_slice().try_into().unwrap(),
@@ -122,18 +144,12 @@ impl Cpu {
             br: 0,
             sar: 0,
             sar_byte: 0,
-            accx: 0,
             callinc: 0,
             lbeg: 0,
             lend: 0,
             lcount: 0,
-            regions: [
-                region(DRAM, 0x8_0000),
-                region(PSRAM, 0x80_0000),
-                region(DROM, 0x80_0000),
-                region(IRAM, 0x4_0000),
-                region(IROM, 0x20_0000),
-            ],
+            // In the order of `Place`, which is also how often each is hit.
+            regions: [Place::Dram, Place::Psram, Place::Drom, Place::Iram, Place::Irom].map(region),
             text: [(IRAM, vec![]), (IROM, vec![])],
             dcache: Cache::new(32 << 10, 8, 64),
             icache: Cache::new(32 << 10, 8, 32),
@@ -156,17 +172,16 @@ impl Cpu {
             let at = (s.addr - r.base) as usize;
             r.mem[at..at + s.data.len()].copy_from_slice(s.data);
         }
-        for (i, r) in [3, 4].into_iter().enumerate() {
-            cpu.text[i].1 = vec![Insn::default(); cpu.regions[r].mem.len()];
+        for (text, place) in cpu.text.iter_mut().zip(CODE) {
+            text.1 = vec![Insn::default(); cpu.regions[place as usize].mem.len()];
         }
         Ok(cpu)
     }
 
     pub fn start_profile(&mut self) {
-        self.profile = Some([vec![0; 0x4_0000 / 4], vec![0; 0x20_0000 / 4]]);
+        self.profile = Some(CODE.map(|place| vec![0; self.regions[place as usize].mem.len() / 4]));
     }
 
-    /// Cycles per function, most expensive first.
     pub fn profile_report(&self, elf: &Elf) -> Vec<(String, u64)> {
         let Some(p) = &self.profile else { return vec![] };
         let funcs: Vec<_> = elf.symbols.iter().filter(|s| s.is_func && s.addr >= IRAM).collect();
@@ -196,7 +211,6 @@ impl Cpu {
 
     #[inline]
     fn locate(&self, addr: u32, len: usize) -> Option<(usize, usize)> {
-        // Tried in order of how often each is hit.
         self.regions.iter().enumerate().find_map(|(i, r)| {
             let o = addr.wrapping_sub(r.base) as usize;
             (o < r.mem.len() && o + len <= r.mem.len()).then_some((i, o))
@@ -208,14 +222,9 @@ impl Cpu {
         &self.regions[r].mem[o..o + len]
     }
 
-    pub fn write_bytes(&mut self, addr: u32, data: &[u8]) {
-        let (r, o) = self.locate(addr, data.len()).expect("address in memory");
-        self.regions[r].mem[o..o + data.len()].copy_from_slice(data);
-    }
-
     #[inline]
     fn touch(&mut self, region: usize, addr: u32, write: bool) {
-        if region != 1 && region != 2 {
+        if !self.regions[region].cached {
             return;
         }
         if let Access::Miss { writeback } = self.dcache.access(addr, write) {
@@ -303,27 +312,28 @@ impl Cpu {
         }
     }
 
-    fn special(&self, sr: i32) -> u32 {
-        match sr {
+    fn special(&self, sr: i32) -> Option<u32> {
+        Some(match sr {
             0 => self.lbeg,
             1 => self.lend,
             2 => self.lcount,
             3 => self.sar,
             4 => self.br as u32,
             234 => self.cycles as u32,
-            _ => 0,
-        }
+            _ => return None,
+        })
     }
 
-    fn set_special(&mut self, sr: i32, v: u32) {
+    fn set_special(&mut self, sr: i32, v: u32) -> Option<()> {
         match sr {
             0 => self.lbeg = v,
             1 => self.lend = v,
             2 => self.lcount = v,
             3 => self.sar = v & 63,
             4 => self.br = v as u16,
-            _ => {}
+            _ => return None,
         }
+        Some(())
     }
 
     /// Calls the function at `entry` with up to six word arguments and runs it
@@ -366,7 +376,7 @@ impl Cpu {
         if i.op != Op::Undecoded {
             return Ok(i);
         }
-        let mem = &self.regions[3 + side].mem;
+        let mem = &self.regions[CODE[side] as usize].mem;
         let word = (0..4).fold(0, |w, k| w | (mem.get(o + k).copied().unwrap_or(0) as u32) << (8 * k));
         let i = decode(pc, word);
         self.text[side].1[o] = i;
@@ -381,6 +391,7 @@ impl Cpu {
         let to = i.imm as u32;
         let t = self.timing;
         let mut jump = false;
+        let unknown = Fault::IllegalInstruction { pc, word: to };
 
         macro_rules! branch {
             ($c:expr) => {
@@ -526,7 +537,7 @@ impl Cpu {
                     Op::Call8 | Op::Callx8 => 2,
                     _ => 3,
                 };
-                next = if i.op as u8 >= Op::Callx0 as u8 { self.a(i.s) } else { to };
+                next = if matches!(i.op, Op::Call4 | Op::Call8 | Op::Call12) { to } else { self.a(i.s) };
                 self.callinc = n;
                 self.set(n as u8 * 4, (pc + 3) & 0x3fff_ffff | n << 30);
                 jump = true;
@@ -673,19 +684,19 @@ impl Cpu {
                 self.set(i.r, v);
             }
             Op::Rsr => {
-                let v = self.special(i.imm);
+                let v = self.special(i.imm).ok_or(unknown)?;
                 self.set(i.r, v);
             }
             Op::Wsr => {
                 let v = self.a(i.t);
-                self.set_special(i.imm, v);
+                self.set_special(i.imm, v).ok_or(unknown)?;
             }
             Op::Xsr => {
-                let (v, old) = (self.a(i.t), self.special(i.imm));
-                self.set_special(i.imm, v);
+                let (v, old) = (self.a(i.t), self.special(i.imm).ok_or(unknown)?);
+                self.set_special(i.imm, v).ok_or(unknown)?;
                 self.set(i.r, old);
             }
-            Op::Rur => self.set(i.r, if i.imm == 0 { self.accx as u32 } else { 0 }),
+            Op::Rur => self.set(i.r, 0),
             Op::Wur | Op::Nop | Op::Memw => {}
             Op::Rsil => self.set(i.r, 0),
             Op::Sext => {
@@ -806,23 +817,6 @@ impl Cpu {
                 self.write(pc, p & !15, v.to_le_bytes())?;
                 self.set(i.s, p.wrapping_add(to));
             }
-            Op::VldL64ip | Op::VldH64ip => {
-                let p = self.a(i.s);
-                let v = u64::from_le_bytes(self.read(pc, p & !7)?) as u128;
-                let old = self.v(i.r);
-                let v = if i.op == Op::VldL64ip {
-                    old >> 64 << 64 | v
-                } else {
-                    old as u64 as u128 | v << 64
-                };
-                self.set_q(i.r, v, t.load_use);
-                self.set(i.s, p.wrapping_add(to));
-            }
-            Op::VstL64ip => {
-                let (p, v) = (self.a(i.s), self.v(i.r));
-                self.write(pc, p & !7, (v as u64).to_le_bytes())?;
-                self.set(i.s, p.wrapping_add(to));
-            }
             Op::Vldbc16 | Op::Vldbc16ip => {
                 let p = self.a(i.s);
                 let v = u16::from_le_bytes(self.read(pc, p & !1)?);
@@ -842,14 +836,6 @@ impl Cpu {
                 let v = self.v(i.s) | self.v(i.t);
                 self.set_q(i.r, v, 0);
             }
-            Op::Xorq => {
-                let v = self.v(i.s) ^ self.v(i.t);
-                self.set_q(i.r, v, 0);
-            }
-            Op::Notq => {
-                let v = !self.v(i.s);
-                self.set_q(i.r, v, 0);
-            }
             Op::ZeroQ => self.set_q(i.r, 0, 0),
             Op::VmulU16 => {
                 let s = self.sar;
@@ -865,17 +851,6 @@ impl Cpu {
             Op::Vzip8 => pair!(pie::zip8),
             Op::Vunzip8 => pair!(pie::unzip8),
             Op::Vzip16 => pair!(pie::zip16),
-            Op::Vunzip16 => pair!(pie::unzip16),
-            Op::VmulasS16Accx => {
-                let (a, b) = (pie::lanes16(self.v(i.s)), pie::lanes16(self.v(i.t)));
-                self.accx += (0..8).map(|k| a[k] as i16 as i64 * b[k] as i16 as i64).sum::<i64>();
-            }
-            Op::ZeroAccx => self.accx = 0,
-            Op::Movi32Q => {
-                let (v, sh) = (self.a(i.s) as u128, to * 32);
-                let q = self.v(i.r) & !(0xffff_ffffu128 << sh) | v << sh;
-                self.set_q(i.r, q, 0);
-            }
         }
 
         self.cycles += 1;

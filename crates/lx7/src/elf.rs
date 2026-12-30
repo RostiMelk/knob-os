@@ -17,7 +17,6 @@ pub struct Symbol {
 pub struct Elf<'a> {
     pub segments: Vec<Segment<'a>>,
     pub symbols: Vec<Symbol>,
-    pub sections: Vec<(String, u32, u32)>,
 }
 
 fn u16_at(b: &[u8], o: usize) -> usize {
@@ -40,7 +39,7 @@ impl<'a> Elf<'a> {
             return Err("not a 32-bit Xtensa ELF".into());
         }
         let (phoff, shoff) = (u32_at(b, 28), u32_at(b, 32));
-        let (phnum, shnum, shstr) = (u16_at(b, 44), u16_at(b, 48), u16_at(b, 50));
+        let (phnum, shnum) = (u16_at(b, 44), u16_at(b, 48));
         let mut segments = vec![];
         for p in (0..phnum).map(|i| phoff + i * 32) {
             if u32_at(b, p) == 1 {
@@ -57,17 +56,9 @@ impl<'a> Elf<'a> {
             let (off, size) = (u32_at(b, sh(i) + 16), u32_at(b, sh(i) + 20));
             &b[off..off + size]
         };
-        let names = body(shstr);
-        let (mut symbols, mut sections) = (vec![], vec![]);
+        let mut symbols = vec![];
         for i in 0..shnum {
-            let (kind, flags) = (u32_at(b, sh(i) + 4), u32_at(b, sh(i) + 8));
-            if flags & 2 != 0 {
-                sections.push((
-                    name_at(names, u32_at(b, sh(i))),
-                    u32_at(b, sh(i) + 12) as u32,
-                    u32_at(b, sh(i) + 20) as u32,
-                ));
-            }
+            let kind = u32_at(b, sh(i) + 4);
             if kind != 2 {
                 continue;
             }
@@ -86,7 +77,7 @@ impl<'a> Elf<'a> {
             }
         }
         symbols.sort_by_key(|s| s.addr);
-        Ok(Elf { segments, symbols, sections })
+        Ok(Elf { segments, symbols })
     }
 
     pub fn find(&self, name: &str) -> Option<u32> {
