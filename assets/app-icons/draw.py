@@ -178,17 +178,15 @@ def departures():
     i.ink(cut(circle(520,560,104),circle(520,560,58)),'2b2622')
     return i
 def podcasts():
-    # A studio microphone, so close that it runs off the tile.
-    i=Icon('18d3b4','04727f')
-    i.over(blur(cover(circle(512,300,300)),160)*.35,hexc('d8fff2'))
-    # The yoke it hangs in.
-    yoke=cut(both(box(512,470,760,1000,380),Y*-1+430),box(512,470,640,900,320))
-    i.glass(union(yoke,box(512,1000,96,220,20)),'ffffff','ffffff',a=(.46,.30),shadow='02414a',shade=.3,drop=14)
-    body=box(512,360,460,840,230)
-    i.glass(body,'ffffff','dcf5ef',a=(1,.96),shadow='02414a',shade=.5,drop=24)
-    for y in range(132,520,78):
-        i.ink(both(line(360,y,664,y,34),body+44),'0b8f8f',.85)
-    i.glass(both(box(512,610,460,64,0),body),'ff8a4a','ff5a2a',a=(1,1),shade=.15,shadow='02414a',drop=6,rim=.4)
+    # Headphones, nearly as large as the tile.
+    i=Icon('27dcbc','04707e')
+    i.over(blur(cover(circle(512,420,300)),160)*.35,hexc('ffffff'))
+    def band(outer): return cut(both(circle(512,590,outer),Y-700),circle(512,590,356))
+    i.glass(band(452),'ffffff','ffffff',a=(.62,.40),shadow='013a43',shade=.35,drop=18)
+    i.glass(band(404),'ffffff','e9faf5',a=(1,1),shadow='013a43',shade=.12,drop=6)
+    for s in (-1,1):
+        i.glass(box(512+s*250,760,130,360,65),'ff9a5a','f2541d',a=(1,1),shadow='013a43',shade=.4,drop=14)
+        i.glass(box(512+s*362,760,200,470,100),'ffffff','dcf2ec',a=(1,.97),shadow='013a43',shade=.5,drop=24)
     return i
 def assistant():
     # A voice, as light: where its colors overlap they add up.
