@@ -41,7 +41,7 @@ fn main() -> ! {
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
     esp_alloc::heap_allocator!(size: 8 * 1024);
 
-    let store = store::Store::open(p.FLASH);
+    let (store, modules) = store::Store::open(p.FLASH);
 
     let parts = ui::Parts {
         DMA_CH0: p.DMA_CH0,
@@ -72,7 +72,7 @@ fn main() -> ! {
     let mut second = CpuControl::new(p.CPU_CTRL);
     // SAFETY: nothing else refers to it.
     let stack = unsafe { &mut *&raw mut UI_STACK };
-    let running = second.start_app_core(stack, move || ui::run(parts));
+    let running = second.start_app_core(stack, move || ui::run(parts, modules));
     // Dropping it would stop the core.
     core::mem::forget(running);
 

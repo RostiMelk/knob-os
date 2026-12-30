@@ -5,7 +5,7 @@
 | Part | State |
 | --- | --- |
 | Simulator, renderer, launcher, five apps and a speaker module, manifests | Works in the simulator and browser |
-| Web page for choosing apps | Works, but can't flash |
+| Web page for choosing apps and installing | Reading, checking and writing works on a real knob. Not tried yet: a whole install, with our own bootloader |
 | Running on a knob, Wi-Fi, setup with a phone | Works: `./try-on-knob.sh`. Not tried yet: joining from a real phone, and a knob that knows no network |
 | Sonos | Shows rooms, groups, songs and covers. Playing, grouping and the timer's sound haven't been tried on real speakers |
 | Clock and weather at rest | Works on a knob, with real time and weather |
@@ -94,11 +94,13 @@ The alternative is loading apps as separate files, as Flipper Zero does or throu
 ## Setting up a knob from the browser
 
 1. Choose apps on the page.
-2. Plug in the knob and press Install. [ESP Web Tools](https://esphome.github.io/esp-web-tools/) flashes over USB, in Chrome and Edge only.
-3. Type the Wi-Fi password on the page. [Improv](https://www.improv-wifi.com/serial/) sends it over the same cable.
-4. The page sends the app list and settings, such as the Spotify token.
+2. Plug in the knob, press Connect and choose it in the browser's list. The browser then remembers it. Chrome and Edge only.
+3. Press Install. [esptool-js](https://github.com/espressif/esptool-js) writes over USB.
+4. The rest happens on the knob: Wi-Fi, speaker and Spotify.
 
-**The cable matters.** This board has two chips behind one USB-C port, and which one you reach depends on which way up the plug is. The page has to check for an ESP32-S3 before writing, and otherwise say "Flip the plug over and try again."
+The knob has two chips on one USB-C socket, and the way up of the plug decides which one the cable reaches. They have USB parts from different makers, `303a` for the right one and `1a86` for the other, so the page can say "turn the plug over" before it opens anything.
+
+An install writes our bootloader, the partitions, the firmware into the first slot, and the chosen apps as text into the sector at `0xfef000`: `apps=radio,sonos,timer`, and settings such as `spotify.client_id=…`. The record of which slot starts goes last. A knob that already has this layout keeps its Wi-Fi and sign-ins.
 
 Without a computer, the knob does it with a phone.
 
@@ -135,11 +137,12 @@ The speakers play a playlist with the Spotify account linked in the Sonos app. S
 
 [Another knob of ours](https://github.com/RostiMelk/knob/tree/main/apps/kaffi) already updates over Wi-Fi, and the partitions already have two slots.
 
-1. The knob checks for a version and shows it in Settings. Nothing installs by itself.
-2. It downloads into the unused slot, checks it, and restarts.
-3. The new version has to draw a frame and reach Wi-Fi before it marks itself good. If it doesn't, the old one comes back.
+1. Publishing the page also publishes the firmware, so a knob gets updates from the same place: a small file with the newest version, its size and its signature, and the firmware next to it.
+2. The knob looks about once a day, and when Settings opens, and says "Update ready". Nothing installs by itself.
+3. It downloads into the slot it isn't running from and checks the signature. The public key is in the firmware; the private one is a secret of the GitHub repo. The chip can check signatures itself, but switching that on can't be undone, so the firmware does it.
+4. It restarts. The new version has to draw a frame and get online before it marks itself good. If it doesn't, the bootloader goes back to the old one. The radio's bootloader can't do that, so this needs ours, which an install from the page puts there.
 
-Updates should be signed before anyone else uses this. That's a one-way switch on each chip, so it needs a decision first.
+Wi-Fi, sign-ins, the chosen apps and settings stay. Both slots then belong to knob-os.
 
 ## Getting there
 
@@ -206,4 +209,4 @@ Two bugs people met in the LVGL radio. The interface already handles its half, w
 - Inspiration: [glass on an ESP32](https://x.com/localghost/status/2137408538947580364), [blood on an ESP32](https://x.com/gacskier/status/2137230890598318530)
 - Chip timings: [ESP-DSP benchmarks](https://docs.espressif.com/projects/esp-dsp/en/latest/esp32/esp-dsp-benchmarks.html)
 - App models: [PebbleOS](https://github.com/coredevices/pebbleos)
-- Installing: [ESP Web Tools](https://esphome.github.io/esp-web-tools/), [Improv](https://www.improv-wifi.com/serial/)
+- Installing: [esptool-js](https://github.com/espressif/esptool-js), [ESP Web Tools](https://esphome.github.io/esp-web-tools/)

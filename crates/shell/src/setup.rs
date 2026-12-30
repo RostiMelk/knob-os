@@ -6,7 +6,7 @@
 //! knob's own to type it. The host does the actual work and says how far it is.
 
 use gfx::trig::{cos, sin};
-use gfx::{Arc, Code, List, Rect, Swarm, W};
+use gfx::{Arc, Code, List, Rect, Swarm, W, rgb};
 
 use crate::anim::{Spring, lerp};
 use crate::services::{Action, Haptic, Services};
@@ -80,6 +80,8 @@ enum Page {
     Try(Gesture),
 }
 
+pub const PAPER: stage::Paper =
+    stage::Paper { card: rgb(0xCFE0FF), ink: rgb(0x0D2354), around: rgb(0x0A1020) };
 const ONLINE_MS: u32 = 1400;
 const LOOK_MS: u32 = 12_000;
 /// One round of a gesture's example.
@@ -457,14 +459,11 @@ impl Setup {
     fn draw_card(&self, l: &mut List) {
         let seen = self.card.at.clamp(0.0, 1.0);
         let Some(code) = self.code.filter(|_| seen > 0.0) else { return };
-        let side = code.side as i32 * stage::PITCH;
         // The ball turns solid, and that into a card.
-        let half = lerp(BALL_R, (side / 2 + stage::MARGIN) as f32, seen);
-        let round = lerp(half, 20.0, seen);
-        let half = half as i32;
-        l.round(Rect::sized(W / 2 - half, CODE_Y - half, half * 2, half * 2), round as i32, WHITE, (seen * 96.0) as u32);
+        let size = lerp(BALL_R * 2.0, stage::card_size(code) as f32, seen);
+        stage::card(l, PAPER, CODE_Y, size, (seen * 96.0) as u32);
         let alpha = ((seen - 0.7).max(0.0) * 107.0) as u32;
-        stage::code_dots(l, code, CODE_Y, alpha);
+        stage::code_dots(l, code, PAPER, CODE_Y, alpha);
     }
 
     /// Something going round the edge.

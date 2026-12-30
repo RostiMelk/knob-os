@@ -1,12 +1,22 @@
 # knob-os
 
+![Thirteen round knobs showing songs, weather, clocks, radio stations and timers](docs/wall.webp)
+
 A small operating system in Rust for a round touch knob, the [Waveshare ESP32-S3-Knob-Touch-LCD-1.8](https://www.waveshare.com/product/esp32-s3-knob-touch-lcd-1.8.htm). It plays radio and Spotify on Sonos speakers, sets timers, and shows the time and weather when left alone.
 
 It draws at 60 frames a second with its own renderer. The same code runs on the knob, in a browser and in a simulator.
 
-**Not finished:** the assistant and updates over Wi-Fi are only mock-ups, and the web page can't flash a knob yet. [The plan](docs/plan.md) has the details and the reasons behind the design.
+**[Try it, and install it, in your browser](https://rostimelk.github.io/knob-os/)**
 
-## Try it in a browser
+**Not finished:** the assistant and updates over Wi-Fi are only mock-ups. [The plan](docs/plan.md) has the details and the reasons behind the design.
+
+## Install it
+
+Open [the page](https://rostimelk.github.io/knob-os/) in Chrome or Edge on a computer, plug in the knob, choose apps and press Install. It replaces what's on the knob. If the page asks you to turn the plug over, do: the knob has two chips, and the way up decides which one the cable reaches.
+
+Everything after that happens on the knob: Wi-Fi, speaker and Spotify. **It controls your real speakers.**
+
+## Build the page
 
 Needs Node, and Rust with `rustup target add wasm32-unknown-unknown`.
 
@@ -16,9 +26,9 @@ Needs Node, and Rust with `rustup target add wasm32-unknown-unknown`.
 
 Scroll to turn and click to tap. Swipe up for all apps, down for a timer, and hold for the assistant.
 
-## Try it on a knob
+## Build the firmware
 
-Needs `cargo install espup && espup install`, and a knob that already runs the [radio firmware](https://github.com/RostiMelk/knob). knob-os goes next to it, in the second app slot, and uses its Wi-Fi settings. **It controls your real speakers.**
+Needs `cargo install espup && espup install`, and a knob that already runs the [radio firmware](https://github.com/RostiMelk/knob). knob-os goes next to it, in the second app slot, and uses its Wi-Fi settings.
 
 ```bash
 ./try-on-knob.sh         # flash and start knob-os
@@ -52,8 +62,9 @@ Copy [`apps/timer`](apps/timer): a manifest, an icon and one Rust file. Then run
 | `crates/sim`, `crates/lx7` | The simulator and its emulated chip |
 | `crates/bake`, `crates/manifest` | Turn `assets/` and `app.toml` files into what the knob reads |
 | `web/` | The browser page |
-| `docs/callback` | Where Spotify sends people after signing in. Published with GitHub Pages |
+| `docs/callback` | Where Spotify sends people after signing in |
+| `.github/workflows` | Tests every change, and publishes the page with its firmware |
 
 ## Made by others
 
-Weather from [MET Norway](https://api.met.no/) (CC BY 4.0), [Google Sans Flex](assets/fonts/LICENSE.txt) (OFL) and [Lucide](assets/icons/LICENSE) icons (ISC). Station logos and the Spotify icon belong to their owners.
+Weather from [MET Norway](https://api.met.no/) (CC BY 4.0), [Google Sans Flex](assets/fonts/LICENSE.txt) (OFL) and [Lucide](assets/icons/LICENSE) icons (ISC). [Astryx](https://astryx.atmeta.com) (MIT) and [esptool-js](https://github.com/espressif/esptool-js) (Apache 2.0) on the page. Station logos, album covers and the Spotify icon belong to their owners.

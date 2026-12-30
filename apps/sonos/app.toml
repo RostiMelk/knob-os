@@ -7,13 +7,6 @@ order = 20
 gives = ["streams", "volume"]
 permissions = ["network"]
 
-[[settings]]
-key = "room"
-label = "Start in"
-kind = "text"
-help = "The room to control after a restart. Leave empty for the last one used."
-optional = true
-
 [[tools]]
 name = "set_volume"
 about = "Set how loud the speakers are"

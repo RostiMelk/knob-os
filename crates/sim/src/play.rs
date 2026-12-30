@@ -148,7 +148,7 @@ pub fn play(args: &[String]) -> Result<(), String> {
                     let mut frames = vec![];
                     p.run(ms, |s| frames.push(s.clone()));
                     let path = p.path("film");
-                    Screen::save_strip(&frames, &path);
+                    Screen::save_sheet(&frames, 6, &path);
                     println!("{path}  ({} frames, 16 ms apart, left to right, 6 to a row)", frames.len());
                     continue;
                 }

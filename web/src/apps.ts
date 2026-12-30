@@ -1,5 +1,19 @@
 import baked from "../../crates/shell/baked/apps.json";
 
+export interface Setting {
+  key: string;
+  label: string;
+  kind: string;
+  help: string;
+  /** Shown in the field while it's empty. */
+  example: string;
+  /** How many characters it has, if that never varies. */
+  length: number | null;
+  /** How to get one. A web address becomes a link, and `this` something to copy. */
+  steps: string[];
+  optional: boolean;
+}
+
 /** What `crates/bake` writes from every `app.toml`, in launcher order. */
 export interface AppManifest {
   id: string;
@@ -13,7 +27,7 @@ export interface AppManifest {
   gives: string[];
   needs: string[];
   permissions: string[];
-  settings: { label: string; optional: boolean }[];
+  settings: Setting[];
 }
 
 export const apps: AppManifest[] = baked;

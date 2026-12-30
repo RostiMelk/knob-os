@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["alone"]
 # With nothing around it to say what a panic does.
-alone = ["demo/skies"]
+alone = ["demo/pictures"]
 
 [dependencies]
 demo = { path = "../demo" }

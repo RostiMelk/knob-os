@@ -19,7 +19,7 @@ use demo::Home;
 use image::{Host, Knob};
 use image::scenarios::{SCENARIOS, Scenario};
 
-use shell::{Haptic, Shell};
+use shell::{Haptic, Modules, Shell};
 
 use crate::cable::{Cable, Command};
 use crate::hand::{self, Skin};
@@ -190,7 +190,7 @@ pub struct Parts {
     pub USB_DEVICE: USB_DEVICE<'static>,
 }
 
-pub fn run(p: Parts) -> ! {
+pub fn run(p: Parts, modules: Modules) -> ! {
     // Dark until there's something to see.
     let mut ledc = Ledc::new(p.LEDC);
     ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
@@ -246,6 +246,7 @@ pub fn run(p: Parts) -> ! {
 
     // SAFETY: only this function has it, apart from the tile buffers above.
     let knob = unsafe { &mut *&raw mut KNOB };
+    knob.shell.set_modules(modules);
     let mut finger = None;
     let (mut drawn, mut late, mut torn, mut worst, mut said) = (0u32, 0u32, 0u32, 0u32, Instant::now());
     let (mut last, mut last_turn, mut asked) = (Instant::now(), turn(), false);

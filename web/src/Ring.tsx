@@ -33,7 +33,7 @@ function lit(facet: number, degrees: number) {
 }
 
 /** The front of the ESP32-S3-Knob-Touch-LCD-1.8. Its facets turn; the light on them doesn't. */
-export function Ring({ ref, finish }: { ref: Ref<RingHandle>; finish: Finish }) {
+export function Ring({ ref, finish }: { ref?: Ref<RingHandle>; finish: Finish }) {
   const facets = useRef<SVGGElement>(null);
 
   useImperativeHandle(ref, () => ({

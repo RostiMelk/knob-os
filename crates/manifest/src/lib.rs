@@ -78,6 +78,15 @@ pub struct Setting {
     pub kind: SettingKind,
     #[serde(default)]
     pub help: String,
+    /// Shown in the field while it's empty.
+    #[serde(default)]
+    pub example: String,
+    /// How many characters it has, if that never varies.
+    #[serde(default)]
+    pub length: Option<usize>,
+    /// How to get one. A web address becomes a link, and `this` something to copy.
+    #[serde(default)]
+    pub steps: Vec<String>,
     /// Works without it, so setup doesn't have to ask.
     #[serde(default)]
     pub optional: bool,

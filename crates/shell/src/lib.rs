@@ -590,7 +590,12 @@ impl Shell {
         busy |= self.rest(dt);
         self.services.press = self.press.at;
         let (to, from, share) = &mut self.backdrop;
-        let tint = self.idle.ground(&self.services).unwrap_or(self.services.playback.tint);
+        let tint = if self.setup.is_on() {
+            setup::PAPER.around
+        } else {
+            let s = &self.services;
+            self.idle.ground(s).or_else(|| self.apps.get(self.front).ground(s)).unwrap_or(s.playback.tint)
+        };
         if *to != tint {
             *from = fade(*from, *to, share.at * 2.0 - 1.0);
             *to = tint;

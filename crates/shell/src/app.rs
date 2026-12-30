@@ -53,6 +53,11 @@ pub trait App {
         false
     }
     /// Over the backdrop, which the shell has drawn.
+    /// What's behind it, if that isn't up to what plays.
+    fn ground(&self, _s: &Services) -> Option<u16> {
+        None
+    }
+
     fn draw(&self, l: &mut List, s: &Services);
 }
 

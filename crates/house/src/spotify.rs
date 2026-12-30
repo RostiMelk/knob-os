@@ -338,7 +338,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
                 cover: cover.clone(),
             })
             .collect();
-        let app = memory.get(APP).or(option_env!("SPOTIFY_APP").map(String::from));
+        let app = memory.get(APP).or(option_env!("SPOTIFY_APP").filter(|id| !id.is_empty()).map(String::from));
         desk(|d| (d.app, d.proven) = (app.map_or(App::None, App::Known), !people.is_empty()));
         let mut spotify = Spotify { net, memory, random, people, played, at: None };
         spotify.renew();

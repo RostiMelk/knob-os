@@ -103,14 +103,3 @@ pub static STATIONS: [Station; 12] = [
 ];
 
 pub const LIKED_SONGS: Image = Image::new(120, 120, baked!("liked.565"));
-
-pub static COVERS: [Image; 3] = [
-    Image::new(120, 120, baked!("cover_0.565")),
-    Image::new(120, 120, baked!("cover_1.565")),
-    Image::new(120, 120, baked!("cover_2.565")),
-];
-pub static THUMBS: [Image; 3] = [
-    Image::new(42, 42, baked!("thumb_0.565")),
-    Image::new(42, 42, baked!("thumb_1.565")),
-    Image::new(42, 42, baked!("thumb_2.565")),
-];

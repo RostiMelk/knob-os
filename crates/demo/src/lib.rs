@@ -2,10 +2,10 @@
 //! Answers the shell's `Action`s the way a home would, on a fixed script.
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
-use shell::assets::{COVERS, LIKED_SONGS, STATIONS, THUMBS};
+use shell::assets::{LIKED_SONGS, STATIONS};
 use shell::services::{Account, Clock, Cover, first_song, Listed, MAX_SONGS, Sky, Source, State, Weather};
 use shell::gfx::{Code, H, Image, W};
-use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell};
+use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell, THUMB};
 
 /// What the home has in it. The odd ones are where layouts break.
 #[derive(Clone, Copy, PartialEq)]
@@ -66,16 +66,17 @@ const MANY_LISTS: [Listed; 4] = [
     listed("Everything I have ever liked, in no order at all", "Playlist · Ida"),
 ];
 
+/// In the order of `assets/covers`.
 const SONGS: [(&str, &str, u32); 9] = [
-    ("Paper Lanterns", "The Night Ferries", 214),
-    ("Slow Tide", "Aurora Lane", 187),
-    ("Every Window in the City Was Open", "Fjord & Sons", 243),
-    ("Low Sun", "Aurora Lane", 201),
-    ("Postcards", "Mira Holt", 176),
-    ("The Last Tram", "The Night Ferries", 262),
-    ("Salt on the Road", "Juniper Vale", 224),
-    ("Half Past Blue", "Mira Holt", 198),
-    ("Home by the Water", "Fjord & Sons", 305),
+    ("Eple", "Röyksopp", 218),
+    ("Strangers", "Sigrid", 233),
+    ("The Less I Know the Better", "Tame Impala", 217),
+    ("Something About Us", "Daft Punk", 232),
+    ("People Everywhere", "Khruangbin", 159),
+    ("Take On Me", "a-ha", 228),
+    ("Weird Fishes / Arpeggi", "Radiohead", 318),
+    ("Misread", "Kings of Convenience", 188),
+    ("Dancing On My Own", "Robyn", 288),
 ];
 
 enum Outcome {
@@ -143,14 +144,33 @@ const fn sky(px: &'static Aligned<[u8]>) -> Option<Image> {
     if px.0.is_empty() { None } else { Some(Image::new(W as u16, H as u16, &px.0)) }
 }
 
-#[cfg(feature = "skies")]
+#[cfg(feature = "pictures")]
 static DAY: &Aligned<[u8]> = &Aligned(*include_bytes!("../baked/sky_day.565"));
-#[cfg(feature = "skies")]
+#[cfg(feature = "pictures")]
 static NIGHT: &Aligned<[u8]> = &Aligned(*include_bytes!("../baked/sky_night.565"));
-#[cfg(not(feature = "skies"))]
+#[cfg(not(feature = "pictures"))]
 static DAY: &Aligned<[u8]> = &Aligned([]);
-#[cfg(not(feature = "skies"))]
+#[cfg(not(feature = "pictures"))]
 static NIGHT: &Aligned<[u8]> = DAY;
+
+#[cfg(feature = "pictures")]
+static ART: (&Aligned<[u8]>, &Aligned<[u8]>) =
+    (&Aligned(*include_bytes!("../baked/covers.565")), &Aligned(*include_bytes!("../baked/thumbs.565")));
+#[cfg(not(feature = "pictures"))]
+static ART: (&Aligned<[u8]>, &Aligned<[u8]>) = (DAY, DAY);
+
+/// Of a song, or a list that goes by its cover.
+fn cover(i: usize) -> Option<Cover> {
+    let picture = |all: &'static Aligned<[u8]>, side: u16| {
+        let each = side as usize * side as usize * 2;
+        Some(Image::new(side, side, all.0.chunks_exact(each).nth(i % SONGS.len())?))
+    };
+    Some(Cover { large: picture(ART.0, 120)?, small: picture(ART.1, THUMB as u16)? })
+}
+
+fn art(i: usize) -> Option<Image> {
+    cover(i).map(|c| c.large)
+}
 
 const MILD: Weather = Weather {
     sky: Sky::Partly, night: false, degrees: 7, high: 9, low: 2, wind: 4, damp: 71,
@@ -302,8 +322,10 @@ impl Home {
         shell.event(Event::Account(Account::Someone));
         shell.event(Event::Playlists { who, lists });
         for (i, list) in lists.iter().enumerate() {
-            let cover = if list.title == LISTS[0].title { LIKED_SONGS } else { COVERS[i % COVERS.len()] };
-            shell.event(Event::Cover(i as u8, cover));
+            let cover = if list.title == LISTS[0].title { Some(LIKED_SONGS) } else { art(i) };
+            if let Some(cover) = cover {
+                shell.event(Event::Cover(i as u8, cover));
+            }
         }
     }
 
@@ -313,9 +335,8 @@ impl Home {
             return;
         }
         let (title, by, length) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[self.song] };
-        let art = Some(COVERS[self.song % COVERS.len()]);
-        shell.event(Event::Track { source: Source::Spotify, title, by, art, length });
-        shell.event(Event::Around([SONGS.len() - 1, 1].map(|by| Some(COVERS[(self.song + by) % SONGS.len() % COVERS.len()]))));
+        shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song), length });
+        shell.event(Event::Around([SONGS.len() - 1, 1].map(|by| art(self.song + by))));
         shell.event(Event::Queue { at: self.song, of: self.queued() });
     }
 
@@ -345,8 +366,9 @@ impl Home {
                 shell.event(Event::Songs { first, of: self.queued(), songs: &songs[..n] });
                 // Some have none.
                 for i in (first..first + n).filter(|i| i % 7 != 3) {
-                    let at = i % COVERS.len();
-                    shell.event(Event::SongCover(i, Cover { large: COVERS[at], small: THUMBS[at] }));
+                    if let Some(cover) = cover(i) {
+                        shell.event(Event::SongCover(i, cover));
+                    }
                 }
             }
             Action::Listen(true) => {

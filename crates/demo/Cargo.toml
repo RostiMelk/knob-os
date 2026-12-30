@@ -6,7 +6,7 @@ description = "A pretend home: speakers, music, a voice and an update, so the sh
 
 [features]
 # Two pictures for its weather, 518 KB.
-skies = []
+pictures = []
 
 [dependencies]
 gfx = { path = "../gfx" }

@@ -8,9 +8,9 @@ interface Exports {
   knob_input(kind: number, a: number, b: number): void;
   knob_open(app: number): void;
   knob_modules(bits: number): void;
-  knob_data(kind: number): void;
   knob_calm(on: boolean): void;
   knob_view(): number;
+  knob_scene(name: number, ms: number): number;
 }
 
 /** In the order of `shell::View`. */
@@ -32,6 +32,23 @@ const colors = Uint32Array.from({ length: 65536 }, (_, c) => {
   return (255 << 24) | (b << 16) | (g << 8) | r;
 });
 
+const pixels = (memory: WebAssembly.Memory, at: number, width: number, height: number) => {
+  const image = new ImageData(width, height);
+  const from = new Uint16Array(memory.buffer, at, width * height);
+  new Uint32Array(image.data.buffer).set(Uint32Array.from(from, (c) => colors[c] ?? 0));
+  return image;
+};
+
+/** The screen as one of `crates/image/src/scenarios.rs` leaves it after `ms`. */
+export async function scene(name: string, ms: number): Promise<ImageData> {
+  const knob = (await WebAssembly.instantiate(await compiled)).exports as unknown as Exports;
+  const bytes = new TextEncoder().encode(name);
+  new Uint8Array(knob.memory.buffer, knob.knob_buffer(0)).set(bytes);
+  const at = knob.knob_scene(bytes.length, ms);
+  if (!at) throw new Error(`There is no scenario called ${name}`);
+  return pixels(knob.memory, at, 360, 360);
+}
+
 /** One knob: the firmware's own interface code, drawing into a canvas. */
 export class Emulator {
   private readonly started = performance.now();
@@ -39,10 +56,9 @@ export class Emulator {
 
   private constructor(private readonly knob: Exports) {}
 
-  static async start(home: number, modules: number, first: number): Promise<Emulator> {
+  static async start(modules: number, first: number): Promise<Emulator> {
     const instance = await WebAssembly.instantiate(await compiled);
     const knob = instance.exports as unknown as Exports;
-    knob.knob_data(home);
     knob.knob_modules(modules);
     knob.knob_open(first);
     return new Emulator(knob);
@@ -65,10 +81,7 @@ export class Emulator {
     const tiles = k.knob_frame(performance.now() - this.started);
     for (let i = 0; i < tiles; i++) {
       const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = new Int32Array(k.memory.buffer, k.knob_render(i), 4);
-      const from = new Uint16Array(k.memory.buffer, k.knob_buffer(i), (x1 - x0) * (y1 - y0));
-      const image = new ImageData(x1 - x0, y1 - y0);
-      new Uint32Array(image.data.buffer).set(Uint32Array.from(from, (c) => colors[c] ?? 0));
-      screen.putImageData(image, x0, y0);
+      screen.putImageData(pixels(k.memory, k.knob_buffer(i), x1 - x0, y1 - y0), x0, y0);
     }
   }
 

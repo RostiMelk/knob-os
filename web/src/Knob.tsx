@@ -47,8 +47,6 @@ const COAST = 160;
 
 interface Props {
   ref: Ref<KnobHandle>;
-  /** Which pretend home it's in; changing it restarts the knob. */
-  home: number;
   modules: number;
   /** The app to start in. */
   first: number;
@@ -57,7 +55,7 @@ interface Props {
   wheel: RefObject<RingHandle | null>;
 }
 
-export function Knob({ ref, home, modules, first, finish, wheel }: Props) {
+export function Knob({ ref, modules, first, finish, wheel }: Props) {
   const whole = useRef<HTMLDivElement>(null);
   const ring = useRef<RingHandle>(null);
   const glass = useRef<HTMLCanvasElement>(null);
@@ -81,7 +79,7 @@ export function Knob({ ref, home, modules, first, finish, wheel }: Props) {
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
     const follow = () => emulator.current?.calm(calm.matches);
     calm.addEventListener("change", follow);
-    void Emulator.start(home, latest.current.modules, latest.current.first).then((e) => {
+    void Emulator.start(latest.current.modules, latest.current.first).then((e) => {
       const screen = glass.current?.getContext("2d", { alpha: false });
       if (gone || !screen) return;
       emulator.current = e;
@@ -97,7 +95,7 @@ export function Knob({ ref, home, modules, first, finish, wheel }: Props) {
       emulator.current?.stop();
       emulator.current = null;
     };
-  }, [home]);
+  }, []);
 
   useEffect(() => emulator.current?.install(modules), [modules]);
 

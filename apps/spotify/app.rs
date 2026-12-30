@@ -17,6 +17,8 @@ const LOOKING_MS: u32 = 8000;
 /// How long the next song can take. After that it probably isn't coming.
 const PATIENCE_MS: u32 = 4000;
 
+const PAPER: stage::Paper =
+    stage::Paper { card: gfx::rgb(0xD9F7E2), ink: gfx::rgb(0x0A3D1F), around: gfx::rgb(0x0A1A10) };
 const SONGS: Way = Way { icon: assets::MUSIC, label: "Songs" };
 const LISTS: Way = Way { icon: assets::LIST, label: "Playlists" };
 
@@ -301,13 +303,17 @@ impl App for AppMain {
         self.row.step(dt) | self.lists.step(dt) | self.browse.step(dt) | waits | self.looking.is_some()
     }
 
+    fn ground(&self, s: &Services) -> Option<u16> {
+        self.signs_in(s).then_some(PAPER.around)
+    }
+
     fn draw(&self, l: &mut List, s: &Services) {
         let p = &s.playback;
         let stand_in = Module::Spotify.icon();
         if self.signs_in(s)
             && let Some(code) = s.music.code
         {
-            stage::code(l, code);
+            stage::code(l, code, PAPER);
             let (title, about) = match s.music.account {
                 Account::Failed => ("That didn\u{2019}t work", "Scan to try again"),
                 Account::Uninvited => ("Not invited yet", "Add them to your Spotify app"),

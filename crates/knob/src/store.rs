@@ -18,10 +18,36 @@ use esp_nvs::platform::Crc;
 use esp_nvs::{Get, Key, Nvs};
 use esp_println::println;
 use house::Memory;
+use shell::Modules;
 
 const RADIO: (usize, usize) = (0x9000, 0x6000);
 const OURS: (usize, usize) = (0xff_0000, 0x1_0000);
+/// Where the web page that installs knob-os writes what was chosen there, a line
+/// each: `apps=radio,sonos,timer`, `spotify.client_id=1234`. It has one sector
+/// to itself.
+const CHOSEN: u32 = 0xfe_f000;
+/// All that work so far.
+const APPS: &str = "radio,sonos,spotify,timer";
 const SPACE: Key = Key::from_str("knob");
+
+struct Chosen(String);
+
+impl Chosen {
+    fn read(chip: &mut Chip) -> Chosen {
+        let mut sector = [0xff; 1024];
+        let _ = chip.read(CHOSEN, &mut sector);
+        let text = sector.split(|b| *b == 0xff).next().unwrap_or_default();
+        Chosen(String::from_utf8(text.into()).unwrap_or_default())
+    }
+
+    fn get(&self, key: &str) -> Option<&str> {
+        self.0.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+    }
+
+    fn modules(&self) -> Modules {
+        Modules::from_ids(self.get("apps").unwrap_or(APPS))
+    }
+}
 
 /// How `esp_nvs` gets at the flash. The chip only copies whole words to and
 /// from its own memory.
@@ -104,9 +130,10 @@ pub struct Network {
 pub struct Store(Option<RefCell<Nvs<Chip>>>);
 
 impl Store {
-    pub fn open(flash: FLASH<'static>) -> Store {
-        let Ok(flash) = Flash::new(flash, Default::default()) else { return Store(None) };
+    pub fn open(flash: FLASH<'static>) -> (Store, Modules) {
+        let Ok(flash) = Flash::new(flash, Default::default()) else { return (Store(None), Chosen(String::new()).modules()) };
         let mut chip = Chip(flash);
+        let chosen = Chosen::read(&mut chip);
         let mut radio = alloc::vec![0; RADIO.1];
         let radio = chip.read(RADIO.0 as u32, &mut radio).is_ok().then_some(radio);
         let nvs = Nvs::new(OURS.0, OURS.1, chip).inspect_err(|e| println!("no settings: {e:?}")).ok();
@@ -116,7 +143,10 @@ impl Store {
         {
             store.move_in(radio);
         }
-        store
+        if let Some(id) = chosen.get("spotify.client_id") {
+            store.set("spotify_app", id);
+        }
+        (store, chosen.modules())
     }
 
     /// Starts out with what the radio knew.

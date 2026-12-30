@@ -1,4 +1,4 @@
-//! `sim shots`    draws every scenario to target/shots
+//! `sim shots`    draws every scenario to target/shots, and all on one sheet.png
 //! `sim check`    the chip's pixels match this computer's, and redrawing only
 //!                what changed gives the same screen as redrawing all of it
 //! `sim perf`     frame times on the emulated chip; fails when over budget
@@ -14,6 +14,7 @@ mod chip;
 mod play;
 mod storm;
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
@@ -21,6 +22,9 @@ use chip::Chip;
 use gfx::{H, Rect, W};
 use image::Knob;
 use image::scenarios::{SCENARIOS, Scenario};
+
+/// What `shots` drew, by scenario.
+static SHEET: Mutex<Vec<(&str, Vec<Screen>)>> = Mutex::new(vec![]);
 
 const STEP_MS: u32 = 16;
 /// 60 frames a second.
@@ -56,17 +60,17 @@ impl Screen {
         write_png(path, W as usize, H as usize, &self.rgba());
     }
 
-    /// Six to a row, half size.
-    fn save_strip(frames: &[Screen], path: &str) {
-        const ACROSS: usize = 6;
-        let (w, h) = (W as usize / 2, H as usize / 2);
-        let wide = w * ACROSS.min(frames.len().max(1));
-        let mut out = vec![0; wide * h * frames.len().div_ceil(ACROSS) * 4];
+    /// This many to a row, half size, round like the glass and apart.
+    fn save_sheet(frames: &[Screen], across: usize, path: &str) {
+        const GAP: usize = 12;
+        let (w, h) = (W as usize / 2 + GAP, H as usize / 2 + GAP);
+        let wide = w * across.min(frames.len().max(1));
+        let mut out = vec![0; wide * h * frames.len().div_ceil(across) * 4];
         for (i, frame) in frames.iter().enumerate() {
             let px = frame.rgba();
-            for y in 0..h {
-                for x in 0..w {
-                    let to = ((i / ACROSS * h + y) * wide + i % ACROSS * w + x) * 4;
+            for y in 0..h - GAP {
+                for x in 0..w - GAP {
+                    let to = ((i / across * h + y + GAP / 2) * wide + i % across * w + x + GAP / 2) * 4;
                     for c in 0..4 {
                         let at = |dx, dy| px[((y * 2 + dy) * W as usize + x * 2 + dx) * 4 + c] as u32;
                         out[to + c] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4) as u8;
@@ -124,6 +128,7 @@ fn shots(s: &Scenario) -> Result<String, String> {
     let (mut k, mut screen) = (Box::new(Knob::new()), Screen::new());
     s.start(&mut k);
     let mut out = vec![];
+    let mut frames = vec![];
     play(s, |now, input| {
         input.iter().for_each(|i| k.input(i.0, i.1, i.2));
         native_frame(&mut k, s.clock(now), &mut screen);
@@ -131,8 +136,10 @@ fn shots(s: &Scenario) -> Result<String, String> {
             let path = format!("target/shots/{}-{now}.png", s.name);
             screen.save(&path);
             out.push(path);
+            frames.push(screen.clone());
         }
     });
+    SHEET.lock().unwrap().push((s.name, frames));
     Ok(out.join(" "))
 }
 
@@ -295,6 +302,12 @@ fn main() {
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     results.sort_by_key(|r| r.0);
+    if mode == "shots" {
+        let mut sheet = std::mem::take(&mut *SHEET.lock().unwrap());
+        sheet.sort_by_key(|(name, _)| list.iter().position(|s| s.name == *name));
+        let frames: Vec<_> = sheet.into_iter().flat_map(|(_, frames)| frames).collect();
+        Screen::save_sheet(&frames, 10, "target/shots/sheet.png");
+    }
     let results: Vec<_> = results.into_iter().map(|r| r.1).collect();
     let failed = results.iter().filter(|r| r.is_err()).count();
     for r in &results {

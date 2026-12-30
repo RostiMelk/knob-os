@@ -1,12 +1,15 @@
 import { Button } from "@astryxdesign/core/Button";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { useRef, useState } from "react";
 
+import { AppIcon } from "./AppIcon";
 import { type AppManifest, apps, bits, missing, optional, system } from "./apps";
-import { type Gesture, Knob, type KnobHandle } from "./Knob";
 import type { Finish, RingHandle } from "./Ring";
+import { Guide } from "./Guide";
+import { Install } from "./Install";
+import { type Gesture, Knob, type KnobHandle } from "./Knob";
+import { Wall } from "./Wall";
 import { Wheel } from "./Wheel";
 
 const words = new Intl.ListFormat("en");
@@ -14,12 +17,6 @@ const START = "radio,sonos,timer";
 const FINISHES: { value: Finish; label: string }[] = [
   { value: "blue", label: "Blue" },
   { value: "black", label: "Black" },
-];
-const OFFLINE = "2";
-const HOMES = [
-  { value: "0", label: "Typical home" },
-  { value: "1", label: "Long names" },
-  { value: OFFLINE, label: "Offline" },
 ];
 
 const GESTURES = ["Turn", "Tap", "Hold", "Swipe"] as const;
@@ -44,7 +41,6 @@ function keepInAddress(chosen: ReadonlySet<string>, finish: Finish) {
 export function App() {
   const knob = useRef<KnobHandle>(null);
   const wheel = useRef<RingHandle>(null);
-  const [home, setHome] = useState("0");
   const [chosen, setChosen] = useState(chosenInAddress);
   const [finish, setFinish] = useState<Finish>(address.get("finish") === "black" ? "black" : "blue");
 
@@ -107,12 +103,22 @@ export function App() {
   };
 
   return (
-    <main className="page">
+    <main>
+      <section className="hero">
+        <h1>A small OS for a round knob</h1>
+        <p>Radio and Spotify on your Sonos speakers. Timers, the time and the weather.</p>
+        <div className="hero-links">
+          <Button label="Choose your apps" size="lg" variant="primary" href="#apps" />
+          <Button label="See the code" size="lg" variant="secondary" href="https://github.com/RostiMelk/knob-os" />
+        </div>
+        <Wall finish={finish} />
+      </section>
+
+      <div className="page" id="apps">
       <section className="stage" aria-label="Preview">
         <div className="device">
           <Knob
             ref={knob}
-            home={Number(home)}
             finish={finish}
             wheel={wheel}
             modules={bits(chosen)}
@@ -151,23 +157,13 @@ export function App() {
               </label>
             ))}
           </fieldset>
-          <Selector
-            label="Pretend home"
-            isLabelHidden
-            variant="ghost"
-            width={156}
-            placement="above"
-            options={HOMES}
-            value={home}
-            onChange={(v) => v !== null && setHome(v)}
-          />
         </div>
       </section>
 
       <section className="setup">
         <header>
-          <h1>Choose your apps</h1>
-          <p>Switch one on and it opens on the knob. The music and speakers are made up.</p>
+          <h2 className="title">Choose your apps</h2>
+          <p>Switch one on and it opens on the knob. The home it’s in is made up.</p>
         </header>
         <List density="spacious">
           {optional.map((a) => (
@@ -185,17 +181,11 @@ export function App() {
             />
           ))}
         </List>
-        <footer>
-          <div>
-            <h2>Installing from here isn’t possible yet</h2>
-            <p>
-              The new firmware is still being tried out on the first knob. The link brings you back to these
-              apps.
-            </p>
-          </div>
-          <CopyLink />
-        </footer>
+        <Install chosen={chosen} finish={finish} />
       </section>
+      </div>
+
+      <Guide finish={finish} />
     </main>
   );
 }
@@ -215,7 +205,7 @@ function AppRow({ app, chosen, choose }: RowProps) {
   const asks = app.settings.filter((s) => !s.optional).map((s) => s.label);
   const facts = [
     app.permissions.includes("microphone") && "Uses the microphone.",
-    asks.length > 0 && `Setup will ask for: ${words.format(asks)}.`,
+    asks.length > 0 && `Asks for your ${words.format(asks)}.`,
   ].filter(Boolean);
 
   return (
@@ -246,24 +236,4 @@ function AppRow({ app, chosen, choose }: RowProps) {
       }
     />
   );
-}
-
-function AppIcon({ app }: { app: AppManifest }) {
-  return <img className="app-icon" src={app.icon} width={60} height={60} alt="" />;
-}
-
-function CopyLink() {
-  const [said, setSaid] = useState("Copy link");
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      setSaid("Copied");
-    } catch {
-      setSaid("Couldn’t copy");
-    }
-    setTimeout(() => setSaid("Copy link"), 2000);
-  };
-
-  return <Button className="copy" label={said} size="lg" variant="primary" onClick={copy} />;
 }

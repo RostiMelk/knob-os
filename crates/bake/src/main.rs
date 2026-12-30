@@ -139,10 +139,13 @@ fn main() {
     fs::write(root.join("docs/callback/index.html"), format!("{head}{}", read("callback.html"))).unwrap();
     fs::write(root.join("crates/house/baked/head.html"), head).unwrap();
 
-    // Stand-ins for album art, which arrives over the network on a real one.
-    for i in 0..3 {
-        save(&format!("cover_{i}.565"), cover(i, LOGO));
-        save(&format!("thumb_{i}.565"), cover(i, shell::THUMB as usize));
+    // Album art arrives over the network on a real one, too. One under the other.
+    let mut covers: Vec<_> = fs::read_dir(root.join("assets/covers")).unwrap().map(|f| f.unwrap().path()).collect();
+    covers.sort();
+    let covers: Vec<_> = covers.iter().map(|path| Picture::load(path)).collect();
+    for (name, size) in [("covers", LOGO), ("thumbs", shell::THUMB as usize)] {
+        let px: Vec<u8> = covers.iter().flat_map(|c| c.shrink(size).to_565()).collect();
+        fs::write(demo.join(format!("{name}.565")), px).unwrap();
     }
 }
 
@@ -335,8 +338,8 @@ impl Picture {
         let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut bytes).unwrap_or_else(|e| wrong(&e));
         let each = info.color_type.samples();
-        if info.width != info.height || info.width < PAGE_ICON as u32 || each < 3 {
-            wrong(&format!("has to be a square color picture at least {PAGE_ICON} pixels wide"));
+        if info.width != info.height || info.width < LOGO as u32 || each < 3 {
+            wrong(&format!("has to be a square color picture at least {LOGO} pixels wide"));
         }
         // Anything see-through goes onto black, like the launcher.
         let alpha = |p: &[u8]| if each == 4 { p[3] as f32 / 255.0 } else { 1.0 };
@@ -424,30 +427,3 @@ fn rgb565(r: u32, g: u32, b: u32) -> u16 {
     ((r * 31 + 127) / 255 << 11 | (g * 63 + 127) / 255 << 5 | (b * 31 + 127) / 255) as u16
 }
 
-fn cover(which: usize, size: usize) -> Vec<u8> {
-    type Color = [f32; 3];
-    let (base, blobs): (Color, [(f32, f32, f32, Color); 3]) = [
-        ([0.95, 0.42, 0.25], [(0.2, 0.1, 0.7, [1.0, 0.8, 0.45]), (0.9, 0.9, 0.8, [0.45, 0.08, 0.35]), (0.5, 0.55, 0.25, [1.0, 0.93, 0.8])]),
-        ([0.08, 0.16, 0.42], [(0.8, 0.2, 0.6, [0.25, 0.75, 0.9]), (0.1, 0.9, 0.7, [0.5, 0.2, 0.8]), (0.65, 0.35, 0.18, [0.95, 0.98, 1.0])]),
-        ([0.1, 0.32, 0.24], [(0.3, 0.3, 0.6, [0.75, 0.9, 0.4]), (0.9, 0.7, 0.6, [0.02, 0.1, 0.14]), (0.35, 0.7, 0.2, [1.0, 0.75, 0.55])]),
-    ][which];
-    let mut out = vec![];
-    for y in 0..size {
-        for x in 0..size {
-            let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
-            let mut c = base;
-            for (cx, cy, r, color) in blobs {
-                let d = ((u - cx).powi(2) + (v - cy).powi(2)).sqrt() / r;
-                let k = if r < 0.3 { ((1.0 - d) * r * size as f32 + 0.5).clamp(0.0, 1.0) } else { (1.0 - d).clamp(0.0, 1.0).powf(1.3) };
-                for i in 0..3 {
-                    c[i] += (color[i] - c[i]) * k;
-                }
-            }
-            // A little noise instead of bands.
-            let n = ((x * 7 + y * 13 + x * y * 3) % 8) as f32 / 8.0 - 0.5;
-            let f = |v: f32, step: f32| ((v + n * step).clamp(0.0, 1.0) * 255.0) as u32;
-            out.extend(rgb565(f(c[0], 1.0 / 31.0), f(c[1], 1.0 / 63.0), f(c[2], 1.0 / 31.0)).to_le_bytes());
-        }
-    }
-    out
-}

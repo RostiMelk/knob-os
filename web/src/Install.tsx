@@ -1,0 +1,102 @@
+import { Button } from "@astryxdesign/core/Button";
+import { useEffect, useState } from "react";
+
+import { optional } from "./apps";
+import { choose, install, type Plugged, Problem, supported, watch } from "./flasher";
+import { Plug } from "./Plug";
+import type { Finish } from "./Ring";
+import { type Answers, Settings } from "./Settings";
+
+type State = { is: "ready" | "missed" | "done" } | { is: "busy"; part: number } | { is: "failed"; why: string };
+
+/** Not finished, so a real knob doesn't get it. */
+const PRETEND = "assistant";
+
+export function Install({ chosen, finish }: { chosen: ReadonlySet<string>; finish: Finish }) {
+  const [plugged, setPlugged] = useState<Plugged>();
+  const [state, setState] = useState<State>({ is: "ready" });
+  const [answers, setAnswers] = useState<Answers>({});
+  const [asking, setAsking] = useState(false);
+
+  useEffect(() => watch(setPlugged), []);
+
+  const apps = optional.filter((a) => chosen.has(a.id) && a.id !== PRETEND);
+  const asked = apps.filter((a) => a.settings.length > 0);
+  const given = Object.entries(answers).filter(([id, answer]) => answer && asked.some((a) => id.startsWith(`${a.id}.`)));
+
+  const connect = async () => {
+    const found = await choose();
+    if (found) setPlugged(found);
+    setState({ is: found ? "ready" : "missed" });
+  };
+
+  const start = async (port: SerialPort) => {
+    setState({ is: "busy", part: 0 });
+    try {
+      await install(port, { apps: apps.map((a) => a.id), settings: Object.fromEntries(given) }, (part) =>
+        setState({ is: "busy", part }),
+      );
+      setState({ is: "done" });
+    } catch (e) {
+      if (!(e instanceof Problem)) console.error(e);
+      setState({ is: "failed", why: e instanceof Problem ? e.message : "It stopped halfway. Plug the knob in again and retry." });
+    }
+  };
+
+  // It restarts at the end, and is gone for a moment.
+  const busy = state.is === "busy";
+  const ready = plugged && !plugged.flipped ? plugged.port : undefined;
+  const [title, text] = words(state, plugged, chosen.has(PRETEND));
+  return (
+    <footer>
+      <div className="install">
+        <Plug is={busy || ready ? "here" : plugged ? "flipped" : "none"} finish={finish} />
+        <div className="install-words" aria-live="polite">
+          <h3>{title}</h3>
+          <p>{text}</p>
+        </div>
+        <Button
+          className="install-button"
+          label={busy ? `${Math.floor(state.part * 100)}%` : !ready ? "Connect" : state.is === "done" ? "Install again" : "Install"}
+          size="lg"
+          variant={state.is === "done" ? "secondary" : "primary"}
+          isDisabled={!supported || busy}
+          onClick={() => void (ready ? start(ready) : connect())}
+        />
+        <div className="install-bar" data-shown={busy} aria-hidden>
+          <div style={{ scale: `${busy ? state.part : 0} 1` }} />
+        </div>
+      </div>
+      {asked.length > 0 && (
+        <div className="advanced">
+          <Button label="Advanced settings" size="sm" variant="ghost" isDisabled={busy} onClick={() => setAsking(true)} />
+          {given.length > 0 && <span>Changed</span>}
+        </div>
+      )}
+      {asking && <Settings apps={asked} answers={answers} save={setAnswers} close={() => setAsking(false)} />}
+    </footer>
+  );
+}
+
+function words(state: State, plugged: Plugged | undefined, pretend: boolean): [string, string] {
+  if (!supported) return ["Open this page in Chrome or Edge to install", "On a computer. Other browsers can’t reach the knob over USB."];
+  switch (state.is) {
+    case "busy":
+      return ["Installing", "Keep the knob plugged in. It restarts by itself."];
+    case "done":
+      return ["It’s on your knob", "The screen shows what to do next, and so does the guide below."];
+    case "failed":
+      return ["That didn’t work", state.why];
+  }
+  if (plugged?.flipped) {
+    return ["Turn the plug over", "It works one way up only. Unplug it at the knob, flip it, plug it back in and connect again."];
+  }
+  if (plugged) {
+    return [
+      "Your knob is connected",
+      `This replaces what’s on it, but keeps your Wi-Fi.${pretend ? " The assistant isn’t ready yet, so it’s left out." : ""}`,
+    ];
+  }
+  if (state.is === "missed") return ["Not in the list?", "Unplug it at the knob, turn the plug over and plug it back in. It works one way up only."];
+  return ["Connect your knob", "Plug it into this computer, then choose it in the list."];
+}

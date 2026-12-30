@@ -335,42 +335,22 @@ fn bar(t: &mut Target, area: Rect, from: (i32, i32), to: (i32, i32), width: i32,
 /// Dots that touch become one shape, round where it ends.
 #[inline(never)]
 fn dense(t: &mut Target, area: Rect, x: i32, y: i32, dot: i32, code: &Code, color: u16, a: u32) {
-    let disc = Disc::new(dot * 8);
-    let half = dot / 2;
+    // Of a dot's place it fills seven eighths, so each stands on its own.
+    let disc = Disc::new(dot * 7);
     for py in area.y0..area.y1 {
-        let (row, in_row) = ((py - y) / dot, (py - y) % dot);
-        let dy = in_row * 2 + 1 - dot;
-        let (dark, beside) = (code.row(row), code.row(row + dy.signum()));
-        // A bit apart from its neighbors, so there's one before the first.
-        let has = |bits: u64, i: i32| bits << 1 >> (i + 1) & 1 == 1;
+        let (row, dy) = (code.row((py - y) / dot), (py - y) % dot * 2 + 1 - dot);
         let line = t.row(py, area.x0, area.x1);
-        let mut run = area.x0..area.x0;
         for i in (area.x0 - x) / dot..=(area.x1 - 1 - x) / dot {
-            if !has(dark, i) {
+            if row >> i & 1 == 0 {
                 continue;
             }
-            for (next, from, to) in [(i - 1, 0, half), (i + 1, half, dot)] {
-                let left = x + i * dot;
-                let (x0, x1) = ((left + from).max(area.x0), (left + to).min(area.x1));
-                if x0 >= x1 {
-                    continue;
-                }
-                if has(dark, next) || has(beside, i) {
-                    if run.end != x0 {
-                        blend_color(&mut line[(run.start - area.x0) as usize..(run.end - area.x0) as usize], color, a);
-                        run.start = x0;
-                    }
-                    run.end = x1;
-                    continue;
-                }
-                for px in x0..x1 {
-                    let dx = (px - left) * 2 + 1 - dot;
-                    let p = &mut line[(px - area.x0) as usize];
-                    *p = mix(*p, color, disc.cover((dx * dx + dy * dy) * 64) as u32 * a >> 5);
-                }
+            let left = x + i * dot;
+            for px in left.max(area.x0)..(left + dot).min(area.x1) {
+                let dx = (px - left) * 2 + 1 - dot;
+                let p = &mut line[(px - area.x0) as usize];
+                *p = mix(*p, color, disc.cover((dx * dx + dy * dy) * 64) as u32 * a >> 5);
             }
         }
-        blend_color(&mut line[(run.start - area.x0) as usize..(run.end - area.x0) as usize], color, a);
     }
 }
 

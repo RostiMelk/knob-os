@@ -208,6 +208,34 @@ pub extern "C" fn knob_invalidate() {
     knob().engine.invalidate()
 }
 
+/// The whole screen as a scenario leaves it after `ms`, or null if there's none
+/// called that. The name goes in `knob_buffer(0)`. Call it on a fresh knob.
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn knob_scene(name: usize, ms: u32) -> *const u16 {
+    const STEP: usize = 16;
+    static mut SCREEN: [u16; (W * H) as usize] = [0; (W * H) as usize];
+
+    let k = knob();
+    let name = unsafe { core::slice::from_raw_parts(k.buffer(0).as_ptr().cast::<u8>(), name) };
+    let Some(scene) = scenarios::SCENARIOS.iter().find(|s| s.name.as_bytes() == name) else {
+        return core::ptr::null();
+    };
+    let screen = unsafe { &mut *(&raw mut SCREEN) };
+    scene.start(k);
+    let mut next = 0;
+    for now in (0..=ms).step_by(STEP) {
+        scene.play(now, &mut next, |(kind, a, b)| k.input(kind, a, b));
+        for i in 0..k.frame(scene.clock(now)) {
+            let r = k.render(i);
+            for (y, row) in (r.y0..r.y1).zip(k.buffer(i).chunks(r.w() as usize)) {
+                screen[(y * W + r.x0) as usize..][..row.len()].copy_from_slice(row);
+            }
+        }
+    }
+    screen.as_ptr()
+}
+
 pub const SCREEN: (i32, i32) = (W, H);
 
 #[cfg(all(target_arch = "xtensa", feature = "alone"))]
