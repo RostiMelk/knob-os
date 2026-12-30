@@ -104,7 +104,7 @@ export function App() {
         if (view === "speakers") return ["Tap to add or remove a speaker", "tap"];
         if (view === "timer") return ["Tap to start or pause it", "tap"];
         if (view === "idle") return ["Tap to go back to the app", "tap"];
-        return ["Tap to play or pause", "tap"];
+        return ["Tap to choose or play", "tap"];
       case "Hold":
         if (!chosen.has(HOLDS.id)) return [`Hold for the ${HOLDS.name.toLowerCase()}, once it's installed`];
         return [`Hold for the ${HOLDS.name.toLowerCase()}`, "hold"];
@@ -130,7 +130,7 @@ export function App() {
     <main data-finish={finish}>
       <section className="hero">
         <h1>A small OS for a round knob</h1>
-        <p>Radio and Spotify on your Sonos speakers. Timers, the time and the weather.</p>
+        <p>Radio and Spotify on your Sonos speakers. Timers, alarms, the time and the weather.</p>
         <div className="hero-links">
           <Button label="Choose your apps" size="lg" variant="primary" href="#apps" />
           <Button label="See the code" size="lg" variant="secondary" href="https://github.com/RostiMelk/knob-os" />

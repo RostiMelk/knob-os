@@ -4,6 +4,7 @@
 
 use gfx::{Code, Image};
 
+use crate::alarms::{MOST_ALARMS, Set};
 use crate::app::Module;
 use crate::stations::Station;
 
@@ -295,6 +296,9 @@ pub enum Sky {
     Sleet,
 }
 
+/// How long a speaker rings when it's asked to once.
+pub const RING_MS: u32 = 120_000;
+
 pub const USUAL_DAY: (u16, u16) = (6 * 60, 21 * 60);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -348,8 +352,9 @@ pub struct Preferences {
     pub station: u8,
     /// How long the timer was.
     pub minutes: u8,
+    pub alarms: Set,
 }
 
 impl Preferences {
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, app: None, station: 0, minutes: 5 };
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, app: None, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
 }

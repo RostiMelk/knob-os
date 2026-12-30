@@ -6,6 +6,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::Ipv4Addr;
 
+use shell::RING_MS;
+
 pub const PATH: &str = "/timer.wav";
 
 /// Where a speaker gets it from a knob at that address.
@@ -18,8 +20,7 @@ const RATE: usize = 22_050;
 const NOTES: [(usize, u32); 7] =
     [(0, 523), (140, 659), (280, 784), (420, 1047), (840, 784), (980, 1047), (1120, 1319)];
 const ROUND_MS: usize = 2_400;
-/// Longer than anyone leaves it.
-pub const ROUNDS: usize = 50;
+pub const ROUNDS: usize = RING_MS as usize / ROUND_MS;
 const NOTE_MS: usize = 1_100;
 
 const fn samples(ms: usize) -> usize {

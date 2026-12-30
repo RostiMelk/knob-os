@@ -2,7 +2,8 @@
 
 use gfx::Image;
 
-use crate::app::{Ability, Module, Modules, Shows};
+use crate::alarms::{self, Alarms, DAY, WEEK};
+use crate::app::{Ability, Module, Modules, Role, Shows};
 use crate::assets::{STATIONS, TEXT_16};
 use crate::stations::Station;
 use crate::color::{average, tint};
@@ -110,16 +111,10 @@ pub struct Timer {
     pub total: u32,
     pub left: u32,
     pub running: bool,
-    pub ringing: bool,
-    pub rang_at: u32,
-    /// It rings here only: no speaker does.
-    pub unheard: bool,
-    buzzed_at: u32,
 }
 
 impl Timer {
     pub fn dismiss(&mut self) {
-        self.ringing = false;
         self.running = false;
         self.left = 0;
     }
@@ -128,6 +123,22 @@ impl Timer {
     pub fn seconds_left(&self) -> u32 {
         self.left.div_ceil(1000)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Rings {
+    Timer,
+    Alarm,
+}
+
+/// Something is ringing, over whatever else there is.
+pub struct Ring {
+    pub what: Rings,
+    pub since: u32,
+    /// It rings here only: no speaker does.
+    pub unheard: bool,
+    buzzed_at: u32,
+    sounded_at: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -168,6 +179,10 @@ pub enum Place {
 
 const QUEUE: usize = 16;
 const BUZZ_MS: u32 = 2000;
+/// Then nobody is there.
+const GIVE_UP_MS: u32 = 10 * 60_000;
+/// How long a timer that was snoozed gets.
+const SNOOZE_MS: u32 = 5 * 60_000;
 /// How long something paused still colors the knob. It can be resumed for as
 /// long as the speaker has it.
 const LINGER_MS: u32 = 5 * 60_000;
@@ -178,6 +193,8 @@ pub struct Services {
     pub stations: &'static [Station],
     pub playback: Playback,
     pub timer: Timer,
+    pub alarms: Alarms,
+    pub ring: Option<Ring>,
     pub assistant: Assistant,
     pub system: System,
     pub preferences: Preferences,
@@ -216,7 +233,9 @@ impl Services {
                 room_count: 0,
                 group: 0,
             },
-            timer: Timer { total: 0, left: 0, running: false, ringing: false, rang_at: 0, unheard: false, buzzed_at: 0 },
+            timer: Timer { total: 0, left: 0, running: false },
+            alarms: Alarms::new(),
+            ring: None,
             assistant: Assistant { talk: Talk::Idle, level: 0, text: Str::new(), since: 0 },
             system: System { wifi: Str::new(), bars: 0, update: Str::new(), progress: None, power: Power::Unknown },
             preferences: Preferences::DEFAULT,
@@ -238,7 +257,18 @@ impl Services {
 
     /// Milliseconds since midnight.
     pub fn time(&self) -> Option<u32> {
-        self.clock.map(|c| (c.since_midnight + self.now.wrapping_sub(self.told_at)) % (24 * 3_600_000))
+        self.week().map(|at| at % DAY)
+    }
+
+    /// Milliseconds since the week began.
+    pub fn week(&self) -> Option<u32> {
+        self.clock.map(|c| (c.weekday as u32 * DAY + c.since_midnight + self.now.wrapping_sub(self.told_at)) % WEEK)
+    }
+
+    /// How long until an alarm rings, or rings again.
+    pub fn next_alarm(&self) -> Option<u32> {
+        self.modules.acting_as(Role::Alarm)?;
+        self.alarms.snoozed(self.now).or_else(|| alarms::next(&self.preferences.alarms, self.week()?))
     }
 
     pub fn act(&mut self, a: impl Into<Action>) {
@@ -319,7 +349,7 @@ impl Services {
             Event::Reply(text) => self.talk(Talk::Done, text),
             Event::Failed(text) => self.talk(Talk::Failed, text),
             Event::SetTimer(seconds) => self.start_timer(seconds * 1000),
-            Event::Unheard => self.timer.unheard = self.timer.ringing,
+            Event::Unheard => _ = self.ring.as_mut().map(|r| r.unheard = true),
             Event::Wifi { name, bars } => {
                 self.system.wifi = Str::from(if bars > 0 { name } else { "" });
                 self.system.bars = bars;
@@ -390,19 +420,28 @@ impl Services {
             t.left = t.left.saturating_sub(dt);
             if t.left == 0 {
                 t.running = false;
-                t.ringing = true;
-                t.rang_at = now;
-                t.buzzed_at = now;
-                let rings = self.modules.offers(Ability::Speakers) && self.playback.group != 0;
-                self.timer.unheard = !rings;
-                self.act(Haptic::Alarm);
-                if rings {
+                self.rings(Rings::Timer);
+            }
+        }
+        if self.modules.acting_as(Role::Alarm).is_some() {
+            let mut preferences = self.preferences;
+            if self.alarms.due(self.week(), now, &mut preferences.alarms) {
+                self.prefer(preferences);
+                self.rings(Rings::Alarm);
+            }
+        }
+        if let Some(ring) = &mut self.ring {
+            let again = now.wrapping_sub(ring.sounded_at) >= RING_MS && !ring.unheard;
+            if now.wrapping_sub(ring.since) >= GIVE_UP_MS {
+                self.hush();
+            } else if now.wrapping_sub(ring.buzzed_at) >= BUZZ_MS {
+                ring.buzzed_at = now;
+                if again {
+                    ring.sounded_at = now;
                     self.act(Order::Ring);
                 }
+                self.act(Haptic::Alarm);
             }
-        } else if t.ringing && now.wrapping_sub(t.buzzed_at) >= BUZZ_MS {
-            t.buzzed_at = now;
-            self.act(Haptic::Alarm);
         }
         let p = &mut self.playback;
         if !p.state.is_on() && now.wrapping_sub(p.quiet_since) > LINGER_MS {
@@ -410,17 +449,43 @@ impl Services {
         }
     }
 
+    /// Whether a speaker would.
+    pub fn can_ring(&self) -> bool {
+        self.modules.offers(Ability::Speakers) && self.playback.group != 0
+    }
+
+    fn rings(&mut self, what: Rings) {
+        let (now, unheard) = (self.now, !self.can_ring());
+        self.ring = Some(Ring { what, since: now, unheard, buzzed_at: now, sounded_at: now });
+        self.act(Haptic::Alarm);
+        if !unheard {
+            self.act(Order::Ring);
+        }
+    }
+
     pub fn start_timer(&mut self, ms: u32) {
-        if self.timer.ringing {
+        if self.ring.is_some() {
             self.hush();
         }
         (self.timer.total, self.timer.left, self.timer.running) = (ms, ms, true);
     }
 
-    /// Someone answered the alarm.
+    /// Someone answered what rings.
     pub fn hush(&mut self) {
-        self.timer.dismiss();
+        self.ring = None;
         self.act(Order::Hush);
+    }
+
+    /// They want to hear it again in a while.
+    pub fn snooze(&mut self) {
+        match self.ring.as_ref().map(|r| r.what) {
+            Some(Rings::Timer) => self.start_timer(SNOOZE_MS),
+            Some(Rings::Alarm) => {
+                self.hush();
+                self.alarms.snooze(self.now);
+            }
+            None => {}
+        }
     }
 
     /// Why nothing would be heard.

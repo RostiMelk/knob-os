@@ -90,6 +90,7 @@ pub enum Shows {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
     Timer,
+    Alarm,
     Assistant,
 }
 

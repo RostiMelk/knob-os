@@ -65,7 +65,7 @@ impl Scenario {
 }
 
 use Input::{Down, Move, Turn, Up};
-use Module::{Assistant, Radio, Settings, Sonos, Spotify, Timer};
+use Module::{Alarm, Assistant, Radio, Settings, Sonos, Spotify, Timer};
 
 const RIGHT: Input = Turn(1);
 const LEFT: Input = Turn(-1);
@@ -171,6 +171,23 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "timer-rings", app: Timer, leap: (1000, 58_600), ms: 6200, from: 1100, shots: &[5000, 6100],
         input: &[(100, Turn(-4)), (200, PRESS), (260, Up), (5600, PRESS), (5660, Up)],
+        ..BASE
+    },
+    // A new one, for two o'clock.
+    Scenario {
+        name: "alarm", app: Alarm, ms: 6600, from: 300, shots: &[250, 1300, 2200, 3300, 4700, 5700, 6500],
+        input: &[(500, down(180, 218)), (560, Up), (800, SPIN), (900, SPIN), (1000, RIGHT), (1500, PRESS), (1560, Up), (1800, RIGHT), (1900, RIGHT), (2400, PRESS), (2460, Up), (2900, RIGHT), (3500, PRESS), (3560, Up), (5000, down(232, 246)), (5060, Up), (6000, PRESS), (6100, Move { x: 270, y: 180 }), (6110, Up)],
+        ..BASE
+    },
+    // It rings, and someone wants to sleep a little longer.
+    Scenario {
+        name: "alarm-rings", data: Data::Crowded, app: Alarm, leap: (1000, 172_000), ms: 7000, from: 1100, shots: &[900, 5000, 5800, 6900],
+        input: &[(5300, down(128, 246)), (5360, Up), (6000, PRESS), (6160, DRAG_UP), (6170, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "alarm-first", data: Data::Empty, app: Alarm, ms: 1500, from: 300, shots: &[250, 1400],
+        input: &[(600, PRESS), (660, Up)],
         ..BASE
     },
     Scenario {

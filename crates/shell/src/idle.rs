@@ -7,6 +7,7 @@
 use gfx::mix;
 use gfx::{Align, H, List, Rect, W, rgb, trig};
 
+use crate::alarms;
 use crate::anim::{Spring, Step, fade};
 use crate::assets::{self, DEGREES, ICONS_18, NUMERALS, SKY_26, TEXT_16, TEXT_22};
 use crate::host::{Sky, USUAL_DAY, Weather};
@@ -356,15 +357,23 @@ impl Idle {
             at(l, MID + 88);
             l.text_at(MID - 88, MID + 88 - TEXT_16.line_height() / 2, Align::Center, TEXT_16, date.as_str(), ink, 32);
         }
+        // To the right, below or above the 3.
+        let mut fact = |y: i32, icon: &str, text: &str| {
+            let x = MID + 88 - (24 + TEXT_16.measure(text)) / 2;
+            at(l, y);
+            l.text_at(x, y - ICONS_18.line_height() / 2, Align::Left, ICONS_18, icon, ink, 32);
+            l.text_at(x + 24, y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, text, ink, 32);
+        };
+        if let Some(left) = s.next_alarm().filter(|left| *left <= alarms::DAY) {
+            let mut text = Str::<8>::new();
+            text.hours(((self.time + left) % alarms::DAY / 60_000) as u16);
+            fact(MID + 88, assets::BELL, text.as_str());
+        }
         if let Some(left) = s.system.power.low() {
             let mut text = Str::<8>::new();
             text.number(left as u32);
             text.push("%");
-            let x = MID + 88 - (24 + TEXT_16.measure(text.as_str())) / 2;
-            // Between the 3 and the 6.
-            at(l, MID + 88);
-            l.text_at(x, MID + 88 - ICONS_18.line_height() / 2, Align::Left, ICONS_18, stage::battery(left), ink, 32);
-            l.text_at(x + 24, MID + 88 - TEXT_16.line_height() / 2, Align::Left, TEXT_16, text.as_str(), ink, 32);
+            fact(MID - 88, stage::battery(left), text.as_str());
         }
         at(l, MID);
         // Whatever the hands move past is drawn again, so they only move once

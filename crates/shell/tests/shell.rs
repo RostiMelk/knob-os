@@ -1,3 +1,4 @@
+use shell::alarms::{Alarm, Days};
 use shell::assets::STATIONS;
 use shell::gfx::list::{Cmd, Shape};
 use shell::gfx::{Align, Code, Image, List, Rect, rgb};
@@ -159,7 +160,7 @@ fn removing_the_app_in_front_leaves_it() {
 #[test]
 fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
     let after = |app, dy, ms| {
-        let mut h = Hand::new("radio,sonos,spotify,timer,assistant");
+        let mut h = Hand::new("radio,sonos,spotify,timer,alarm,assistant");
         h.shell.open(app);
         h.wait(300);
         h.drag(0, dy, ms);
@@ -215,9 +216,9 @@ fn a_timer_rings_over_any_app_until_tapped() {
     h.shell.event(Event::SetTimer(2));
     h.shell.open(Module::Radio);
     h.wait(2100);
-    assert!(h.shell.services.timer.ringing);
+    assert!(h.shell.services.ring.is_some());
     h.tap();
-    assert!(!h.shell.services.timer.ringing);
+    assert!(!h.shell.services.ring.is_some());
     assert_eq!(h.shell.front(), Module::Radio);
     assert_eq!(h.actions(), [Action::Speakers(Order::Ring), Action::Speakers(Order::Hush)], "the tap must not reach the app underneath");
 }
@@ -373,7 +374,7 @@ fn a_finger_already_down_does_not_answer_the_alarm() {
     h.wait(300);
     h.shell.input(Input::Up);
     h.wait(300);
-    assert!(h.shell.services.timer.ringing);
+    assert!(h.shell.services.ring.is_some());
 }
 
 #[test]
@@ -387,7 +388,7 @@ fn stopping_the_alarm_twice_leaves_the_app_alone() {
         h.wait(60);
     }
     h.wait(500);
-    assert!(!h.shell.services.timer.ringing);
+    assert!(!h.shell.services.ring.is_some());
     assert_eq!(h.actions(), [Action::Speakers(Order::Ring), Action::Speakers(Order::Hush)]);
     h.tap();
     assert_eq!(h.actions(), [Action::Speakers(Order::PlayStation(0))], "it hears again after that");
@@ -724,7 +725,7 @@ fn an_alarm_over_an_open_sheet_leaves_it_something_to_stand_on() {
     h.shell.services.start_timer(3000);
     h.tap_on("Kitchen");
     assert_eq!(h.shell.view(), View::Speakers);
-    while !h.shell.services.timer.ringing {
+    while !h.shell.services.ring.is_some() {
         h.wait(16);
     }
     for _ in 0..30 {
@@ -1204,7 +1205,7 @@ fn an_alarm_takes_over_from_the_assistant_and_gives_way_again() {
     assert_eq!(h.shell.front(), Module::Assistant);
     h.wait(2500);
     h.tap_on("Stop");
-    assert!(!h.shell.services.timer.ringing && !says(&mut h, "Stop"));
+    assert!(!h.shell.services.ring.is_some() && !says(&mut h, "Stop"));
 }
 
 #[test]
@@ -1254,7 +1255,7 @@ fn a_new_timer_answers_the_one_that_rings() {
     h.shell.event(Event::SetTimer(1));
     h.wait(1500);
     h.shell.event(Event::SetTimer(60));
-    assert!(!h.shell.services.timer.ringing && h.shell.services.timer.running);
+    assert!(!h.shell.services.ring.is_some() && h.shell.services.timer.running);
     assert!(h.actions().contains(&Action::Speakers(Order::Hush)));
 }
 
@@ -1435,4 +1436,182 @@ fn a_household_can_have_stations_of_its_own() {
 fn a_list_that_makes_no_sense_is_none() {
     assert_eq!(own_stations("").len(), STATIONS.len());
     assert_eq!(own_stations("garbage").len(), STATIONS.len());
+}
+
+const SEVEN: u16 = 7 * 60;
+
+/// So many seconds past seven.
+fn past_seven(weekday: u8, seconds: i32) -> Clock {
+    Clock { since_midnight: ((7 * 3600 + seconds) * 1000) as u32, weekday, day: 1 }
+}
+
+/// A knob with an alarm at seven, a second before that.
+fn before_seven(weekday: u8, days: Days) -> Hand {
+    let mut h = Hand::new("radio,sonos,timer,alarm");
+    let alarms = [Some(Alarm { minute: SEVEN, days, on: true }), None, None, None];
+    h.shell.event(Event::Preferences(Preferences { alarms, ..Preferences::DEFAULT }));
+    h.shell.event(Event::Time(past_seven(weekday, -1)));
+    h.wait(500);
+    assert!(!rings(&h), "too early");
+    h
+}
+
+fn rings(h: &Hand) -> bool {
+    h.shell.services.ring.is_some()
+}
+
+#[test]
+fn an_alarm_rings_on_its_days() {
+    let (monday, friday, saturday, sunday) = (0, 4, 5, 6);
+    for (day, days, expected) in [
+        (monday, Days::WEEKDAYS, true),
+        (friday, Days::WEEKDAYS, true),
+        (saturday, Days::WEEKDAYS, false),
+        (friday, Days::WEEKENDS, false),
+        (sunday, Days::WEEKENDS, true),
+        (sunday, Days::DAILY, true),
+        (monday, Days::ONCE, true),
+    ] {
+        let mut h = before_seven(day, days);
+        h.wait(1000);
+        assert_eq!(rings(&h), expected, "{days:?} on day {day}");
+        let sounds = h.actions() == [Action::Speakers(Order::Ring)];
+        assert_eq!(sounds, expected);
+    }
+}
+
+#[test]
+fn an_alarm_for_once_is_off_after_that_and_the_others_stay_on() {
+    for (days, on) in [(Days::ONCE, false), (Days::WEEKDAYS, true)] {
+        let mut h = before_seven(1, days);
+        h.wait(1000);
+        h.tap_on("Stop");
+        assert_eq!(h.shell.services.preferences.alarms[0].map(|a| a.on), Some(on));
+    }
+}
+
+#[test]
+fn midnight_on_sunday_is_no_place_to_lose_an_alarm() {
+    let mut h = Hand::new("alarm");
+    let alarms = [Some(Alarm { minute: 0, days: Days::WEEKDAYS, on: true }), None, None, None];
+    h.shell.event(Event::Preferences(Preferences { alarms, ..Preferences::DEFAULT }));
+    h.shell.event(Event::Time(Clock { since_midnight: 86_399_500, weekday: 6, day: 1 }));
+    h.wait(1000);
+    assert!(rings(&h));
+}
+
+#[test]
+fn an_alarm_rings_once_though_the_clock_is_set_back_or_ahead() {
+    // A little, as it is now and then, and an hour when summer ends.
+    for back in [-2, -3600] {
+        let mut h = before_seven(1, Days::DAILY);
+        h.wait(1000);
+        h.tap_on("Stop");
+        h.shell.event(Event::Time(past_seven(1, back)));
+        h.wait(back.unsigned_abs() * 1000 + 2000);
+        assert!(!rings(&h), "again, {back} s back");
+    }
+    // Past it.
+    let mut h = before_seven(1, Days::DAILY);
+    h.shell.event(Event::Time(past_seven(1, 3)));
+    h.wait(16);
+    assert!(rings(&h));
+    // The knob was switched on after it.
+    let mut h = Hand::new("alarm");
+    let alarms = [Some(Alarm { minute: SEVEN, days: Days::DAILY, on: true }), None, None, None];
+    h.shell.event(Event::Preferences(Preferences { alarms, ..Preferences::DEFAULT }));
+    h.shell.event(Event::Time(past_seven(1, 60)));
+    h.wait(1000);
+    assert!(!rings(&h));
+}
+
+#[test]
+fn a_snoozed_alarm_comes_back_and_leaves_the_timer_alone() {
+    let mut h = before_seven(1, Days::ONCE);
+    h.shell.event(Event::SetTimer(30 * 60));
+    h.wait(1000);
+    h.tap_on("Snooze");
+    assert!(!rings(&h) && h.shell.services.timer.running);
+    assert_eq!(h.shell.services.timer.total, 30 * 60_000);
+    h.wait(8 * 60_000 + 50_000);
+    assert!(!rings(&h));
+    h.wait(12_000);
+    assert!(rings(&h));
+
+    h.tap_on("Snooze");
+    h.shell.open(Module::Alarm);
+    h.wait(300);
+    h.tap_on("Stop");
+    h.wait(10 * 60_000);
+    assert!(!rings(&h), "someone was up already");
+}
+
+#[test]
+fn an_alarm_nobody_answers_keeps_sounding_and_then_gives_up() {
+    let mut h = before_seven(1, Days::DAILY);
+    h.wait(1000);
+    h.actions();
+    h.wait(5 * 60_000);
+    assert_eq!(h.actions(), [Action::Speakers(Order::Ring)], "the same one twice takes one place in line");
+    assert!(rings(&h));
+    h.wait(6 * 60_000);
+    assert!(!rings(&h));
+}
+
+#[test]
+fn without_its_app_no_alarm_rings() {
+    let mut h = before_seven(1, Days::DAILY);
+    h.shell.set_modules(Modules::from_ids("radio,timer"));
+    h.wait(2000);
+    assert!(!rings(&h));
+}
+
+#[test]
+fn an_alarm_is_set_with_a_few_turns_and_taps() {
+    let mut h = Hand::new("radio,sonos,alarm");
+    h.shell.event(Event::Time(past_seven(1, 0)));
+    h.shell.open(Module::Alarm);
+    h.wait(300);
+    let first = |h: &Hand| h.shell.services.preferences.alarms[0];
+    h.tap();
+    h.shell.input(Input::Turn(-1));
+    h.tap();
+    h.shell.input(Input::Turn(-3));
+    h.tap();
+    h.shell.input(Input::Turn(1));
+    assert_eq!(first(&h), None, "it isn't right yet");
+    h.tap();
+    assert_eq!(first(&h), Some(Alarm { minute: 6 * 60 + 45, days: Days::WEEKDAYS, on: true }));
+    assert!(says(&mut h, "Rings in 23 h 45 min"));
+
+    h.tap_on("Turn off");
+    assert_eq!(first(&h).map(|a| a.on), Some(false));
+    h.tap_on("Turn on");
+    h.tap_on("Change");
+    for _ in 0..2 {
+        h.tap();
+    }
+    h.shell.input(Input::Turn(9));
+    h.tap();
+    assert_eq!(first(&h), None, "never is not at all");
+    assert!(says(&mut h, "No alarms"));
+}
+
+#[test]
+fn a_swipe_takes_back_a_step_of_setting_an_alarm() {
+    let mut h = before_seven(1, Days::DAILY);
+    h.shell.event(Event::Time(past_seven(1, -600)));
+    h.shell.open(Module::Alarm);
+    h.wait(300);
+    h.tap_on("Every day");
+    h.tap_on("Change");
+    h.shell.input(Input::Turn(2));
+    h.tap();
+    h.drag(120, 0, 150);
+    assert!(says(&mut h, "Tap to set the minutes"));
+    h.drag(120, 0, 150);
+    assert!(says(&mut h, "Change"));
+    h.drag(120, 0, 150);
+    assert!(says(&mut h, "New alarm"));
+    assert_eq!(h.shell.services.preferences.alarms[0].map(|a| a.minute), Some(SEVEN));
 }

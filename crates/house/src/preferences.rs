@@ -1,9 +1,12 @@
 //! Keeps how they like the knob.
 
+use alloc::format;
 use alloc::string::ToString;
+use alloc::vec::Vec;
 use core::ops::RangeInclusive;
 
 use embassy_time::{Duration, with_timeout};
+use shell::alarms::{Alarm, Days, Set};
 use shell::{Event, Module, Preferences, Station};
 
 use crate::link::{preferred, tell};
@@ -27,7 +30,23 @@ pub fn read(memory: &impl Memory, stations: &[Station]) -> Preferences {
             .and_then(|name| stations.iter().position(|s| s.name == name))
             .map_or(usual.station, |i| i as u8),
         minutes: number(Key::Minutes, 1..=u8::MAX, usual.minutes),
+        alarms: alarms(&memory.get(Key::Alarms).unwrap_or_default()),
     }
+}
+
+/// From `420/31/1 570/96/0`: the minute, the days as bits, and whether it's on.
+fn alarms(text: &str) -> Set {
+    let mut set = Set::default();
+    let read = |one: &str| {
+        let mut parts = one.split('/');
+        let mut next = || parts.next()?.parse::<u16>().ok();
+        let (minute, days, on) = (next()?, next()?, next()?);
+        (minute < 24 * 60).then_some(Alarm { minute, days: Days::from_bits(days as u8), on: on == 1 })
+    };
+    for (slot, alarm) in set.iter_mut().zip(text.split(' ').filter_map(read)) {
+        *slot = Some(alarm);
+    }
+    set
 }
 
 pub fn save(memory: &impl Memory, preferences: Preferences, stations: &[Station]) {
@@ -40,6 +59,9 @@ pub fn save(memory: &impl Memory, preferences: Preferences, stations: &[Station]
         memory.set(Key::Station, station.name);
     }
     memory.set(Key::Minutes, &preferences.minutes.to_string());
+    let alarms = preferences.alarms.iter().flatten();
+    let alarms: Vec<_> = alarms.map(|a| format!("{}/{}/{}", a.minute, a.days.bits(), a.on as u8)).collect();
+    memory.set(Key::Alarms, &alarms.join(" "));
 }
 
 pub async fn run(memory: &impl Memory, stations: &'static [Station]) {

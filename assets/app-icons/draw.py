@@ -145,6 +145,21 @@ def timer():
     i.glass(circle(512,512,150),'ffffff','fff1dc',a=(1,.97),shadow='8f3200',shade=.45)
     i.ink(line(512,512,512,420,34),'f4530f')
     return i
+def alarm():
+    # First light, and the time it comes.
+    i=Icon('1c1a5e','ff8a4a')
+    t=np.clip(Y/N,0,1)[...,None]
+    stops=[(0,'17164f'),(.42,'5b3fa8'),(.7,'ff6f7d'),(1,'ffc46b')]
+    px=np.zeros_like(i.px)
+    for (a,ca),(b,cb) in zip(stops,stops[1:]):
+        k=np.clip((t-a)/(b-a),0,1); k=k*k*(3-2*k)
+        px=np.where((t>=a)&(t<=b),hexc(ca)*(1-k)+hexc(cb)*k,px)
+    i.px=px.astype(np.float32)
+    i.over(blur(cover(circle(512,560,330)),120)*.55,hexc('ffd9a0'))
+    i.glass(circle(512,560,300),'fffaf0','ffd58a',a=(1,.97),shadow='7a2440',shade=.45,drop=22)
+    i.ink(line(512,560,512,372,48),'3a1f5c'); i.ink(line(512,560,442,682,48),'3a1f5c')
+    i.glass(box(512,1000,1300,480,0),'ff9a6a','ff6a5a',a=(.55,.72),frost=22,shadow='7a2440',shade=.3,drop=-10,bend=30)
+    return i
 def assistant():
     # A voice, as light: where its colors overlap they add up.
     i=Icon('2b1d66','110a2c')
@@ -166,7 +181,7 @@ def settings():
     i.px=i.px*(1-m)+metal*m; i.glass(d,'ffffff',a=(0,0),frost=0,bend=0,shade=0,rim=.9)
     i.glass(line(512,236,512,336,46),'ff8a3a','ff5a00',a=(1,1),shade=.2,shadow='000000',drop=4,rim=.5)
     return i
-APPS=(radio,sonos,spotify,timer,assistant,settings)
+APPS=(radio,sonos,spotify,timer,alarm,assistant,settings)
 
 if __name__=='__main__':
     args=sys.argv[1:]; into=None

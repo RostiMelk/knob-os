@@ -704,7 +704,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         self.news.push(News::Songs { first, of, songs });
     }
 
-    /// Plays the timer's sound over whatever plays, on every speaker by
+    /// Plays the sound of a timer or an alarm over whatever plays, on every speaker by
     /// itself. In a group that matters: a speaker that isn't its lead can't be
     /// given anything else to play.
     async fn ring(&mut self, ours: Ipv4Addr) {
@@ -713,7 +713,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let home = self.lead_of(&self.room).map(|l| l.id.clone());
         let volume = self.volume.max(RING_VOLUME);
         let body = format!(
-            "{{\"name\":\"Timer\",\"appId\":\"knob-os\",\"clipType\":\"CUSTOM\",\"priority\":\"HIGH\",\
+            "{{\"name\":\"Knob\",\"appId\":\"knob-os\",\"clipType\":\"CUSTOM\",\"priority\":\"HIGH\",\
              \"volume\":{volume},\"streamUrl\":\"{}\"}}",
             chime::address(ours)
         );

@@ -23,6 +23,7 @@ pub enum Key {
     App,
     Station,
     Minutes,
+    Alarms,
     /// For the assistant.
     Openai,
     /// It has taken over what the radio knew.
@@ -47,6 +48,7 @@ impl Key {
             Key::App => "app",
             Key::Station => "station",
             Key::Minutes => "minutes",
+            Key::Alarms => "alarms",
             Key::Openai => "openai",
             Key::Moved => "moved",
             Key::Typed => "typed",

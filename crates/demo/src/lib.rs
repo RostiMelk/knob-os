@@ -5,6 +5,7 @@
 use shell::assets::LIKED_SONGS;
 use shell::knob::Host;
 use shell::gfx::{Code, H, Image, W, pixels};
+use shell::alarms::{self, Alarm, Days};
 use shell::{
     Access, Account, Action, Ask, Clock, Cover, Event, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
     Sky, Source, State, THUMB, TILE, Weather, first_song,
@@ -180,6 +181,14 @@ const HARSH: Weather = Weather {
     sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(NIGHT),
 };
 
+const fn alarm(hour: u16, minute: u16, days: Days, on: bool) -> Option<Alarm> {
+    Some(Alarm { minute: hour * 60 + minute, days, on })
+}
+
+const ALARMS: alarms::Set = [alarm(7, 0, Days::WEEKDAYS, true), alarm(9, 30, Days::WEEKENDS, false), None, None];
+const MANY_ALARMS: alarms::Set =
+    [alarm(5, 55, Days::WEEKDAYS, true), alarm(6, 40, Days::WEEKDAYS, true), alarm(10, 0, Days::WEEKENDS, true), alarm(22, 50, Days::DAILY, true)];
+
 const fn time(hour: u32, minute: u32, second: u32, weekday: u8, day: u8) -> Clock {
     Clock { since_midnight: ((hour * 60 + minute) * 60 + second) * 1000, weekday, day }
 }
@@ -224,6 +233,11 @@ impl Home {
     pub fn start(&mut self, shell: &mut Shell, data: Data, apps: Modules, calm: bool, app: Option<Module>) {
         self.data = data;
         shell.services.preferences.calm = calm;
+        shell.services.preferences.alarms = match data {
+            Data::Normal => ALARMS,
+            Data::Crowded => MANY_ALARMS,
+            _ => [None; 4],
+        };
         shell.set_modules(apps);
         self.open(shell, app.unwrap_or(apps.first()));
     }

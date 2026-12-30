@@ -1,0 +1,5 @@
+name = "Alarm"
+tagline = "Wakes you up"
+about = "Up to four alarms, for whoever lives there. Rings on the speakers in the knob's room."
+order = 45
+role = "alarm"

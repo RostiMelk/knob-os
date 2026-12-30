@@ -86,6 +86,8 @@ pub enum Role {
     /// Where someone sets the timer, and sees how far it is. A swipe down lays it
     /// over any other app.
     Timer,
+    /// Where someone sets alarms. Without it none of them rings.
+    Alarm,
     /// Opens when someone holds the screen for a moment, wherever they are.
     Assistant,
 }

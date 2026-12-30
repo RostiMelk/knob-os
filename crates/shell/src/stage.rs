@@ -672,6 +672,26 @@ pub fn clock(l: &mut List, y: i32, seconds: u32) {
     time(l, x, y, DIGITS_84, seconds, 32);
 }
 
+/// A time of day, its hours and its minutes each as strong as they're told.
+/// Every digit gets as much room, so nothing moves while they turn.
+pub fn hours(l: &mut List, y: i32, minute: u16, alpha: [u32; 2]) {
+    let slot = DIGITS_84.measure("0");
+    let mut text = Str::<8>::new();
+    text.hours(minute);
+    let y = y - DIGITS_84.line_height() / 2;
+    let text = text.as_str();
+    let (hours, rest) = text.split_at(2);
+    let (colon, minutes) = rest.split_at(rest.len() - 2);
+    let gap = DIGITS_84.measure(colon) + 6;
+    let mut digit = |x: i32, text: &str, alpha| _ = l.text_at(MID + x, y, Align::Center, DIGITS_84, text, WHITE, alpha);
+    digit(0, colon, alpha[0].min(alpha[1]));
+    for i in 0..2 {
+        let x = gap / 2 + slot / 2 + slot * i as i32;
+        digit(x - gap - slot * 2, &hours[i..=i], alpha[0]);
+        digit(x, &minutes[i..=i], alpha[1]);
+    }
+}
+
 /// The seconds each get as much room as a zero, so nothing else moves when
 /// they change.
 fn time(l: &mut List, x: i32, y: i32, font: gfx::Font, seconds: u32, alpha: u32) {
