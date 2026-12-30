@@ -67,7 +67,13 @@ impl App for AppMain {
 
     /// With one up, it's there to watch.
     fn stays(&self, s: &Services) -> Stays {
-        if s.timer.left > 0 { Stays::On } else { Stays::Briefly }
+        if s.timer.running {
+            Stays::On
+        } else if s.timer.left > 0 {
+            Stays::Long
+        } else {
+            Stays::Briefly
+        }
     }
 
     fn status(&self, s: &Services) -> Str<48> {

@@ -10,8 +10,8 @@ use house::chime;
 use house::pages::{Reply, Request, answer};
 use house::spotify::Desk;
 
-/// As many speakers can fetch the timer's sound at the same time.
-const AT_ONCE: usize = 3;
+/// They all fetch the timer's sound at the same time.
+pub const AT_ONCE: usize = shell::MAX_ROOMS;
 
 pub fn start(spawner: Spawner, stack: Stack<'static>, spotify: &'static Desk) {
     for _ in 0..AT_ONCE {

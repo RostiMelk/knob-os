@@ -128,10 +128,8 @@ fn speakers_work_behind_the_other_apps() {
 
 #[test]
 fn radio_needs_something_to_play_through() {
-    assert!(Modules::from_ids("radio").missing(Module::Radio).is_some());
-    assert!(Modules::from_ids("radio,sonos").missing(Module::Radio).is_none());
-
     let mut alone = Hand::new("radio");
+    assert!(says(&mut alone, "Add a speaker app on the web"));
     alone.tap();
     assert_eq!(alone.actions(), []);
     let mut with = Hand::new("radio,sonos");
@@ -1254,4 +1252,63 @@ fn an_update_stays_in_sight() {
     h.shell.event(Event::Updating(10));
     h.wait(120_000);
     assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Settings));
+}
+
+#[test]
+fn a_paused_timer_does_not_take_the_place_of_the_clock() {
+    let mut h = left_alone();
+    h.shell.services.start_timer(300_000);
+    h.shell.services.timer.running = false;
+    h.wait(40_000);
+    assert_eq!(h.shell.view(), View::Idle);
+    assert!(!says(&mut h, "Resume"), "a tap there only wakes the knob");
+}
+
+#[test]
+fn songs_that_someone_s_phone_took_over_are_put_away() {
+    let mut h = lined_up();
+    h.tap_on("Songs");
+    h.wait(500);
+    assert_eq!(h.shell.view(), View::Songs);
+    h.shell.event(Event::Queue { at: 0, of: 0 });
+    // An answer that was on its way.
+    tell_songs(&mut h);
+    h.wait(800);
+    assert_eq!(h.shell.view(), View::App);
+    assert!(!says(&mut h, "Songs"));
+}
+
+#[test]
+fn a_double_tap_on_the_alarm_does_not_choose_a_network() {
+    let mut h = choosing();
+    h.shell.event(Event::SetTimer(1));
+    h.wait(2_600);
+    h.quick_tap_at(180, 246);
+    h.wait(100);
+    h.actions();
+    h.quick_tap_at(180, 246);
+    h.wait(300);
+    assert_eq!(h.actions(), []);
+}
+
+#[test]
+fn a_playlist_without_speakers_says_so() {
+    let mut h = signed_in(&["A", "B"]);
+    h.shell.event(Event::Rooms(&[], 0));
+    h.wait(100);
+    assert!(says(&mut h, "No speakers. Check Wi-Fi"));
+    h.tap();
+    assert_eq!(h.actions(), []);
+}
+
+#[test]
+fn spotify_s_absence_is_only_told_of_the_playlist_that_was_tried() {
+    let mut h = signed_in(&["A", "B", "C"]);
+    h.tap();
+    h.shell.event(Event::Refused);
+    h.wait(300);
+    assert!(says(&mut h, "Add Spotify in the Sonos app"));
+    h.drag(-120, 0, 120);
+    h.wait(600);
+    assert!(!says(&mut h, "Add Spotify in the Sonos app"));
 }

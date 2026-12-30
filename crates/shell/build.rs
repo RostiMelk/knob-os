@@ -34,8 +34,8 @@ fn main() {
         writeln!(
             o,
             "Manifest {{ id: {:?}, name: {:?}, tagline: {:?}, \
-             gives: &[{}], needs: &[{}], shows: {}, role: {} }},",
-            m.id, m.name, m.tagline, list(&m.gives), list(&m.needs),
+             gives: &[{}], shows: {}, role: {} }},",
+            m.id, m.name, m.tagline, list(&m.gives),
             m.shows.map_or("None".into(), |s| format!("Some(Shows::{s:?})")),
             m.role.map_or("None".into(), |r| format!("Some(Role::{r:?})")),
         )

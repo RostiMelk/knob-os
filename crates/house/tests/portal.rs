@@ -89,6 +89,7 @@ fn every_name_leads_to_the_knob() {
     assert_eq!(answer[2] & 0x80, 0x80);
     assert_eq!(answer[6..8], [0, 1]);
     assert_eq!(answer[answer.len() - 4..], US.octets());
+    assert_eq!(US.to_string(), shell::ADDRESS, "the knob shows it too");
 
     // An address of the new kind doesn't exist, but the name does.
     let n = query.len();

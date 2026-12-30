@@ -60,6 +60,10 @@ jobs:
           unzip -q /tmp/espflash.zip -d target/tools/bin
         env:
           ESPFLASH: 4.7.0
+      # The drawing code is there twice: for the chip, and for everything else.
+      - run: |
+          mkdir -p target
+          ./sim.sh check
       # Which Spotify app people sign in to. Not a secret: it ends up on every knob.
       - run: ./build-knob.sh
         env:

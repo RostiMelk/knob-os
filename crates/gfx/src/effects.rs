@@ -101,6 +101,8 @@ impl Effects {
         // start with, each stands in for its neighbor.
         let copies = if self.lit.is_some() { 1 } else { 2 };
         self.odd = !self.odd && self.lit.is_some();
+        // The other way round, too.
+        self.captured = 0;
         // SAFETY: both are plain numbers.
         rim::light(unsafe { &mut self.work.light }, &light, alpha as i32, self.odd as usize, copies);
         self.lit = rim;
@@ -127,6 +129,8 @@ impl Effects {
         if self.captured == 0 {
             self.outdated = false;
         }
+        // It works where the rim's light is.
+        self.lit = None;
         // SAFETY: both are plain numbers.
         let map = unsafe { &mut self.work.map };
 

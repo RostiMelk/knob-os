@@ -307,7 +307,7 @@ impl Services {
             Event::SetTimer(seconds) => self.start_timer(seconds * 1000),
             Event::Unheard => self.timer.unheard = self.timer.ringing,
             Event::Wifi { name, bars } => {
-                self.system.wifi = Str::from(name);
+                self.system.wifi = Str::from(if bars > 0 { name } else { "" });
                 self.system.bars = bars;
             }
             Event::Power(power) => self.system.power = power,
@@ -322,6 +322,8 @@ impl Services {
                 }
                 (self.queue.at, self.queue.of) = (at, of);
             }
+            // Those of a queue that isn't in use anymore.
+            Event::Songs { .. } if self.queue.of == 0 => {}
             Event::Songs { first, of, songs } => {
                 let q = &mut self.queue;
                 // Many of them could be here already, further up or down.
@@ -405,6 +407,17 @@ impl Services {
     pub fn hush(&mut self) {
         self.timer.dismiss();
         self.act(Order::Hush);
+    }
+
+    /// Why nothing would be heard.
+    pub fn silent(&self) -> Option<&'static str> {
+        if !self.modules.offers(Ability::Speakers) {
+            Some("Add a speaker app on the web")
+        } else if self.playback.room_count == 0 {
+            Some("No speakers. Check Wi-Fi")
+        } else {
+            None
+        }
     }
 
     pub fn volume_by(&mut self, by: i32) {

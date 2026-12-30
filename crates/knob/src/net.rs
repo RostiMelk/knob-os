@@ -24,8 +24,8 @@ use crate::store::Store;
 use crate::web::{Web, roots};
 use crate::wifi::{Wifi, bars, join, stations};
 
-/// How many connections and the like there can be at once.
-const SOCKETS: usize = 18;
+/// And one to get an address, and one to look up others.
+const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 2;
 
 pub fn run(wifi: WIFI<'static>, store: Store, gauge: Gauge) -> ! {
     static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();

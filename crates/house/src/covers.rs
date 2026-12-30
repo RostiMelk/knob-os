@@ -22,7 +22,7 @@ use crate::spotify::{Desk, load};
 /// How many song's pictures to remember the address of.
 const KNOWN: usize = 300;
 /// As many at once as doesn't slow each of them down.
-const AT_ONCE: usize = 4;
+pub const AT_ONCE: usize = 4;
 /// Songs someone could go to next, and so should find in large.
 const NEAR: usize = 4;
 

@@ -4,7 +4,7 @@
   cable.py measure     prints how long the frames of every scenario took, from
                        a knob that runs `./build-knob.sh measure`: the same
                        table as `./sim.sh perf`, which only models it. Takes
-                       about 80 seconds.
+                       a few minutes.
   cable.py shot FILE   saves what's on the screen as a PNG, round like the glass
 """
 import glob
@@ -36,20 +36,22 @@ def connect():
 
 
 def listen(port, first, last, seconds, command=None, hear=lambda new: None):
-    """Until what starts with `first` ends with `last`. Opening the cable restarts
-    the knob, so it repeats the command until there's an answer."""
-    heard, asked, start = b"", 0.0, time.time()
+    """Until what starts with `first` ends with `last`, unless nothing comes for so
+    many seconds. Opening the cable restarts the knob, so it repeats the command
+    until there's an answer."""
+    heard, asked, lately = b"", 0.0, time.time()
     while not re.search(last, heard):
         answers = first in heard
         if command and not answers and time.time() - asked > 1:
             os.write(port, command + b"\n")
             asked = time.time()
-        if time.time() - start > (seconds if answers else 10):
+        if time.time() - lately > (seconds if answers else 10):
             sys.exit("It doesn't answer. Is knob-os running on it?")
         if select.select([port], [], [], 0.2)[0]:
             new = os.read(port, 65536)
             heard += new
             if first in heard:
+                lately = time.time()
                 hear(new)
     return heard
 
@@ -83,7 +85,7 @@ def measure(port):
         sys.stdout.write(new.decode(errors="replace"))
         sys.stdout.flush()
 
-    listen(port, b"ms per frame", rb"done\r?\n", 180, hear=show)
+    listen(port, b"ms per frame", rb"done\r?\n", 60, hear=show)
 
 
 asked = sys.argv[1:]

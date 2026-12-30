@@ -26,3 +26,7 @@ pub mod xml;
 pub mod zone;
 
 pub use memory::{Key, Memory};
+
+/// How many connections all of this can have at once: for the covers of songs
+/// and of playlists, for that of what's on, to a speaker, and for the weather.
+pub const CONNECTIONS: usize = covers::AT_ONCE + spotify::COVERS_AT_ONCE + 3;

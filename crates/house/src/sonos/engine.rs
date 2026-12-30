@@ -170,6 +170,9 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             self.online = false;
             self.heard(None, now);
             (self.next_poll, self.next_look) = (now + POLL_MS, now + POLL_MS);
+            if let Some(fade) = &mut self.fade {
+                fade.next = now + POLL_MS;
+            }
             return;
         }
         if !core::mem::replace(&mut self.online, true) {
@@ -212,6 +215,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             }
             Order::PlayList(id) => {
                 self.go_home();
+                // The interface has forgotten it, whatever comes of this.
+                self.lined_up = Default::default();
                 let played = match (self.playlist)(id) {
                     Some(list) => self.play_list(&list).await,
                     None => Err(Trouble::Address),
@@ -239,8 +244,9 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             Order::Songs(around) => return self.tell_songs(around).await,
             Order::PlaySong(i) => {
                 let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
-                if self.ask(&TRANSPORT, "Seek", &place).await.is_ok() {
-                    self.play().await;
+                match self.ask(&TRANSPORT, "Seek", &place).await {
+                    Ok(_) => self.play().await,
+                    Err(_) => self.lined_up = Default::default(),
                 }
             }
             Order::Volume(v) => {
@@ -272,6 +278,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let news = match order {
             Order::Ring => Event::Unheard,
             Order::PlayStation(_) | Order::PlayList(_) | Order::PlaySong(_) | Order::Resume => Event::State(State::Stopped),
+            Order::Group(_) => return self.told_rooms = None,
             _ => return,
         };
         self.news.push(news.into());
@@ -281,7 +288,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     /// is until it has one.
     fn go_home(&mut self) {
         self.go(None);
-        if self.lead.is_none()
+        if self.room.is_empty()
             && let Some(first) = self.rooms.first().cloned()
         {
             self.choose(&first);
@@ -577,8 +584,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     /// Asks what plays, and tells. Says whether anything does.
     async fn poll(&mut self, now: u64) -> bool {
         // The stop is decided. What still trails off isn't news.
-        if self.lead.is_none() || self.fade.is_some() {
-            return self.fade.is_some();
+        if self.fade.is_some() {
+            return true;
         }
         let (Some(player), Ok(position)) =
             (self.player().await, self.ask(&TRANSPORT, "GetPositionInfo", "").await)

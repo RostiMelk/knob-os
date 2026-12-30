@@ -314,7 +314,12 @@ impl Shell {
     pub fn input(&mut self, i: Input) {
         self.used_at = self.now;
         self.met = true;
+        // Another tap at the alarm, probably.
+        let late = self.stopped_at.is_some_and(|t| self.now.wrapping_sub(t) < DEAF_MS);
         if self.setup.is_on() && !self.services.timer.ringing {
+            if late && matches!(i, Input::Down { .. }) {
+                return;
+            }
             self.setup.input(i, &mut self.services);
             self.set_up();
             return;
@@ -326,7 +331,7 @@ impl Shell {
                     touch: Touch::new(x, y, self.now),
                     grip: Grip::Undecided,
                     from: (x, y),
-                    late: self.stopped_at.is_some_and(|t| self.now.wrapping_sub(t) < DEAF_MS),
+                    late,
                     turned: false,
                 });
                 self.press.to = 1.0;

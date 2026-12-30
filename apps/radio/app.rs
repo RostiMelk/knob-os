@@ -1,7 +1,7 @@
 use gfx::List;
 
 use crate::anim::{Spring, Step, lerp};
-use crate::app::{App, Module};
+use crate::app::App;
 use crate::assets::STATIONS;
 use crate::host::{Haptic, Preferences, Source, State};
 use crate::services::Services;
@@ -43,17 +43,6 @@ impl AppMain {
     fn listening(s: &Services) -> bool {
         AppMain::station(s).is_some() && s.playback.state.is_on()
     }
-
-    /// Why nothing would be heard.
-    fn silent(s: &Services) -> Option<&'static str> {
-        if s.modules.missing(Module::Radio).is_some() {
-            Some("Add a speaker app on the web")
-        } else if s.playback.room_count == 0 {
-            Some("No speakers. Check Wi-Fi")
-        } else {
-            None
-        }
-    }
 }
 
 impl App for AppMain {
@@ -79,7 +68,7 @@ impl App for AppMain {
             s.toggle();
         } else if let Some(side) = stage::beside(x) {
             self.turn(side, s);
-        } else if AppMain::silent(s).is_some() {
+        } else if s.silent().is_some() {
         } else if AppMain::station(s) == Some(self.center()) {
             s.toggle();
         } else {
@@ -103,7 +92,7 @@ impl App for AppMain {
     }
 
     fn plays(&self, s: &Services) -> bool {
-        AppMain::silent(s).is_none()
+        s.silent().is_none()
     }
 
     fn status(&self, s: &Services) -> Str<48> {
@@ -147,7 +136,7 @@ impl App for AppMain {
         }
         let at = self.center();
         let paused = AppMain::station(s) == Some(at) && s.playback.state == State::Paused;
-        let hint = AppMain::silent(s).unwrap_or(if paused { "Paused" } else { "Tap to play" });
+        let hint = s.silent().unwrap_or(if paused { "Paused" } else { "Tap to play" });
         if paused && !self.row.held() && self.row.at.at == self.row.at.to {
             stage::play_badge(l);
         }

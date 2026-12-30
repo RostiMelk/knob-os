@@ -109,7 +109,12 @@ impl Sheet {
 
     pub fn tick(&mut self, by: Step, glass: bool, s: &mut Services) -> bool {
         if self.page() == Some(Page::Songs) {
-            s.show_songs(self.rows.at(), false);
+            if s.queue.of == 0 {
+                // From here on, only someone's phone knows what's next.
+                self.drawer.close();
+            } else {
+                s.show_songs(self.rows.at(), false);
+            }
         }
         self.drawer.tick(by, glass) | (self.drawer.is_visible() && self.rows.tick(by))
     }

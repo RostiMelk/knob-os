@@ -152,8 +152,8 @@ impl AppMain {
     }
 
     /// Once the row has come to rest: a tap plays what's in the middle.
-    fn offer(&self, l: &mut List) {
-        if !self.choice.held() && self.choice.at.at == self.choice.at.to {
+    fn offer(&self, l: &mut List, s: &Services) {
+        if s.silent().is_none() && !self.choice.held() && self.choice.at.at == self.choice.at.to {
             stage::play_badge(l);
         }
     }
@@ -162,14 +162,15 @@ impl AppMain {
         match self.chosen(s) {
             Item::Song => {
                 if !AppMain::listening(s) {
-                    self.offer(l);
+                    self.offer(l, s);
                 }
                 stage::playing(l, &s.playback);
             }
             Item::List(i) => {
                 let list = &self.lists[i];
-                self.offer(l);
-                let about = if self.refused { "Add Spotify in the Sonos app" } else { list.about.as_str() };
+                self.offer(l, s);
+                let refused = self.refused.then_some("Add Spotify in the Sonos app");
+                let about = s.silent().or(refused).unwrap_or(list.about.as_str());
                 stage::caption(l, list.title.as_str(), about);
                 if !stage::countdown(l, s) {
                     stage::detail(l, stage::place(i, self.count).as_str());
@@ -227,6 +228,7 @@ impl App for AppMain {
         self.led = AppMain::has_song(s);
         self.choice.jump(0);
         self.looking = None;
+        self.refused = false;
         self.browse.jump(self.choosing(s) as i32 as f32);
         self.adding = false;
     }
@@ -270,6 +272,7 @@ impl App for AppMain {
             match self.chosen(s) {
                 Item::Song if AppMain::listening(s) => self.looking = None,
                 Item::Song => s.toggle(),
+                Item::List(_) if s.silent().is_some() => {}
                 Item::List(i) => {
                     self.looking = None;
                     self.play(i, s);
@@ -283,7 +286,7 @@ impl App for AppMain {
     }
 
     fn plays(&self, s: &Services) -> bool {
-        !self.signs_in(s) && (AppMain::has_song(s) || s.playback.room_count > 0)
+        !self.signs_in(s) && (AppMain::has_song(s) || s.silent().is_none())
     }
 
     fn drag(&mut self, dx: i32, s: &mut Services) -> bool {
@@ -293,6 +296,7 @@ impl App for AppMain {
         self.touch(s);
         if self.choosing(s) {
             self.choice.drag(dx, NEAR);
+            self.refused = false;
             return true;
         }
         if AppMain::has_song(s) {

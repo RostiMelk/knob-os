@@ -15,15 +15,21 @@ set -eu
 cd "$(dirname "$0")"
 flash=target/tools/bin/espflash
 [ -x "$flash" ] || cargo install --root target/tools espflash
-kept=target/knob-backup
 # From the radio firmware's partitions.csv.
 choice=0xf000 choice_size=0x2000 slot=0x3a0000 slot_size=0x380000
 
 esp() { "$flash" "$@" --chip esp32s3; }
+# Each knob has its own.
+kept() {
+  mac=$(esp board-info | sed -n 's/^MAC address: *//p' | tr -d ':')
+  [ -n "$mac" ] || { echo "The knob doesn't say which one it is." >&2; exit 1; }
+  kept=target/knob-backup/$mac
+}
 
 case "${1:-flash}" in
 flash)
   ./build-knob.sh
+  kept
   mkdir -p "$kept"
   esp read-flash 0x8000 0xc00 "$kept/layout.now"
   cmp -s "$kept/layout.now" crates/knob/bootloader/partitions.bin || {
@@ -44,6 +50,7 @@ flash)
   echo "knob-os is on. To go back to the radio: ./try-on-knob.sh undo"
   ;;
 undo)
+  kept
   [ -f "$kept/choice.bin" ] || { echo "Nothing to undo: no copy of what was there."; exit 1; }
   esp write-bin $choice "$kept/choice.bin"
   esp write-bin $slot "$kept/slot2.bin"
@@ -51,6 +58,7 @@ undo)
   echo "The radio is back."
   ;;
 measure)
+  kept
   [ -f "$kept/choice.bin" ] || { echo "Put knob-os on it first: ./try-on-knob.sh"; exit 1; }
   ./build-knob.sh
   ./build-knob.sh measure

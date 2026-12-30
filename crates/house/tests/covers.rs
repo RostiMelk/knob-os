@@ -81,6 +81,7 @@ fn a_list_gets_small_ones_first_and_large_ones_nearby() {
     assert_eq!(web.pictures(), [of("4851", "a"), of("4851", "b")]);
     let mut shell = Shell::new(Modules::ALL);
     let named = |title| Listed { title, about: "" };
+    shell.event(Event::Queue { at: 0, of: 3 });
     shell.event(Event::Songs { first: 0, of: 3, songs: &["One", "Two", "Three"].map(named) });
     Front::new().tick(&mut shell, 0);
     for i in 0..3 {

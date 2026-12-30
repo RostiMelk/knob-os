@@ -99,7 +99,6 @@ pub struct Manifest {
     pub name: &'static str,
     pub tagline: &'static str,
     pub gives: &'static [Ability],
-    pub needs: &'static [Ability],
     pub shows: Option<Shows>,
     pub role: Option<Role>,
 }
@@ -178,10 +177,5 @@ impl Modules {
 
     pub fn offers(self, a: Ability) -> bool {
         self.iter().any(|m| m.manifest().gives.contains(&a))
-    }
-
-    /// The first thing `m` needs that nothing in the set gives.
-    pub fn missing(self, m: Module) -> Option<Ability> {
-        m.manifest().needs.iter().copied().find(|a| !self.offers(*a))
     }
 }

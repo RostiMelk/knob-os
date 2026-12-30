@@ -35,6 +35,8 @@ use crate::{Key, Memory, json, qr};
 use api::{ask, checked, letters, look_up, recent, trade};
 use desk::{App, Guest, PAGE, Task};
 
+/// Covers of playlists.
+pub const COVERS_AT_ONCE: usize = 3;
 const MOST_PEOPLE: usize = 5;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(55 * 60);
@@ -201,17 +203,21 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     async fn gather(&mut self) -> Result<Vec<List>, Failed> {
         let mut own = Vec::<List>::new();
         let mut later = false;
-        for mut person in core::mem::take(&mut self.people) {
-            match self.look(&mut person).await {
+        let mut i = 0;
+        while let Some(person) = self.people.get(i).cloned() {
+            match self.look(person).await {
                 Ok(lists) => lists.into_iter().for_each(|l| {
                     if !own.iter().any(|o| o.uri == l.uri) {
                         own.push(l);
                     }
                 }),
-                Err(Failed::Gone) => continue,
+                Err(Failed::Gone) => {
+                    self.people.remove(i);
+                    continue;
+                }
                 Err(_) => later = true,
             }
-            self.people.push(person);
+            i += 1;
         }
         self.forget();
         self.save();
@@ -251,10 +257,15 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     }
 
     /// Finds out what someone has, and what they played since last time.
-    async fn look(&mut self, person: &mut Person) -> Result<Vec<List>, Failed> {
+    async fn look(&mut self, person: Person) -> Result<Vec<List>, Failed> {
         let tokens = self.tokens(&format!("grant_type=refresh_token&refresh_token={}", escape(&person.keeps))).await?;
-        if let Some(keeps) = tokens.keeps {
-            person.keeps = keeps;
+        if let Some(keeps) = tokens.keeps
+            && let Some(p) = self.people.iter_mut().find(|p| p.id == person.id)
+        {
+            // Right away: the old one is of no use anymore, should the knob be
+            // unplugged now.
+            p.keeps = keeps;
+            self.save();
         }
         self.desk.lend(tokens.works.clone());
         let answer = ask(self.net, &tokens.works, &format!("/me/playlists?limit={MAX_LISTS}")).await.map_err(|_| Failed::Later)?;
@@ -401,8 +412,9 @@ async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Sh
             None => missing.push((i, l.cover.as_str())),
         }
     }
-    for some in missing.chunks(3) {
-        let jpegs = join_array([0, 1, 2].map(async |i| load(spotify.net, some.get(i)?.1, Size::Large).await)).await;
+    for some in missing.chunks(COVERS_AT_ONCE) {
+        let load = async |i: usize| load(spotify.net, some.get(i)?.1, Size::Large).await;
+        let jpegs = join_array(core::array::from_fn::<_, COVERS_AT_ONCE, _>(load)).await;
         for ((i, name), jpeg) in some.iter().zip(jpegs) {
             if let Some(image) = jpeg.and_then(|j| shelf.put(name, &j, &wanted)) {
                 tell(Event::Cover(*i as u8, image)).await;

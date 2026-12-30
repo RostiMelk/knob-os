@@ -255,7 +255,7 @@ impl Idle {
         if !covered {
             self.time = time;
             let next = match self.face {
-                _ if s.timer.left > 0 => Face::Timer,
+                _ if s.timer.running => Face::Timer,
                 Face::Clock if self.since > CLOCK_MS && s.weather.is_some() => Face::Weather,
                 Face::Weather if self.since <= WEATHER_MS && s.weather.is_some() => Face::Weather,
                 _ => Face::Clock,

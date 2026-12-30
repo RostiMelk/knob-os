@@ -291,8 +291,10 @@ fn asks_nothing_without_a_network_and_looks_again_after() {
 fn a_speaker_that_goes_away_stops_being_shown_as_playing() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
+    t.wait(0);
     t.perform(Order::PlayStation(0));
-    t.wait(2_000);
+    // Just before it looks who's there again.
+    assert_eq!(state(&t.wait(14_500)), Some(State::Playing));
     home.speakers.borrow_mut().iter_mut().take(3).for_each(|s| s.off = true);
     let news = t.wait(20_000);
     assert_eq!(state(&news), Some(State::Stopped));
@@ -509,4 +511,58 @@ fn rooms_joined_from_afar_do_not_become_its_own() {
     let news = t.wait(5_000);
     assert_eq!(rooms(&news).unwrap().1, 0b110);
     assert_eq!((notes.get(Key::Room).unwrap(), track(&news).unwrap().1), ("K1".into(), "Vossabrygg".into()));
+}
+
+#[test]
+fn a_speaker_that_is_gone_for_a_moment_is_still_the_knob_s_own() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    home.speakers.borrow_mut().iter_mut().take(3).for_each(|s| s.off = true);
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    t.perform(Order::PlayStation(0));
+    assert_eq!(state(&t.wait(0)), Some(State::Stopped));
+    assert!(t.asked().is_empty(), "nobody asked for music in the office");
+    assert_eq!(notes.get(Key::Room), Some("K1".into()));
+}
+
+#[test]
+fn a_playlist_that_is_turned_down_leaves_the_songs_that_were_there() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    plays(&home, 0, SPOTIFY);
+    home.speakers.borrow_mut()[0].queue = (40, 3);
+    home.speakers.borrow_mut()[0].spotify = "none";
+    let mut t = Try::new(&home, &notes);
+    t.wait(1_000);
+    t.perform(Order::PlayList(PLAYLIST));
+    let news = t.wait(2_000);
+    assert!(news.iter().any(|n| matches!(n, News::Plain(Event::Queue { at: 2, of: 40 }))));
+}
+
+#[test]
+fn rooms_chosen_without_a_network_go_back_to_what_they_were() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(1_000);
+    *home.offline.borrow_mut() = true;
+    t.perform(Order::Group(0b111));
+    t.wait(3_000);
+    *home.offline.borrow_mut() = false;
+    assert_eq!(rooms(&t.wait(2_000)).unwrap().1, KITCHEN);
+}
+
+#[test]
+fn a_network_lost_while_a_station_fades_out_only_delays_that() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    t.perform(Order::PlayStation(0));
+    t.wait(2_000);
+    t.perform(Order::Pause);
+    t.wait(500);
+    *home.offline.borrow_mut() = true;
+    t.wait(5_000);
+    *home.offline.borrow_mut() = false;
+    t.wait(2_000);
+    let speakers = home.speakers.borrow();
+    assert_eq!((speakers[0].player, speakers[0].volume), ("STOPPED", 20));
 }
