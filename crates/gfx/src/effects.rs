@@ -137,7 +137,7 @@ impl Effects {
         // All of it takes longer than a frame, so it's done a part at a time:
         // smaller parts when other things need the time too.
         if self.captured < H {
-            let part = if now { H } else if same { 5 * ROWS } else { 2 * ROWS };
+            let part = if now { H } else if same { H / 2 } else { H / 5 };
             let to = (self.captured + part).min(H);
             for y0 in (self.captured..to).step_by(ROWS as usize) {
                 let rect = Rect { x0: 0, y0, x1: W, y1: (y0 + ROWS).min(H) };

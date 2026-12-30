@@ -26,11 +26,13 @@ The renderer sits behind a small C interface, so trying Blood later means replac
 
 ## How it draws
 
-The screen takes 10.4 ms to send in full, so at 60 frames a second there are 19 processor cycles per pixel. That rules out drawing everything every frame.
+The screen takes 12 ms to send in full, and at 60 frames a second there are 39 processor cycles for each of its pixels. That rules out drawing everything every frame.
+
+The wire runs at 40 MHz. The panel could take 50, but the chip only makes whole fractions of 80.
 
 1. Each frame, the app describes the whole screen as a list of shapes.
 2. The engine compares the list with the last one and finds the boxes that changed.
-3. Those are cut into tiles, trimmed to the round glass, and drawn in fast internal memory. One tile is drawn while the previous one is sent.
+3. Those are cut into tiles, trimmed to the round glass, and drawn in fast internal memory, by code that's there too. One tile is drawn while the previous one is sent, also from one frame to the next.
 4. Fills, blends, copies and glass use the S3's vector instructions, eight pixels at a time.
 
 ### Without tearing
@@ -43,26 +45,31 @@ Lines have to take 43 µs (`0x37` in register C2). Faster ones leave the left of
 
 Slow one-off work is spread out. Blurring what's behind a sheet takes about 25 ms, so it starts when a finger lands and is ready before the sheet moves.
 
-### Modeled times
+### Times
 
-Milliseconds for the slowest frame. The budget is 16.7. "First version" is this renderer before optimizing, not the LVGL firmware, and some scenarios changed slightly in between.
+Milliseconds on a real knob, from `./try-on-knob.sh measure`. There are 16.7 for each frame.
 
-| Scenario | First version | Now |
+| Scenario | 95 of 100 frames within | Slowest |
 | --- | --- | --- |
-| Browsing stations | 21.2 | 10.1 |
-| Starting a station | 20.1 | 11.3 |
-| Volume | 16.6 | 8.0 |
-| Launcher | 22.2 | 13.8 |
-| Opening an app | 43.8 | 13.4 |
-| Rooms sheet | 36.6 | 13.8 |
-| Assistant | 35.9 | 12.0 |
-| Timer ringing | 47.1 | 14.6 |
-| Spotify | 14.8 | 13.3 |
-| Settings | 11.1 | 14.3 |
+| Browsing stations | 10.9 | 11.3 |
+| Starting a station | 12.4 | 12.4 |
+| Volume | 7.5 | 8.5 |
+| Launcher | 12.9 | 16.1 |
+| Opening an app | 12.2 | 15.0 |
+| Rooms sheet | 12.6 | 15.6 |
+| Assistant | 11.4 | 13.0 |
+| Timer ringing | 14.6 | 16.3 |
+| Spotify | 13.7 | 14.8 |
+| Songs lined up | 14.0 | 16.6 |
+| Settings | 14.8 | 15.6 |
+| Coming to rest | 15.6 | 17.5 |
+| Coming to rest at night | 16.3 | 18.4 |
 
-The slowest of all is 16.6 ms: the clock giving way to the weather at night. That's next to no margin, and real Wi-Fi traffic could use it up. Then a frame arrives late; nothing breaks. `./try-on-knob.sh measure` times the same scenarios on a real knob.
+9 of 4,363 frames are late: the very first, and a few where everything fades into the clock. A late frame shows a moment longer; nothing breaks.
 
-People aren't as careful as those scenarios. In 48 rounds of random, impatient use, 5 of about 25,000 frames are late, by up to 2.5 ms. They come from closing the assistant, and from starting a station mid-glide.
+`./sim.sh perf` models the same scenarios to within about half a millisecond, slowest frames within one. That takes counting what it costs to read the flash, for code and for pictures. With the drawing code in the flash, tiles half as big again and a timer that kept interrupting, 209 of those frames were late.
+
+People aren't as careful as those scenarios. In 48 modeled rounds of random, impatient use, 26 of about 25,000 frames are late, by up to 5 ms. Real Wi-Fi traffic isn't in any of this.
 
 When nothing moves the chip can sleep, also while something plays.
 

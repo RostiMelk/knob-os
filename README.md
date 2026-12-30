@@ -40,7 +40,7 @@ Needs `cargo install espup && espup install`, and a knob that already runs the [
 ```bash
 cargo test --release
 ./sim.sh check    # the emulated chip understands our code, and draws what the desktop does
-./sim.sh perf     # modeled time per frame; fails over 16.7 ms
+./sim.sh perf     # modeled time per frame; fails if a tenth of them take over 16.7 ms
 ./sim.sh shots    # screenshots in target/shots
 ```
 

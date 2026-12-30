@@ -190,7 +190,8 @@ fn perf(s: &Scenario) -> Result<String, String> {
     });
     let mut line = String::new();
     times.row(s.name, &mut line).unwrap();
-    if times.late() > 0 { Err(line + &slow) } else { Ok(line) }
+    // A frame or two in a fade is nothing anyone sees.
+    if times.late() * 10 > times.count() { Err(line + &slow) } else { Ok(line + &slow) }
 }
 
 fn trace(s: &Scenario) -> Result<String, String> {

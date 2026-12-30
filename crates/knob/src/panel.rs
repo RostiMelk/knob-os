@@ -10,7 +10,7 @@ use esp_hal::dma::aligned::DmaAlignedMut;
 use esp_hal::gpio::{Level, Output, OutputConfig};
 use esp_hal::spi::master::{Address, Command, Config, DataMode, Spi, SpiDma, SpiDmaTransfer};
 use esp_hal::time::{Duration, Instant, Rate};
-use esp_hal::timer::PeriodicTimer;
+use esp_hal::timer::OneShotTimer;
 use esp_hal::{handler, ram};
 use gfx::engine::{self, TILE_PX};
 use gfx::{H, Rect};
@@ -62,8 +62,8 @@ enum State {
     Moving,
 }
 
-/// Two buffers take turns, as in the simulator: drawing tile `i` has to wait
-/// for tile `i - 2` to have left. Sending `i` waits for `i - 1` anyway.
+/// Two buffers take turns: drawing a tile has to wait for the one before the
+/// last to have left. Sending one waits for the last anyway.
 pub struct Panel {
     state: State,
     /// Around the buffer that isn't on its way.
@@ -72,7 +72,7 @@ pub struct Panel {
     resting: u8,
 }
 
-static PANEL: Mutex<RefCell<Option<(Panel, PeriodicTimer<'static, Blocking>)>>> = Mutex::new(RefCell::new(None));
+static PANEL: Mutex<RefCell<Option<(Panel, OneShotTimer<'static, Blocking>)>>> = Mutex::new(RefCell::new(None));
 
 fn with<T>(f: impl FnOnce(&mut Panel) -> T) -> T {
     critical_section::with(|cs| f(&mut PANEL.borrow_ref_mut(cs).as_mut().unwrap().0))
@@ -84,7 +84,7 @@ fn beat() {
     critical_section::with(|cs| {
         if let Some((panel, timer)) = PANEL.borrow_ref_mut(cs).as_mut() {
             timer.clear_interrupt();
-            panel.keep_time();
+            timer.schedule(Duration::from_micros(panel.keep_time())).unwrap();
         }
     });
 }
@@ -108,7 +108,7 @@ impl Behind {
     /// Tiles have to alternate between the two buffers. They go from the bottom
     /// up, like the refresh.
     pub fn send(&mut self, px: &[u16], r: Rect) {
-        self.finish();
+        finish();
         // Until the panel has shown the old picture in all of `r`. Then there's
         // a whole refresh of time to put the new one there.
         let passed = |lines: i32| lines as u64 * LINE_NS / 1000;
@@ -119,12 +119,13 @@ impl Behind {
         with(|p| p.send(px, r));
     }
 
-    /// Until the last tile is on the panel.
-    pub fn finish(&self) {
-        // Asking takes the lock that the other core needs too.
-        while !with(|p| p.sent()) {
-            Delay::new().delay_micros(2);
-        }
+}
+
+/// Until the last tile is on the panel.
+pub fn finish() {
+    // Asking takes the lock that the other core needs too.
+    while !with(|p| p.sent()) {
+        Delay::new().delay_micros(2);
     }
 }
 
@@ -132,7 +133,7 @@ impl Panel {
     /// # Safety
     /// The two are the renderer's own buffers, and it draws into the same
     /// memory. It may only do that while they're not being sent.
-    pub unsafe fn start(p: crate::Screen<'static>, tiles: [&'static [u16]; 2], mut timer: PeriodicTimer<'static, Blocking>) {
+    pub unsafe fn start(p: crate::Screen<'static>, tiles: [&'static [u16]; 2], mut timer: OneShotTimer<'static, Blocking>) {
         let bus = Spi::new(p.spi, Config::default().with_frequency(Rate::from_mhz(engine::WIRE_MHZ)))
             .unwrap()
             .with_sck(p.clock)
@@ -171,8 +172,8 @@ impl Panel {
         // The glass sits the other way up from the panel: mirrored both ways.
         p.command(ORIENTATION, &[0xc0]);
         timer.set_interrupt_handler(beat);
-        timer.start(Duration::from_micros(200)).unwrap();
         timer.listen();
+        timer.schedule(Duration::from_micros(200)).unwrap();
         critical_section::with(|cs| PANEL.borrow_ref_mut(cs).replace((p, timer)));
     }
 
@@ -195,19 +196,25 @@ impl Panel {
         self.resting = lines;
     }
 
-    /// Keeps the panel's refresh in step with ours. A timer calls it all the
-    /// time.
+    /// Keeps the panel's refresh in step with ours. Returns how many
+    /// microseconds it is until it has to do that again.
     ///
     /// There's no wire that says when a refresh begins. But the panel reads how
     /// long to rest right then. If that's a bit too long just before our frame
     /// starts, and a bit too short just after, a refresh that comes early makes
     /// the next one later and the other way round, until they start together.
-    fn keep_time(&mut self) {
-        let lines = if now_us() % FRAME_US < FRAME_US / 2 { SHORT } else { LONG };
-        // With a tile on its way, `send` does it before the next one.
-        if self.resting != lines && self.sent() {
+    fn keep_time(&mut self) -> u64 {
+        const HALF: u64 = FRAME_US / 2;
+        let now = now_us() % FRAME_US;
+        let lines = if now < HALF { SHORT } else { LONG };
+        if self.resting != lines {
+            if !self.sent() {
+                // After the tile that's on its way.
+                return 200;
+            }
             self.rest(lines);
         }
+        if now < HALF { HALF - now } else { FRAME_US - now }
     }
 
     fn sent(&self) -> bool {

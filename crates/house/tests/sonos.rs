@@ -2,6 +2,7 @@
 mod common;
 
 use common::{ALBUM, Household, LIKED_SONGS, Notes, PLAYLIST, Try, speaker};
+use embassy_futures::block_on;
 use house::link::News;
 use house::sonos::{self, Now, station_uri};
 use house::xml::escape;
@@ -565,4 +566,36 @@ fn a_network_lost_while_a_station_fades_out_only_delays_that() {
     t.wait(2_000);
     let speakers = home.speakers.borrow();
     assert_eq!((speakers[0].player, speakers[0].volume), ("STOPPED", 20));
+}
+
+#[test]
+fn rooms_tapped_one_after_the_other_end_up_as_they_were_left() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    home.speakers.borrow_mut()[0].player = "PLAYING";
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    t.perform(Order::Group(0b111));
+    t.wait(300);
+    t.asked();
+    // What came of the first isn't known yet.
+    t.perform(Order::Group(0b110));
+    t.perform(Order::Group(KITCHEN));
+    assert!(t.asked().is_empty());
+    let news = t.wait(4_000);
+    assert_eq!(t.asked(), ["Office BecomeCoordinatorOfStandaloneGroup"]);
+    let told: Vec<u8> = news.iter().filter_map(|n| if let News::Rooms(_, bits) = n { Some(*bits) } else { None }).collect();
+    assert_eq!(told, [KITCHEN], "nothing in between");
+}
+
+#[test]
+fn a_speaker_gets_its_time_to_settle_after_a_slow_answer() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    t.perform(Order::PlayStation(0));
+    // That took a while.
+    t.now += 2_000;
+    block_on(t.sonos.tick(t.now));
+    assert!(state(&t.wait(300)).is_none());
+    assert_eq!(state(&t.wait(400)), Some(State::Playing));
 }

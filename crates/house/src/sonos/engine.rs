@@ -88,6 +88,12 @@ pub struct Sonos<'a, N, M> {
     online: bool,
     next_poll: u64,
     next_look: u64,
+    /// For how long an order that was just carried out takes to show.
+    settle: Option<u64>,
+    /// Rooms were regrouped, and `rooms` doesn't say so yet.
+    regrouped: bool,
+    /// How someone would like them next, once it does.
+    regroup: Option<u8>,
     /// How often in a row it got no answer.
     silent: u32,
     source: Source,
@@ -123,6 +129,9 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             online: false,
             next_poll: 0,
             next_look: 0,
+            settle: None,
+            regrouped: false,
+            regroup: None,
             silent: 0,
             source: Source::Nothing,
             lined_up: Default::default(),
@@ -161,7 +170,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     pub fn due(&self) -> u64 {
         let fade = self.fade.as_ref().map_or(u64::MAX, |f| f.next);
         let round = if self.state.is_some() { self.next_round } else { u64::MAX };
-        self.next_poll.min(self.next_look).min(fade).min(round)
+        let look = if self.settle.is_some() { 0 } else { self.next_look };
+        self.next_poll.min(look).min(fade).min(round)
     }
 
     pub async fn tick(&mut self, now: u64) {
@@ -169,11 +179,21 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if !online {
             self.online = false;
             self.heard(None, now);
+            self.settle = None;
+            if self.regroup.take().is_some() {
+                self.told_rooms = None;
+            }
             (self.next_poll, self.next_look) = (now + POLL_MS, now + POLL_MS);
             if let Some(fade) = &mut self.fade {
                 fade.next = now + POLL_MS;
             }
             return;
+        }
+        if let Some(ms) = self.settle.take() {
+            self.next_poll = now + ms;
+            if self.regrouped {
+                self.next_look = now + REGROUP_MS;
+            }
         }
         if !core::mem::replace(&mut self.online, true) {
             // They may have been regrouped meanwhile.
@@ -183,6 +203,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             let found = self.look().await;
             self.next_look = now + if found { LOOK_MS } else { RETRY_MS };
             self.next_poll = now;
+            if found {
+                self.regrouped = false;
+                if let Some(bits) = self.regroup.take() {
+                    return self.group(bits).await;
+                }
+                self.tell_rooms();
+            }
         }
         self.step_fade(now).await;
         if self.state.is_some() && now >= self.next_round {
@@ -256,9 +283,11 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             }
             Order::Group(bits) => {
                 self.stays = now + CHOSEN_MS;
-                self.group(bits).await;
-                self.next_look = now + REGROUP_MS;
-                settle = REGROUP_MS;
+                if self.regrouped {
+                    self.regroup = Some(bits);
+                    return;
+                }
+                return self.group(bits).await;
             }
             Order::Room(i) => {
                 let Some(room) = self.rooms.get(i as usize).cloned() else { return };
@@ -270,7 +299,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             Order::Ring => return self.ring(ours).await,
             Order::Hush => return self.hush().await,
         }
-        self.next_poll = now + settle;
+        self.settle = Some(settle);
     }
 
     /// The interface shows what was asked for right away. This takes it back.
@@ -457,7 +486,6 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if let Some(lead) = &self.lead {
             self.memory.set(Key::Speaker, &format!("{}", lead.at.ip()));
         }
-        self.tell_rooms();
         true
     }
 
@@ -544,13 +572,15 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         // The interface already shows what was asked for. What came of it
         // follows even if it's what it was.
         self.told_rooms = None;
+        self.regrouped = true;
+        self.settle = Some(REGROUP_MS);
     }
 
     async fn start_fade(&mut self, now: u64) {
         let from = self.volume;
         if from == 0 {
             _ = self.ask(&TRANSPORT, "Stop", "").await;
-            self.next_poll = now + SETTLE_MS;
+            self.settle = Some(SETTLE_MS);
             return;
         }
         // Each speaker comes back to its own.

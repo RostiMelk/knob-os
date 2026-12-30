@@ -81,6 +81,7 @@ impl Dots {
 }
 
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(t: &mut Target, area: Rect, dots: &Dots, color: u16, alpha: u32) {
     for d in &dots.0 {
         let (x, y, r) = (d.x as i32, d.y as i32, d.r as i32);

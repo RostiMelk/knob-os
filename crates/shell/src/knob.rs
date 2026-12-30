@@ -4,8 +4,8 @@
 //! for i in 0..knob.frame(ms): knob.render(i) into knob.buffer(i), start DMA
 //! ```
 //!
-//! where drawing tile `i` has to wait for tile `i - 2` to leave its buffer, and
-//! `frame` for all of them: it works in one too.
+//! where drawing a tile has to wait for the one before the last to leave its
+//! buffer. `frame` is no different: the last tile may still be on its way.
 
 use gfx::Rect;
 use gfx::engine::{Engine, TILE_PX};
@@ -28,6 +28,10 @@ pub struct Knob<H> {
     pub shell: Shell,
     pub host: H,
     buffers: [Buffer; 2],
+    /// Which buffer this frame's first tile is in. They take turns across frames
+    /// too.
+    first: usize,
+    tiles: usize,
     busy: bool,
 }
 
@@ -38,16 +42,18 @@ impl<H> Knob<H> {
             shell: Shell::new(Modules::ALL),
             host,
             buffers: [const { Buffer([0; TILE_PX]) }; 2],
+            first: 0,
+            tiles: 0,
             busy: false,
         }
     }
 
     pub fn render(&mut self, i: usize) -> Rect {
-        self.engine.render(i, &mut self.buffers[i & 1].0)
+        self.engine.render(i, &mut self.buffers[(self.first + i) & 1].0)
     }
 
     pub fn buffer(&self, i: usize) -> &[u16] {
-        &self.buffers[i & 1].0
+        &self.buffers[(self.first + i) & 1].0
     }
 
     /// Whether the next frame can differ from this one without new input.
@@ -62,8 +68,9 @@ impl<H: Host> Knob<H> {
         self.shell.glass = self.engine.glass_ready();
         self.busy |= self.shell.tick(now);
         self.shell.draw(self.engine.begin());
-        let tiles = self.engine.plan(&mut self.buffers[0].0).len();
+        self.first = (self.first + self.tiles) & 1;
+        self.tiles = self.engine.plan(&mut self.buffers[self.first & 1].0).len();
         self.busy |= self.engine.unfinished();
-        tiles
+        self.tiles
     }
 }

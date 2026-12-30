@@ -1,7 +1,7 @@
 //! The emulated ESP32-S3 with a panel on the end of its SPI bus.
 
 use gfx::Rect;
-use gfx::engine::WIRE_MHZ;
+use gfx::engine::{FRAME_US, WIRE_MHZ};
 use image::scenarios::Scenario;
 use lx7::{Cpu, elf::Elf};
 use shell::Input;
@@ -10,12 +10,15 @@ use crate::Screen;
 
 const MHZ: f64 = 240.0;
 const BYTES_PER_US: f64 = WIRE_MHZ as f64 / 2.0;
-/// Setting the panel's window and queueing the transfer, measured on a knob.
-const WINDOW_US: f64 = 43.0;
+/// Setting the panel's window and queueing the transfer.
+const WINDOW_US: f64 = 60.0;
+/// What a knob does besides, in every frame: keep the panel in step. This one
+/// and the one above make the model agree with `./try-on-knob.sh measure`.
+const UPKEEP_US: f64 = 200.0;
 const LIMIT: u64 = 200_000_000;
 
 pub struct Frame {
-    /// From starting on the frame until its last byte is on the panel.
+    /// From starting on the frame until there's time for the next one.
     pub us: f64,
     pub cpu_us: f64,
     pub wire_us: f64,
@@ -28,7 +31,9 @@ pub struct Chip {
     elf: Elf<'static>,
     frame: u32,
     render: u32,
-    buffers: [u32; 2],
+    buffer: u32,
+    /// How long the last tile is still on its way when the next frame starts.
+    leaving: f64,
 }
 
 impl Chip {
@@ -45,10 +50,8 @@ impl Chip {
         let elf = Elf::parse(Box::leak(bytes.into_boxed_slice()))?;
         let find = |n: &str| elf.find(n).ok_or(format!("the image has no {n}"));
         let (frame, render, buffer) = (find("knob_frame")?, find("knob_render")?, find("knob_buffer")?);
-        let mut cpu = Cpu::new(&elf)?;
-        let mut at = |i| cpu.call(buffer, &[i], LIMIT).map_err(|f| format!("{f:?}"));
-        let buffers = [at(0)?, at(1)?];
-        Ok(Chip { cpu, frame, render, buffers, elf })
+        let cpu = Cpu::new(&elf)?;
+        Ok(Chip { cpu, frame, render, buffer, leaving: 0.0, elf })
     }
 
     pub fn call(&mut self, name: &str, args: &[u32]) -> u32 {
@@ -72,40 +75,40 @@ impl Chip {
         };
     }
 
-    /// Two buffers take turns: a tile is drawn while the one before it is
-    /// sent, but has to wait for its buffer to come back first.
+    /// A tile is drawn while the one before it is sent. The last one may still
+    /// be on its way in the next frame.
     pub fn frame(&mut self, now: u32, mut screen: Option<&mut Screen>) -> Frame {
         let (count, plan_us) = self.run(self.frame, &[now]);
-        let mut cpu_us = plan_us;
-        let mut clock = plan_us;
+        let mut cpu_us = plan_us + UPKEEP_US;
+        let mut clock = cpu_us;
         let mut wire_us = 0.0;
-        let mut wire_free = 0.0;
-        let mut buffer_free = [0.0f64; 2];
+        let mut wire_free = self.leaving;
         let mut pixels = 0;
         for i in 0..count {
             let (at, us) = self.run(self.render, &[i]);
             let rect: Vec<i32> =
                 self.cpu.bytes(at, 16).chunks(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
             let r = Rect { x0: rect[0], y0: rect[1], x1: rect[2], y1: rect[3] };
-            let which = i as usize & 1;
-            clock = f64::max(clock, buffer_free[which]) + us;
+            clock = f64::max(clock + us, wire_free) + WINDOW_US;
             cpu_us += us;
-            let send = WINDOW_US + r.area() as f64 * 2.0 / BYTES_PER_US;
+            let send = r.area() as f64 * 2.0 / BYTES_PER_US;
             wire_us += send;
-            wire_free = f64::max(clock, wire_free) + send;
-            buffer_free[which] = wire_free;
+            wire_free = clock + send;
             pixels += r.area();
             if let Some(s) = &mut screen {
+                let px = self.run(self.buffer, &[i]).0;
                 let px: Vec<u16> = self
                     .cpu
-                    .bytes(self.buffers[which], r.area() as usize * 2)
+                    .bytes(px, r.area() as usize * 2)
                     .chunks(2)
                     .map(|b| u16::from_le_bytes([b[0], b[1]]))
                     .collect();
                 s.put(r, &px);
             }
         }
-        Frame { us: f64::max(clock, wire_free), cpu_us, wire_us, pixels, tiles: count }
+        let next = (clock / FRAME_US as f64).ceil() * FRAME_US as f64;
+        self.leaving = f64::max(wire_free - next, 0.0);
+        Frame { us: clock, cpu_us, wire_us, pixels, tiles: count }
     }
 
     pub fn start_profile(&mut self) {

@@ -11,7 +11,7 @@ use embassy_time::{Duration, Instant, Timer};
 
 use crate::Memory;
 use crate::covers::Covers;
-use crate::link::{ordered, tell};
+use crate::link::{ordered, tell, waiting};
 use crate::net::Net;
 use crate::sonos::Sonos;
 use crate::spotify::Desk;
@@ -31,9 +31,14 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, spotify: &Desk) {
                 Either3::Second((url, picture)) => sonos.got(url, picture),
                 Either3::Third(()) => {}
             }
-            sonos.tick(Instant::now().as_millis()).await;
             for news in sonos.news() {
                 tell(news).await;
+            }
+            sonos.tick(Instant::now().as_millis()).await;
+            for news in sonos.news() {
+                if !(news.passes() && waiting()) {
+                    tell(news).await;
+                }
             }
             if let Some(url) = sonos.wanted() {
                 wanted.signal(url);

@@ -9,14 +9,15 @@ use crate::{H, Rect, W, kernels, raster, rim};
 
 /// Pixels per tile. Two of these buffers take turns: one is drawn while the
 /// other is on the wire.
-pub const TILE_PX: usize = 360 * 36;
+pub const TILE_PX: usize = 360 * 24;
 const MAX_RECTS: usize = 64;
 pub const MAX_TILES: usize = 96;
 /// Opening another window on the panel costs about as much as this many
 /// pixels, so boxes this close together are sent as one.
 const WINDOW_PX: i32 = 1500;
-/// How fast the panel takes them, four bits at a time.
-pub const WIRE_MHZ: u32 = 50;
+/// How fast the panel takes them, four bits at a time. It could do 50, but the
+/// chip only makes whole fractions of 80.
+pub const WIRE_MHZ: u32 = 40;
 /// How long it shows a frame: there are 60 a second.
 pub const FRAME_US: u32 = 16_667;
 

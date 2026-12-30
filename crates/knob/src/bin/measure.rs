@@ -8,7 +8,7 @@ use demo::Home;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::ledc::channel::ChannelIFace;
-use esp_hal::timer::PeriodicTimer;
+use esp_hal::timer::OneShotTimer;
 use esp_hal::timer::timg::TimerGroup;
 use esp_println::println;
 use image::scenarios::{SCENARIOS, STEP_MS, Scenario};
@@ -32,7 +32,7 @@ fn main() -> ! {
         // SAFETY: `draw` keeps to the order that `shell::knob` gives.
         unsafe {
             let tiles = [0, 1].map(|i| (*&raw const KNOB).buffer(i));
-            Panel::start(screen, tiles, PeriodicTimer::new(TimerGroup::new(timers.group).timer1));
+            Panel::start(screen, tiles, OneShotTimer::new(TimerGroup::new(timers.group).timer1));
         }
         // SAFETY: only this closure has it, apart from the tile buffers above.
         let knob = unsafe { &mut *&raw mut KNOB };

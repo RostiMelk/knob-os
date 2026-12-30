@@ -162,7 +162,7 @@ fn a_phone_hears_how_it_went() {
     let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
     let mut s = signing_in(&net, &notes, &desk);
     // Where the page on the web sends them.
-    let page = include_str!("../pages/callback.html");
+    let page = include_str!("../../../docs/callback/index.html");
     let back = page.split_once("http://${state}").unwrap().1.split_once("?code=").unwrap().0;
     assert_eq!(ask(&desk, "GET", "/signed-in", "", ""), leads("/spotify"), "nobody has");
     assert_eq!(ask(&desk, "GET", back, "code=Ida", ""), leads("/signed-in"));

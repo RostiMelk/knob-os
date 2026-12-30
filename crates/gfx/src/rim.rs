@@ -99,6 +99,8 @@ pub fn light(table: &mut Table, rim: &Rim, alpha: i32, first: usize, copies: usi
     }
 }
 
+#[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(table: &Table, t: &mut Target) {
     let table = table.as_flattened();
     let area = t.rect;
@@ -112,7 +114,14 @@ pub fn draw(table: &Table, t: &mut Target) {
         // Flipping bits of the direction mirrors it: 0..64 becomes
         // 64..128, 128..192 or 192..256.
         let (left_flip, right_flip) = if below { (128, 127) } else { (255, 0) };
-        let mut half = |x0: i32, x1: i32, flip: u16, back: bool, cells: &[u16]| {
+        let right = ((W / 2 + from).max(area.x0), (W / 2 + to).min(area.x1), right_flip, false);
+        let left = ((W / 2 - to).max(area.x0), (W / 2 - from).min(area.x1), left_flip, true);
+        for (x0, x1, flip, back) in [right, left] {
+            if x0 >= x1 {
+                continue;
+            }
+            let skipped = if back { W / 2 - x1 - from } else { x0 - W / 2 - from };
+            let cells = &cells[skipped as usize..][..(x1 - x0) as usize];
             // `map` keeps every cell inside the table, and flipping
             // stays within a row of it.
             unsafe { look_up(&mut line.0[x0 as usize..x1 as usize], cells, back, table, flip) };
@@ -121,14 +130,6 @@ pub fn draw(table: &Table, t: &mut Target) {
             line.0[wide0 as usize..x0 as usize].fill(0);
             line.0[x1 as usize..wide1 as usize].fill(0);
             add_pixels(t.row(y, wide0, wide1), &line.0[wide0 as usize..wide1 as usize]);
-        };
-        let (x0, x1) = ((W / 2 + from).max(area.x0), (W / 2 + to).min(area.x1));
-        if x0 < x1 {
-            half(x0, x1, right_flip, false, &cells[(x0 - W / 2 - from) as usize..]);
-        }
-        let (x0, x1) = ((W / 2 - to).max(area.x0), (W / 2 - from).min(area.x1));
-        if x0 < x1 {
-            half(x0, x1, left_flip, true, &cells[(W / 2 - x1 - from) as usize..][..(x1 - x0) as usize]);
         }
     }
 }

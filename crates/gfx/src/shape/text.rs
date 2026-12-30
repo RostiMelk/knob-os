@@ -7,6 +7,8 @@ use crate::tile::Target;
 
 /// Ink for each of the 16 coverage levels, multiplied out once: how much of
 /// what's there stays, and what's added.
+#[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn inks(color: u16, a: u32) -> [(u32, u32); 16] {
     let ink = spread(color);
     core::array::from_fn(|i| {
@@ -18,6 +20,7 @@ fn inks(color: u16, a: u32) -> [(u32, u32); 16] {
 /// Text at `zoom` of 256, for as long as something shrinks or grows. `x` and
 /// `y` are in 1/16 px.
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 #[allow(clippy::too_many_arguments)]
 pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, s: &str, color: u16, a: u32) {
     if zoom < 16 {
@@ -74,6 +77,7 @@ pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, 
 
 /// The same, with a quick way past eight pixels of nothing or of all ink.
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn shrink_large(
     out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, color: u16, a: u32, inks: &[(u32, u32); 16],
 ) {
@@ -97,6 +101,7 @@ fn shrink_large(
 
 /// By itself, so that it all fits in registers.
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn shrink(out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, inks: &[(u32, u32); 16]) {
     for p in out {
         // At most a pixel outside the glyph, which is empty.
@@ -111,6 +116,7 @@ fn shrink(out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, inks: &[(
 }
 
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 #[allow(clippy::too_many_arguments)]
 pub fn draw(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, s: &str, color: u16, a: u32) {
     let inks = inks(color, a);
@@ -156,6 +162,7 @@ const LARGE: i32 = 40;
 /// A row of one of those from its pixel `sx` on, by the eight where they're
 /// all the same.
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn large(row: &mut [u16], src: &[u8], sx: usize, color: u16, a: u32, inks: &[(u32, u32); 16]) {
     let n = row.len();
     let eight = |i: usize| {

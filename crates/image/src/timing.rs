@@ -33,7 +33,7 @@ impl Times {
         Times { us: [0.0; MOST], n: 0, cpu_us: 0.0, pixels: 0.0 }
     }
 
-    /// A frame: until its last byte is on the panel, and what the processor
+    /// A frame: until there's time for the next one, and what the processor
     /// worked of that. One that changes nothing takes no time worth knowing.
     pub fn add(&mut self, us: f32, cpu_us: f32, pixels: i32) {
         if pixels == 0 {
@@ -43,6 +43,10 @@ impl Times {
         self.n += 1;
         self.cpu_us += cpu_us;
         self.pixels += pixels as f32;
+    }
+
+    pub fn count(&self) -> usize {
+        self.n
     }
 
     pub fn late(&self) -> usize {

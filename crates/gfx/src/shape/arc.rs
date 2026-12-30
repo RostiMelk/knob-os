@@ -51,6 +51,7 @@ impl Arc {
 }
 
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(t: &mut Target, area: Rect, arc: &Arc, at: (i32, i32), color: u16, a: u32) {
     let (outer, inner) = (Disc::new(arc.outer), Disc::new(arc.inner));
     let cap_r = (arc.outer - arc.inner) / 2;
@@ -113,7 +114,14 @@ pub fn draw(t: &mut Target, area: Rect, arc: &Arc, at: (i32, i32), color: u16, a
                 } else {
                     all(&after_start) || all(&before_end)
                 };
-            let mut edge = |x0: i32, x1: i32| {
+            let (s0, s1) = if solid.1 - solid.0 >= 8 { half(solid) } else { (0, 0) };
+            let edges = if in_wedge && s1 - s0 >= 8 {
+                blend_color(t.row(y, s0, s1), color, a);
+                [(x0, s0), (s1, x1)]
+            } else {
+                [(x0, x1), (x1, x1)]
+            };
+            for (x0, x1) in edges {
                 let mut dx = across(x0);
                 if in_wedge {
                     for p in t.row(y, x0, x1) {
@@ -124,7 +132,7 @@ pub fn draw(t: &mut Target, area: Rect, arc: &Arc, at: (i32, i32), color: u16, a
                         }
                         dx += 16;
                     }
-                    return;
+                    continue;
                 }
                 for p in t.row(y, x0, x1) {
                     let d2 = dx * dx + dy2;
@@ -148,14 +156,6 @@ pub fn draw(t: &mut Target, area: Rect, arc: &Arc, at: (i32, i32), color: u16, a
                     }
                     dx += 16;
                 }
-            };
-            let (s0, s1) = if solid.1 - solid.0 >= 8 { half(solid) } else { (0, 0) };
-            if in_wedge && s1 - s0 >= 8 {
-                edge(x0, s0);
-                edge(s1, x1);
-                blend_color(t.row(y, s0, s1), color, a);
-            } else {
-                edge(x0, x1);
             }
         }
     }

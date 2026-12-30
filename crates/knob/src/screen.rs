@@ -15,8 +15,8 @@ use crate::panel::{Behind, FRAME_US, now_us};
 const HEAD_START_US: u64 = 1_500;
 
 pub struct Frame {
-    /// From starting on it until its last byte is on the panel, less what it
-    /// had to wait for the refresh.
+    /// From starting on it until there's time for the next one, less what it
+    /// had to wait for the refresh. The last tile is on its way by then.
     pub us: u32,
     pub cpu_us: u32,
     pub pixels: i32,
@@ -47,9 +47,6 @@ pub fn draw<H: Host>(knob: &mut Knob<H>, now: u32) -> Frame {
         waited += before.elapsed().as_micros();
         pixels += rect.area();
     }
-    let before = Instant::now();
-    behind.finish();
-    waited += before.elapsed().as_micros();
     let us = start.elapsed().as_micros();
     Frame { us: us as u32 - behind.held_us, cpu_us: (us - waited) as u32, pixels, torn: behind.torn }
 }

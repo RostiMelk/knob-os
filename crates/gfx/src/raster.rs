@@ -1,4 +1,8 @@
 //! Draws display-list commands into one tile.
+//!
+//! This and what it calls all the time is in `.iram1`, the chip's fast
+//! memory. From flash, a knob waits about as long for code as it draws. The two
+//! tile buffers are as small as they are to leave room for it.
 
 use crate::{Rect, W};
 use crate::effects::Effects;
@@ -9,6 +13,8 @@ use crate::shape::{arc, bar, code, round, squircle, swarm, text};
 use crate::tile::Target;
 
 /// Without `fx`, glass is left out: it isn't seen through other glass.
+#[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&Effects>) {
     // Whatever an opaque thing fully covers needs no drawing.
     let first = cmds.iter().rposition(|c| hides(c, t.rect)).unwrap_or(0);
@@ -55,6 +61,8 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&
     }
 }
 
+#[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn hides(c: &Cmd, tile: Rect) -> bool {
     let inside = match c.shape {
         Shape::Fill { .. } | Shape::Scene { .. } => Rect::SCREEN,

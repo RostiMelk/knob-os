@@ -19,7 +19,8 @@ pub struct Timing {
     pub window_spill: u64,
     /// 32 bytes of code from flash.
     pub code_line: u64,
-    /// 64 bytes of data from flash. Nobody has measured it by itself.
+    /// 64 bytes of data from flash. These two make `sim perf` agree with
+    /// `./try-on-knob.sh measure`.
     pub data_line: u64,
 }
 
@@ -34,8 +35,8 @@ impl Default for Timing {
             taken: 2,
             divide: 12,
             window_spill: 24,
-            code_line: 420,
-            data_line: 180,
+            code_line: 450,
+            data_line: 450,
         }
     }
 }

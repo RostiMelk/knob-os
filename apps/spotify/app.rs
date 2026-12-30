@@ -43,7 +43,8 @@ pub struct AppMain {
     who: Str<48>,
     lists: [Playlist; MAX_LISTS],
     count: usize,
-    /// The speakers didn't take the last one.
+    /// The last one that was asked for, and whether the speakers turned it down.
+    tried: usize,
     refused: bool,
     /// What there is to choose: the playlists, and a little more.
     choice: Carousel,
@@ -78,6 +79,7 @@ impl AppMain {
             lists: [NO_LIST; MAX_LISTS],
             count: 0,
             refused: false,
+            tried: 0,
             choice: Carousel::new(),
             browse: Spring::new(1.0, 24.0),
             led: false,
@@ -120,7 +122,7 @@ impl AppMain {
 
     fn play(&mut self, i: usize, s: &mut Services) {
         let Playlist { id, title, art, .. } = self.lists[i];
-        self.refused = false;
+        (self.refused, self.tried) = (false, i);
         s.queue.clear();
         s.expect(Source::Spotify, title.as_str(), "", art);
         s.act(Order::PlayList(id));
@@ -190,7 +192,7 @@ impl AppMain {
 }
 
 impl App for AppMain {
-    fn event(&mut self, e: &Event, _s: &mut Services) {
+    fn event(&mut self, e: &Event, s: &mut Services) {
         match *e {
             Event::SignIn(code) => self.code = Some(code),
             Event::Account(account) => {
@@ -216,7 +218,13 @@ impl App for AppMain {
                     list.art = Some(art);
                 }
             }
-            Event::Refused => self.refused = true,
+            Event::Refused => {
+                self.refused = true;
+                // Back to the one that was tried, for as long as it takes to
+                // read why.
+                self.choice.jump(self.tried as i32 + self.led as i32);
+                self.looking = Some(s.now());
+            }
             _ => {}
         }
     }
@@ -337,15 +345,20 @@ impl App for AppMain {
         if led != self.led {
             self.led = led;
             // It joined or left the row, in front of the others.
-            self.choice.shift(if led { 1 } else { -1 });
+            let n = 1 + self.count as i32 + self.code.is_some() as i32;
+            if !led && self.choice.points_at().rem_euclid(n) == 0 {
+                self.choice.jump(0);
+            } else {
+                self.choice.shift(if led { 1 } else { -1 });
+            }
         }
         if self.looking.is_some_and(|since| {
-            !AppMain::listening(s) || !self.adding && !self.choice.held() && s.now().wrapping_sub(since) > LOOKING_MS
+            !AppMain::listening(s) && !self.refused || !self.adding && !self.choice.held() && s.now().wrapping_sub(since) > LOOKING_MS
         }) {
             self.looking = None;
         }
         self.browse.to = self.choosing(s) as i32 as f32;
-        if AppMain::listening(s) && self.browse.at <= 0.0 && !self.choice.held() {
+        if !self.choosing(s) && self.browse.at <= 0.0 && !self.choice.held() {
             // Next time it's this song that's in the middle.
             self.choice.jump(0);
         }

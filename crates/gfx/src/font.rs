@@ -64,6 +64,8 @@ impl Font {
         }
     }
 
+    #[inline(never)]
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
     pub fn glyph(&self, c: char) -> Glyph {
         let code = c as u32;
         if ASCII.contains(&code) {

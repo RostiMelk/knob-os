@@ -1,5 +1,6 @@
-//! Bakes `assets/` and the apps' icons into `crates/shell/baked/`. The
-//! output is checked in, so only run this after changing an asset:
+//! Bakes `assets/` and the apps' icons into `crates/shell/baked/`, and the page
+//! people sign in through into `docs/callback`. The output is checked in, so
+//! only run this after changing one of those or a manifest:
 //!
 //!     cargo run -p bake
 //!

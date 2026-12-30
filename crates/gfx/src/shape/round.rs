@@ -5,6 +5,7 @@ use crate::tile::{Disc, Target, rounded_row};
 use crate::Rect;
 
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(t: &mut Target, area: Rect, rect: Rect, radius: i32, color: u16, a: u32) {
     let disc = Disc::new(radius * 16);
     for y in area.y0..area.y1 {

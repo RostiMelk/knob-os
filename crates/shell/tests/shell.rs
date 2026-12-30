@@ -1312,3 +1312,27 @@ fn spotify_s_absence_is_only_told_of_the_playlist_that_was_tried() {
     h.wait(600);
     assert!(!says(&mut h, "Add Spotify in the Sonos app"));
 }
+
+#[test]
+fn a_playlist_that_s_turned_down_late_is_back_in_the_middle() {
+    let mut h = signed_in(&["A", "B", "C"]);
+    h.shell.input(Input::Turn(1));
+    h.wait(500);
+    h.tap();
+    h.wait(3_000);
+    h.shell.event(Event::Refused);
+    // The song from before is still on.
+    h.shell.event(Event::Track { source: Source::Spotify, title: "Before", by: "", art: None, state: State::Playing });
+    h.wait(1_000);
+    assert!(says(&mut h, "Add Spotify in the Sonos app") && says(&mut h, "B"));
+}
+
+#[test]
+fn a_song_that_ends_leaves_the_first_playlist_in_the_middle() {
+    let mut h = signed_in(&["A", "B", "C"]);
+    h.shell.event(Event::Track { source: Source::Spotify, title: "Song", by: "", art: None, state: State::Playing });
+    h.wait(1_000);
+    h.shell.event(Event::State(State::Stopped));
+    h.wait(1_000);
+    assert!(says(&mut h, "A") && !says(&mut h, "Tap to add someone"));
+}

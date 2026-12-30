@@ -83,6 +83,7 @@ pub fn copy(dst: &mut [u16], src: &[u16]) {
 }
 
 #[inline]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn blend_color(dst: &mut [u16], color: u16, a: u32) {
     if a >= OPAQUE {
         return fill(dst, color);
@@ -99,6 +100,7 @@ pub fn blend_color(dst: &mut [u16], color: u16, a: u32) {
 }
 
 #[inline]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn blend_pixels(dst: &mut [u16], src: &[u16], a: u32) {
     if a >= OPAQUE {
         return copy(dst, src);

@@ -2,11 +2,11 @@
 
 use esp_hal::ledc::channel::ChannelIFace;
 use esp_hal::time::Instant;
-use esp_hal::timer::PeriodicTimer;
+use esp_hal::timer::{OneShotTimer, PeriodicTimer};
 use esp_hal::timer::timg::TimerGroup;
 use esp_println::println;
 use house::link::Front;
-use knob::panel::{FRAME_US, Panel, now_us};
+use knob::panel::{self, FRAME_US, Panel, now_us};
 use knob::screen::{draw, lamp, too_late, turn};
 use shell::knob::Knob;
 use shell::{Input, Modules};
@@ -35,6 +35,8 @@ fn now_ms() -> u32 {
 }
 
 fn picture(knob: &mut Knob<Front>, cable: &mut Cable) {
+    // It draws faster than the cable takes it, so a tile might still be leaving.
+    panel::finish();
     knob.engine.invalidate();
     for i in 0..knob.frame(now_ms()) {
         let rect = knob.render(i);
@@ -52,7 +54,7 @@ pub fn run(p: Parts, modules: Modules) -> ! {
     // SAFETY: `draw` keeps to the order that `shell::knob` gives.
     unsafe {
         let tiles = [0, 1].map(|i| (*&raw const KNOB).buffer(i));
-        Panel::start(p.screen, tiles, PeriodicTimer::new(timers.timer1));
+        Panel::start(p.screen, tiles, OneShotTimer::new(timers.timer1));
     }
     hand::watch_ring(p.ring, PeriodicTimer::new(timers.timer0));
     let mut skin = Skin::new(p.skin);

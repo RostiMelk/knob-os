@@ -56,6 +56,8 @@ struct Reach {
 impl Reach {
     /// `dy` is from the middle of the squircle to the middle of the row, and
     /// `half` its half width, in 1/16 px.
+    #[inline(never)]
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
     fn new(cx: i32, dy: i32, half: i32) -> Reach {
         let inv = (1 << 22) / half;
         let mut at = [-16; 4];
@@ -95,6 +97,7 @@ impl Reach {
 }
 
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, color: u16, a: u32) {
     for y in area.y0..area.y1 {
         let reach = Reach::new(cx, y * 16 + 8 - cy, size / 2);
@@ -114,6 +117,7 @@ pub fn draw(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, color: u16,
 
 /// A picture at its own size, from `x` and `y` in px.
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn picture(t: &mut Target, area: Rect, x: i32, y: i32, image: Image, a: u32) {
     let (w, h) = (image.w as i32, image.h as i32);
     let px = image.px;
@@ -137,6 +141,7 @@ pub fn picture(t: &mut Target, area: Rect, x: i32, y: i32, image: Image, a: u32)
 
 /// Bilinear, for pictures caught between sizes or between pixels.
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: Image, a: u32) {
     const MAX: usize = 360;
     /// Copies of the outermost pixel on either side, for the blend to run

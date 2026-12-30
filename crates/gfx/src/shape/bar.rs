@@ -38,6 +38,7 @@ impl Bar {
 }
 
 #[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(t: &mut Target, area: Rect, bar: &Bar, color: u16, a: u32) {
     let Bar { from, to, width } = *bar;
     let ink = spread(color);

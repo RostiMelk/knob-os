@@ -19,7 +19,7 @@ export function Install({ chosen }: { chosen: ReadonlySet<string> }) {
   const apps = optional.filter((a) => chosen.has(a.id) && !a.pretends);
   const left = optional.filter((a) => chosen.has(a.id) && a.pretends).map((a) => a.name);
   const asked = apps.filter((a) => a.settings.length > 0);
-  const given = Object.entries(answers).filter(([id, answer]) => answer && asked.some((a) => id.startsWith(`${a.id}.`)));
+  const given = Object.entries(answers).filter(([id]) => asked.some((a) => id.startsWith(`${a.id}.`)));
 
   const connect = async () => {
     const found = await choose();
@@ -91,7 +91,7 @@ function words(state: State, plugged: Plugged | undefined, left: string[]): [str
   if (plugged) {
     return [
       "Your knob is connected",
-      `This replaces what’s on it, but keeps your Wi-Fi.${left.length ? ` ${inWords.format(left)} isn’t ready yet, so it’s left out.` : ""}`,
+      `This replaces what’s on it. A knob that already runs these apps keeps its Wi-Fi.${left.length ? ` ${inWords.format(left)} isn’t ready yet, so it’s left out.` : ""}`,
     ];
   }
   if (state.is === "missed") return ["Not in the list?", "Unplug it at the knob, turn the plug over and plug it back in. It works one way up only."];
