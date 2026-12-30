@@ -266,8 +266,10 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
                 at(l, y);
                 l.alpha = (l.alpha * 2).saturating_sub(32);
             };
-            above(l, s, time, 48, ink, &at);
-            digital(l, time, 108, ink, &at);
+            let low = s.photo.is_some_and(|p| p.low);
+            let place = |y: i32| if low { W - y } else { y };
+            beside(l, s, time, place(48), ink, &at);
+            digital(l, time, place(108), ink, &at);
             l.alpha = (seen * 2).min(32);
             if let Some(photo) = s.photo {
                 l.photo(photo.picture, true, 32);
@@ -291,9 +293,9 @@ fn digital(l: &mut List, time: u32, y: i32, ink: u16, at: &impl Fn(&mut List, i3
     l.text_at(MID, y - (digit.y0 + digit.y1) / 2, Align::Center, HOURS, text.as_str(), ink, 32);
 }
 
-/// What else there is to know, in a row: the day, the next alarm, and a
+/// What else there is to know, in a row past the digits: the day, the next alarm, and a
 /// battery that's nearly empty.
-fn above(l: &mut List, s: &Services, time: u32, y: i32, ink: u16, at: &impl Fn(&mut List, i32)) {
+fn beside(l: &mut List, s: &Services, time: u32, y: i32, ink: u16, at: &impl Fn(&mut List, i32)) {
     const ICON: i32 = 22;
     const GAP: i32 = 14;
     let mut all = [("", Str::<12>::new()); 3];

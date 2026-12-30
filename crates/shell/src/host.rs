@@ -442,6 +442,8 @@ pub struct Photo {
     pub picture: &'static gfx::Photo,
     /// The color of a clock that goes with it.
     pub ink: u16,
+    /// The clock goes at the bottom, where nothing stands in front of it.
+    pub low: bool,
 }
 
 /// What the clock looks like while nothing plays; see `faces`.

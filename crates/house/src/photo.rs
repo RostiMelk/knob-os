@@ -2,9 +2,9 @@
 //!
 //! A phone sends it: a code on the knob leads it to `/photo`. That page cuts it
 //! to size and finds what's in front, which takes more than the knob has. What
-//! gets here is a byte that says whether anything is, the color for the clock as
-//! red, green and blue, how much of each pixel is in front if so, and a JPEG as
-//! large as the screen.
+//! gets here is a byte, 1 if anything is and 2 if the clock goes at the bottom, the
+//! color for the clock as red, green and blue, how much of each pixel is in front
+//! if anything is, and a JPEG as large as the screen.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -66,20 +66,21 @@ impl Studio {
 
 struct Sent<'a> {
     ink: u16,
+    low: bool,
     front: Option<&'a [u8; FRONT]>,
     jpeg: &'a [u8],
 }
 
 impl Sent<'_> {
     fn read(bytes: &[u8]) -> Option<Sent<'_>> {
-        let (&[fronted, r, g, b], rest) = bytes.split_first_chunk()?;
-        let (front, jpeg) = match fronted {
-            0 => (None, rest),
+        let (&[how, r, g, b], rest) = bytes.split_first_chunk()?;
+        let (front, jpeg) = match how {
+            0 | 2 => (None, rest),
             1 => rest.split_first_chunk().map(|(front, jpeg)| (Some(front), jpeg))?,
             _ => return None,
         };
         let ink = rgb(u32::from_be_bytes([0, r, g, b]));
-        jpeg.starts_with(&[0xff, 0xd8]).then_some(Sent { ink, front, jpeg })
+        jpeg.starts_with(&[0xff, 0xd8]).then_some(Sent { ink, low: how == 2, front, jpeg })
     }
 }
 
@@ -106,7 +107,7 @@ impl Sheet {
         });
         // One for each, as they're told apart by where they are.
         let picture = Box::leak(Box::new(gfx::Photo { full: self.full.image(), half: self.half.image(), front }));
-        Some(Photo { picture, ink: sent.ink })
+        Some(Photo { picture, ink: sent.ink, low: sent.low })
     }
 }
 

@@ -9,14 +9,6 @@
   --stage: light-dark(#e6e6e4, #151517);
   --line: light-dark(#0000001a, #ffffff1f);
 }
-/* Settles on a part when it's nearly there, and leaves the rest to you. */
-html {
-  scroll-snap-type: y proximity;
-}
-.page,
-.guide {
-  scroll-snap-align: start;
-}
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;

@@ -2269,7 +2269,7 @@ fn the_clock_someone_chooses_is_the_one_that_comes_up() {
 fn a_photo_from_a_phone_becomes_the_clock() {
     const PLAIN: Image = Image::new(1, 1, &[0]);
     static PICTURE: Photo = Photo { full: PLAIN, half: PLAIN, front: None };
-    let photo = Event::Photo(shell::Photo { picture: &PICTURE, ink: 0xffff });
+    let photo = Event::Photo(shell::Photo { picture: &PICTURE, ink: 0xffff, low: false });
     let mut h = Hand::new("radio");
     h.shell.event(Event::PhotoAt(&CODE));
     h.shell.open(Module::Settings);
@@ -2286,5 +2286,11 @@ fn a_photo_from_a_phone_becomes_the_clock() {
     h.shell.event(photo);
     h.wait(300);
     assert_eq!(preferred(&mut h), Some(Watch::Photo));
-    h.find("Tap for another one");
+    h.find("In use");
+    // A tap keeps the one they have, also right above the button.
+    h.tap_on("In use");
+    h.find("Settings");
+    h.tap_on("Clock");
+    h.tap_on("Change photo");
+    h.find("Scan to add a photo");
 }

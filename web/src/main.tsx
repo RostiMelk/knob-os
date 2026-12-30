@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { settle } from "./settle";
 import { knobTheme } from "./theme";
 
 createRoot(document.getElementById("root")!).render(
@@ -16,3 +17,4 @@ createRoot(document.getElementById("root")!).render(
     </Theme>
   </StrictMode>,
 );
+settle();

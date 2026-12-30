@@ -70,8 +70,13 @@ fn a_photo_shows_and_is_still_there_after_a_restart() {
         }
         assert_eq!(photo.picture.front.unwrap().bounds, Rect { x0: 40, x1: W - 58, ..BAND });
     }
-    assert!(post(&studio, &sent(None)));
-    assert!(after(&album, &studio).unwrap().picture.front.is_none());
+    let mut plain = sent(None);
+    for low in [false, true] {
+        plain[0] = low as u8 * 2;
+        assert!(post(&studio, &plain));
+        let photo = after(&album, &studio).unwrap();
+        assert_eq!((photo.picture.front.is_none(), photo.low), (true, low));
+    }
 }
 
 #[test]
@@ -81,6 +86,6 @@ fn anything_else_is_turned_away() {
     assert!(!post(&studio, b""));
     assert!(!post(&studio, TWO_COLORS), "without what comes before it");
     assert!(!post(&studio, &whole[..FRONT]));
-    assert!(!post(&studio, &[&[2], &whole[1..]].concat()));
+    assert!(!post(&studio, &[&[3], &whole[1..]].concat()));
     assert!(!post(&studio, &[whole, vec![0; MOST]].concat()));
 }

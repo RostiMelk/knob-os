@@ -5,7 +5,7 @@ use crate::app::{App, Stays};
 use crate::faces::{self, Hours};
 use crate::host::{Action, Event, Haptic, Power, Preferences, Watch};
 use crate::services::{Place, Services};
-use crate::stage::{self, Carousel, End, Row, Rows};
+use crate::stage::{self, Button, Carousel, End, Row, Rows};
 use crate::text::Str;
 use crate::touch::Swipe;
 use crate::{VERSION, WHITE, assets};
@@ -67,6 +67,7 @@ pub struct AppMain {
 const CLOCK: f32 = 172.0;
 const CLOCK_Y: i32 = 134;
 const CLOCK_GAP: f32 = 182.0;
+const CHANGE: Button = Button::new(W / 2, 318, 124);
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xdfe8f5), ink: rgb(0x13243d), around: rgb(0x0a0f18) };
 
 /// `30`, `sec` or `2`, `min`
@@ -213,7 +214,7 @@ impl App for AppMain {
                 }
                 let watch = clock(self.clocks.points_at());
                 self.page = match watch {
-                    Watch::Photo if s.photo.is_none() || s.preferences.watch == watch => Page::Scan,
+                    Watch::Photo if s.photo.is_none() || y > stage::LINE_Y + 12 && CHANGE.holds(x, y) => Page::Scan,
                     _ => {
                         s.prefer(Preferences { watch, ..s.preferences });
                         Page::List
@@ -330,11 +331,13 @@ impl App for AppMain {
                 let now = clock(self.clocks.points_at());
                 let about = match (now, now == s.preferences.watch) {
                     (Watch::Photo, _) if s.photo.is_none() => "Tap to add yours",
-                    (Watch::Photo, true) => "Tap for another one",
                     (_, true) => "In use",
                     _ => "Tap to use",
                 };
                 stage::caption(l, now.name(), about);
+                if now == Watch::Photo && s.photo.is_some() {
+                    CHANGE.draw(l, "", "Change photo", None);
+                }
             }
             Page::Scan => match self.code {
                 Some(code) => {

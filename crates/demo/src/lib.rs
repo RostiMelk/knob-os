@@ -594,7 +594,7 @@ impl Host for Home {
             shell.event(Event::LampsAt(&CODE));
             shell.event(Event::PhotoAt(&CODE));
             if self.data != Data::Stranger {
-                shell.event(Event::Photo(Photo { picture: &PHOTO, ink: rgb(0xffdccc) }));
+                shell.event(Event::Photo(Photo { picture: &PHOTO, ink: rgb(0xffdccc), low: self.data == Data::Crowded }));
             }
             match self.data {
                 Data::Normal => shell.event(Event::Stops(&["Frydenlund", "Nationaltheatret"])),
