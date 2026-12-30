@@ -371,7 +371,7 @@ impl Services {
             }
             // These are for setup, and for whichever app shows music.
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
-            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) => {}
+            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) => {}
         }
     }
 

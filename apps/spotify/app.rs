@@ -4,9 +4,9 @@ use crate::WHITE;
 use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_18, ICONS_26, TEXT_16};
-use crate::host::{Account, Event, Haptic, MAX_LISTS, Order, Source, State};
+use crate::host::{Account, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
 use crate::services::{Place, Services};
-use crate::stage::{self, Carousel, FAR, NEAR, SMALL, Tile};
+use crate::stage::{self, Carousel, FAR, NEAR, Person, SMALL, Tile};
 use crate::text::Str;
 
 /// How long the playlists stay over what plays, untouched.
@@ -21,10 +21,22 @@ struct Playlist {
     id: u32,
     title: Str<48>,
     about: Str<48>,
+    whose: u8,
     art: Option<Image>,
 }
 
-const NO_LIST: Playlist = Playlist { id: 0, title: Str::new(), about: Str::new(), art: None };
+const NO_LIST: Playlist = Playlist { id: 0, title: Str::new(), about: Str::new(), whose: 0, art: None };
+
+const PEOPLE: [Person; MAX_PEOPLE] = {
+    let colors = [0xE0568B, 0x3D7DE0, 0xE08A2E, 0x7C5CE0, 0x2FA37C];
+    let mut all = [Person { name: Str::new(), picture: None, color: 0 }; MAX_PEOPLE];
+    let mut i = 0;
+    while i < all.len() {
+        all[i].color = rgb(colors[i]);
+        i += 1;
+    }
+    all
+};
 
 /// Laid out like the radio: one cover while it plays, with the songs around it
 /// a swipe away, and otherwise playlists to turn through. Those are a tap away
@@ -39,8 +51,9 @@ pub struct AppMain {
     /// Leads a phone to where people sign in.
     code: Option<&'static Code>,
     account: Account,
-    /// Who's signed in.
-    who: Str<48>,
+    /// Who's signed in, and how many of them.
+    people: [Person; MAX_PEOPLE],
+    signed_in: usize,
     lists: [Playlist; MAX_LISTS],
     count: usize,
     /// The last one that was asked for, and whether the speakers turned it down.
@@ -75,7 +88,8 @@ impl AppMain {
             song: 0,
             code: None,
             account: Account::Unknown,
-            who: Str::new(),
+            people: PEOPLE,
+            signed_in: 0,
             lists: [NO_LIST; MAX_LISTS],
             count: 0,
             refused: false,
@@ -163,6 +177,24 @@ impl AppMain {
         }
     }
 
+    fn people(&self) -> &[Person] {
+        &self.people[..self.signed_in]
+    }
+
+    /// As one would say it.
+    fn names(&self) -> Str<64> {
+        let mut out = Str::new();
+        for (i, person) in self.people().iter().enumerate() {
+            out.push(match self.signed_in - i {
+                _ if i == 0 => "",
+                1 => " and ",
+                _ => ", ",
+            });
+            out.push(person.name.as_str());
+        }
+        out
+    }
+
     fn draw_choice(&self, l: &mut List, s: &Services) {
         match self.chosen(s) {
             Item::Song => {
@@ -175,15 +207,17 @@ impl AppMain {
                 let list = &self.lists[i];
                 self.offer(l, s);
                 let refused = self.refused.then_some("Add Spotify in the Sonos app");
-                let about = s.silent().or(refused).unwrap_or(list.about.as_str());
-                stage::caption(l, list.title.as_str(), about);
+                match s.silent().or(refused) {
+                    Some(trouble) => stage::caption(l, list.title.as_str(), trouble),
+                    None => stage::caption_by(l, list.title.as_str(), list.about.as_str(), self.people(), list.whose),
+                }
                 if !stage::countdown(l, s) {
                     stage::detail(l, stage::place(i, self.count).as_str());
                 }
                 return;
             }
             Item::Someone => {
-                stage::caption(l, self.who.as_str(), "Signed in");
+                stage::caption(l, self.names().as_str(), "Signed in");
                 if !stage::countdown(l, s) {
                     stage::detail(l, "Tap to add someone");
                 }
@@ -207,18 +241,28 @@ impl App for AppMain {
                 }
                 self.account = account;
             }
-            Event::Playlists { who, lists } => {
-                self.who = Str::from(who);
+            Event::Playlists { people, lists } => {
+                self.signed_in = people.len().min(MAX_PEOPLE);
+                for (to, name) in self.people.iter_mut().zip(people) {
+                    let name = Str::from(name);
+                    to.picture = to.picture.filter(|_| to.name == name);
+                    to.name = name;
+                }
                 self.count = lists.len().min(MAX_LISTS);
-                for (to, (id, list)) in self.lists.iter_mut().zip(lists) {
+                for (to, list) in self.lists.iter_mut().zip(lists) {
                     // Asked again, it's mostly the same.
-                    let art = to.art.filter(|_| to.id == *id);
-                    *to = Playlist { id: *id, title: Str::from(list.title), about: Str::from(list.about), art };
+                    let art = to.art.filter(|_| to.id == list.id);
+                    *to = Playlist { id: list.id, title: Str::from(list.title), about: Str::from(list.about), whose: list.whose, art };
                 }
             }
             Event::Cover(i, art) => {
                 if let Some(list) = self.lists.get_mut(i as usize) {
                     list.art = Some(art);
+                }
+            }
+            Event::Face(i, picture) => {
+                if let Some(person) = self.people.get_mut(i as usize) {
+                    person.picture = Some(picture);
                 }
             }
             Event::Refused => {
@@ -408,7 +452,7 @@ impl App for AppMain {
                     _ if !choosing && i == on => p.art,
                     Item::Song => p.art,
                     Item::List(i) => self.lists[i].art,
-                    Item::Someone => return Some(Tile::Person),
+                    Item::Someone => return Some(Tile::People(self.people())),
                 };
                 Some(Tile::Picture(art.unwrap_or(stand_in)))
             });

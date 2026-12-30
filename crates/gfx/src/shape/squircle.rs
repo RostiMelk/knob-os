@@ -17,23 +17,25 @@ pub fn inside(cx: i32, cy: i32, size: i32) -> Rect {
     Rect { x0: ((cx - r) >> 4) + 1, y0: ((cy - r) >> 4) + 1, x1: (cx + r) >> 4, y1: (cy + r) >> 4 }
 }
 
-/// The outline of an iOS app icon, |x|^5 + |y|^5 = 1: how far across it reaches
-/// at each depth from its top, as Q14 of its half width. 1024 steps, then the
-/// last one twice.
-static SQUIRCLE: [u16; 1026] = {
-    const fn fifth(v: u128) -> u128 {
-        v * v * v * v * v
-    }
+/// How far across an outline reaches at each depth from its top, as Q14 of its
+/// half width. 1024 steps, then the last one twice.
+type Outline = [u16; 1026];
+
+/// The one of an iOS app icon.
+static SQUIRCLE: Outline = outline(5);
+static DISC: Outline = outline(2);
+
+/// |x|^n + |y|^n = 1
+const fn outline(n: u32) -> Outline {
     let mut t = [0; 1026];
     let mut i = 0;
     while i < t.len() {
         let depth = if i < 1024 { i as u128 } else { 1024 };
-        // In Q14 to the fifth.
-        let left = fifth(1 << 14) - fifth((1024 - depth) << 4);
-        let mut w = 0;
+        let left = (1u128 << 14).pow(n) - ((1024 - depth) << 4).pow(n);
+        let mut w = 0u128;
         let mut bit = 1 << 14;
         while bit > 0 {
-            if fifth(w + bit) <= left {
+            if (w + bit).pow(n) <= left {
                 w += bit;
             }
             bit >>= 1;
@@ -42,9 +44,13 @@ static SQUIRCLE: [u16; 1026] = {
         i += 1;
     }
     t
-};
+}
 
-/// One row of pixels through a squircle: how far it reaches either way from
+fn outline_of(image: &Image) -> &'static Outline {
+    if image.round { &DISC } else { &SQUIRCLE }
+}
+
+/// One row of pixels through an outline: how far it reaches either way from
 /// the middle at four heights in the row, in 1/16 px.
 struct Reach {
     cx: i32,
@@ -54,11 +60,11 @@ struct Reach {
 }
 
 impl Reach {
-    /// `dy` is from the middle of the squircle to the middle of the row, and
+    /// `dy` is from the middle of the outline to the middle of the row, and
     /// `half` its half width, in 1/16 px.
     #[inline(never)]
     #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-    fn new(cx: i32, dy: i32, half: i32) -> Reach {
+    fn new(outline: &Outline, cx: i32, dy: i32, half: i32) -> Reach {
         let inv = (1 << 22) / half;
         let mut at = [-16; 4];
         let (mut least, mut most) = (i32::MAX, i32::MIN);
@@ -66,7 +72,7 @@ impl Reach {
             let depth = half - (dy + sub).abs();
             if depth > 0 {
                 let t = (depth * inv >> 8).min(1024 << 4);
-                let (a, b) = (SQUIRCLE[t as usize >> 4] as i32, SQUIRCLE[(t as usize >> 4) + 1] as i32);
+                let (a, b) = (outline[t as usize >> 4] as i32, outline[(t as usize >> 4) + 1] as i32);
                 *w = (a + ((b - a) * (t & 15) >> 4)) * half >> 14;
             }
             least = least.min(*w);
@@ -100,7 +106,7 @@ impl Reach {
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn draw(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, color: u16, a: u32) {
     for y in area.y0..area.y1 {
-        let reach = Reach::new(cx, y * 16 + 8 - cy, size / 2);
+        let reach = Reach::new(&SQUIRCLE, cx, y * 16 + 8 - cy, size / 2);
         let (x0, x1) = reach.touched();
         let (x0, x1) = (x0.max(area.x0), x1.min(area.x1));
         if x0 >= x1 {
@@ -121,9 +127,10 @@ pub fn draw(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, color: u16,
 pub fn picture(t: &mut Target, area: Rect, x: i32, y: i32, image: Image, a: u32) {
     let (w, h) = (image.w as i32, image.h as i32);
     let px = image.px;
+    let outline = outline_of(&image);
     for row_y in area.y0..area.y1 {
         let src = &px[((row_y - y) * w) as usize..][..w as usize];
-        let reach = Reach::new(x * 16 + w * 8, (row_y - y) * 16 + 8 - h * 8, w * 8);
+        let reach = Reach::new(outline, x * 16 + w * 8, (row_y - y) * 16 + 8 - h * 8, w * 8);
         let (x0, x1) = reach.touched();
         let (x0, x1) = (x0.max(area.x0), x1.min(area.x1));
         if x0 >= x1 {
@@ -152,6 +159,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: Im
         return;
     }
     let px = image.px;
+    let outline = outline_of(&image);
     // Source pixels per screen pixel, 16.16.
     let step = (w << 20) / size;
     let half = size / 2;
@@ -193,7 +201,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: Im
     let (left, right) = (((cx - half) >> 4).max(area.x0), (((cx + half) >> 4) + 1).min(area.x1));
 
     for y in area.y0..area.y1 {
-        let reach = Reach::new(cx, y * 16 + 8 - cy, half);
+        let reach = Reach::new(outline, cx, y * 16 + 8 - cy, half);
         let (x0, x1) = reach.touched();
         let (x0, x1) = (x0.max(area.x0), x1.min(area.x1));
         if x0 >= x1 {

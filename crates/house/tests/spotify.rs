@@ -84,7 +84,7 @@ impl Net for Web {
                 assert!(p.ends_with("ids=one,two,three"));
                 said(200, format!(r#"{{"tracks":[{one},null,{}]}}"#, one.replace("i/", "j/")))
             }
-            "/me" => said(200, format!(r#"{{"display_name":"{who} Berg","external_urls":{{"id":"no"}},"id":"id-{who}"}}"#)),
+            "/me" => said(200, format!(r#"{{"display_name":"{who} Berg","images":[{{"height":300,"url":"http://i/{who}/300","width":300}},{{"height":64,"url":"http://i/{who}/64","width":64}}],"external_urls":{{"id":"no"}},"id":"id-{who}"}}"#)),
             _ => said(200, lists(who)),
         }
     }
@@ -114,6 +114,10 @@ fn titles(all: &[List]) -> Vec<String> {
 fn the_secret_is_shown_the_way_spotify_checks_it() {
     // From RFC 7636.
     assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+}
+
+fn names(s: &Spotify<Web, &Notes>) -> Vec<String> {
+    s.people().iter().map(|p| p.name.clone()).collect()
 }
 
 fn ask(desk: &Desk, method: &str, path: &str, query: &str, body: &str) -> Reply {
@@ -244,15 +248,17 @@ fn everyone_at_home_finds_theirs() {
     block_on(s.welcome("Ida")).unwrap();
     assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 1 (Playlist · Ida)", "Ida 2 (Playlist · Ida)"]);
     block_on(s.welcome("Jonas")).unwrap();
-    let theirs = ["Ida 1 (Playlist · Ida)", "Jonas 1 (Playlist · Jonas)", "Ida 2 (Playlist)"];
-    assert_eq!(titles(&block_on(s.lists()).unwrap()), theirs, "in turn");
+    let all = block_on(s.lists()).unwrap();
+    assert_eq!(titles(&all), ["Ida 1 (Playlist · Ida)", "Jonas 1 (Playlist · Jonas)", "Ida 2 (Playlist)"], "in turn");
+    assert_eq!(all.iter().map(|l| l.whose).collect::<Vec<_>>(), [0, 1, 2, 3]);
     // Once more is still the same person.
     block_on(s.welcome("Ida")).unwrap();
     let all = block_on(s.lists()).unwrap();
     assert_eq!(all.len(), 4, "one is in both");
     assert!(all[1..].iter().any(|l| l.title == "Ida 1") && all[1..].iter().any(|l| l.title == "Jonas 1"));
     assert_eq!(all[1].cover, "http://i/Jonas1/300");
-    assert_eq!(s.names(), "Jonas and Ida");
+    assert_eq!(names(&s), ["Jonas", "Ida"]);
+    assert_eq!(s.people()[1].picture, "http://i/Ida/300");
     // After a restart it still knows them, and the page goes straight on.
     drop(s);
     let mut s = Spotify::new(&net, &notes, &desk, || 7);
@@ -281,7 +287,7 @@ fn whoever_allowed_less_than_it_takes_is_asked_again() {
     block_on(s.welcome("Ida")).unwrap();
     *net.long_ago.borrow_mut() = true;
     assert_eq!(block_on(s.lists()), Ok(vec![]));
-    assert_eq!(s.names(), "");
+    assert!(s.people().is_empty());
 }
 
 #[test]

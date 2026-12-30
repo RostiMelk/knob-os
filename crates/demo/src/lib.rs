@@ -6,7 +6,7 @@ use shell::assets::LIKED_SONGS;
 use shell::knob::Host;
 use shell::gfx::{Code, H, Image, W, pixels};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Event, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Power, Progress, Seek, Shell,
+    Access, Account, Action, Ask, Clock, Cover, Event, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
     Sky, Source, State, THUMB, TILE, Weather, first_song,
 };
 
@@ -51,25 +51,29 @@ const LONG_SONG: (&str, &str) = (
     "The Northern Lights Philharmonic Orchestra and Choir",
 );
 
-const fn listed(id: u32, title: &'static str, about: &'static str) -> (u32, Listed<'static>) {
-    (id, Listed { title, about })
+const PEOPLE: [&str; 2] = ["Ida", "Jonas"];
+const IDA: u8 = 1;
+const JONAS: u8 = 2;
+
+const fn listed(id: u32, title: &'static str, about: &'static str, whose: u8) -> Playlist<'static> {
+    Playlist { id, title, about, whose }
 }
 
-const LISTS: [(u32, Listed); 8] = [
-    listed(1, "Liked Songs", "On your speakers\u{2019} account"),
-    listed(2, "Discover Weekly", "Made for Ida"),
-    listed(3, "Sunday Morning", "Playlist · Ida"),
-    listed(4, "Kitchen Disco", "Playlist · Ida"),
-    listed(5, "Long Drive North", "Playlist · Jonas"),
-    listed(6, "Fjord", "Album · Jonas"),
-    listed(7, "Focus", "Playlist · Jonas"),
-    listed(8, "Rainy Days", "Playlist · Ida"),
+const LISTS: [Playlist; 8] = [
+    listed(1, "Liked Songs", "On your speakers\u{2019} account", 0),
+    listed(2, "Discover Weekly", "Made for Ida", IDA),
+    listed(3, "Sunday Morning", "Playlist", IDA | JONAS),
+    listed(4, "Kitchen Disco", "Playlist · Ida", IDA),
+    listed(5, "Long Drive North", "Playlist · Jonas", JONAS),
+    listed(6, "Fjord", "Album · Jonas", JONAS),
+    listed(7, "Focus", "Playlist · Jonas", JONAS),
+    listed(8, "Rainy Days", "Playlist · Ida", IDA),
 ];
-const MANY_LISTS: [(u32, Listed); 4] = [
-    listed(9, "Songs we sang in the car on the way to the cabin", "Playlist · Maximilian Alexander the Third"),
-    listed(10, "\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Playlist · Ida"),
-    listed(11, "x", "Playlist · Ida"),
-    listed(12, "Everything I have ever liked, in no order at all", "Playlist · Ida"),
+const MANY_LISTS: [Playlist; 4] = [
+    listed(9, "Songs we sang in the car on the way to the cabin", "Playlist · Maximilian Alexander the Third", JONAS),
+    listed(10, "\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Playlist · Ida", IDA),
+    listed(11, "x", "Playlist · Ida", IDA),
+    listed(12, "Everything I have ever liked, in no order at all", "Playlist · Ida", IDA),
 ];
 
 /// In the order of `assets/covers`.
@@ -150,6 +154,8 @@ static DAY: &[u16] = pixels!("../baked/sky_day.565");
 static NIGHT: &[u16] = pixels!("../baked/sky_night.565");
 static COVERS: &[u16] = pixels!("../baked/covers.565");
 static THUMBS: &[u16] = pixels!("../baked/thumbs.565");
+static FACE: &[u16] = pixels!("../baked/face.565");
+static SMALL_FACE: &[u16] = pixels!("../baked/small_face.565");
 
 /// Of a song, or a list that goes by its cover.
 fn cover(i: usize) -> Option<Cover> {
@@ -258,11 +264,13 @@ impl Home {
         }
     }
 
-    fn share(&self, shell: &mut Shell, who: &str, lists: &[(u32, Listed)]) {
+    fn share(&self, shell: &mut Shell, people: &[&str], lists: &[Playlist]) {
         shell.event(Event::Account(Account::Someone));
-        shell.event(Event::Playlists { who, lists });
-        for (i, (id, _)) in lists.iter().enumerate() {
-            let cover = if *id == LISTS[0].0 { Some(LIKED_SONGS) } else { art(i) };
+        shell.event(Event::Playlists { people, lists });
+        let face = |px, side: i32| Image::new(side as u16, side as u16, px);
+        shell.event(Event::Face(0, Cover { small: face(SMALL_FACE, THUMB), large: Some(face(FACE, TILE)) }));
+        for (i, list) in lists.iter().enumerate() {
+            let cover = if list.id == LISTS[0].id { Some(LIKED_SONGS) } else { art(i) };
             if let Some(cover) = cover {
                 shell.event(Event::Cover(i as u8, cover));
             }
@@ -445,8 +453,8 @@ impl Host for Home {
             }
             shell.event(Event::SignIn(&CODE));
             match self.data {
-                Data::Normal => self.share(shell, "Ida and Jonas", &LISTS),
-                Data::Crowded => self.share(shell, "Ida and Maximilian Alexander the Third", &MANY_LISTS),
+                Data::Normal => self.share(shell, &PEOPLE, &LISTS),
+                Data::Crowded => self.share(shell, &["Ida", "Maximilian Alexander the Third"], &MANY_LISTS),
                 Data::Stranger => shell.event(Event::Account(Account::Nobody)),
                 _ => {}
             }

@@ -18,17 +18,24 @@ pub struct Image {
     pub h: u16,
     /// RGB565.
     pub px: &'static [u16],
+    /// Drawn as a disc, and not in the shape of an app icon.
+    pub round: bool,
 }
 
 impl Image {
     pub const fn new(w: u16, h: u16, px: &'static [u16]) -> Image {
-        Image { w, h, px }
+        Image { w, h, px, round: false }
+    }
+
+    /// The same one, as people are shown.
+    pub const fn round(self) -> Image {
+        Image { round: true, ..self }
     }
 }
 
 impl PartialEq for Image {
     fn eq(&self, o: &Image) -> bool {
-        core::ptr::eq(self.px, o.px) && self.w == o.w
+        core::ptr::eq(self.px, o.px) && (self.w, self.round) == (o.w, o.round)
     }
 }
 
@@ -179,7 +186,7 @@ impl List {
         self.glass
     }
 
-    pub(crate) fn text(&self, words: Words) -> &str {
+    pub fn text(&self, words: Words) -> &str {
         let bytes = &self.text[words.at as usize..][..words.len as usize];
         // Copied from a `&str` in `text_at`, whole characters only.
         unsafe { core::str::from_utf8_unchecked(bytes) }

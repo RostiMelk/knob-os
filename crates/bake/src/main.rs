@@ -186,6 +186,10 @@ fn main() {
     let mut covers: Vec<_> = fs::read_dir(root.join("assets/covers")).unwrap().map(|f| f.unwrap().path()).collect();
     covers.sort();
     let covers: Vec<_> = covers.iter().map(|path| Picture::load(path)).collect();
+    let face = Picture::draw(&fs::read_to_string(root.join("assets/faces/ida.svg")).unwrap());
+    for (name, size) in [("face", TILE), ("small_face", THUMB)] {
+        fs::write(demo.join(format!("{name}.565")), face.shrink(size).to_565()).unwrap();
+    }
     for (name, size) in [("covers", TILE), ("thumbs", THUMB)] {
         let px: Vec<u8> = covers.iter().flat_map(|c| c.shrink(size).to_565()).collect();
         fs::write(demo.join(format!("{name}.565")), px).unwrap();

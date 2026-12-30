@@ -17,8 +17,8 @@ use gfx::{Align, Arc, Code, Image, List, Rect, W, rgb};
 
 use crate::anim::{Spring, Step, coast, lerp};
 use crate::app::Ability;
-use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, ICONS_38, TEXT_16, TEXT_18, TEXT_22, THUMB, TILE, TITLE_28};
-use crate::host::{Haptic, Source, State};
+use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, TEXT_16, TEXT_18, TEXT_22, THUMB, TILE, TITLE_28};
+use crate::host::{Cover, Haptic, Source, State};
 use crate::services::{Playback, Services};
 use crate::text::{Str, fit};
 use crate::{BLACK, FLICK, WHITE};
@@ -63,6 +63,52 @@ pub fn icon(l: &mut List, x: i32, y: i32, font: gfx::Font, icon: &str, color: u1
 pub fn caption(l: &mut List, title: &str, about: &str) {
     line(l, TITLE_Y, TITLE_28, fit(&TITLE_28, title, 280).as_str(), WHITE, 32);
     line(l, LINE_Y, TEXT_16, fit(&TEXT_16, about, 250).as_str(), WHITE, QUIET);
+}
+
+/// The same with who it's by in front of the line.
+pub fn caption_by(l: &mut List, title: &str, about: &str, people: &[Person], whose: u8) {
+    const SIZE: i32 = THUMB / 2;
+    const GAP: i32 = 7;
+    const BETWEEN: i32 = 4;
+    let some = || people.iter().enumerate().filter(|(i, _)| whose >> i & 1 == 1).map(|(_, p)| p);
+    let n = some().count() as i32;
+    if n == 0 {
+        return caption(l, title, about);
+    }
+    line(l, TITLE_Y, TITLE_28, fit(&TITLE_28, title, 280).as_str(), WHITE, 32);
+    let wide = SIZE + (n - 1) * (SIZE + BETWEEN);
+    let about = fit(&TEXT_16, about, 250 - wide - GAP);
+    let x = MID - (wide + GAP + TEXT_16.measure(about.as_str())) / 2;
+    faces(l, (x * 16 + SIZE * 8, LINE_Y * 16), SIZE * 16, (SIZE + BETWEEN) * 16, some(), 32);
+    l.text_at(x + wide + GAP, LINE_Y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, about.as_str(), WHITE, QUIET);
+}
+
+/// Someone at home.
+#[derive(Clone, Copy)]
+pub struct Person {
+    pub name: Str<24>,
+    pub picture: Option<Cover>,
+    /// Behind the first letter of the name, without a picture.
+    pub color: u16,
+}
+
+/// Next to each other, all in 1/16 px: the middle of the first one is at `x`
+/// and `y`, and the next one's is `step` further.
+fn faces<'a>(l: &mut List, (mut x, y): (i32, i32), size: i32, step: i32, people: impl Iterator<Item = &'a Person>, alpha: u32) {
+    for person in people {
+        match person.picture {
+            Some(Cover { large: Some(image), .. }) if size > THUMB * 16 => l.scaled(x, y, size, image.round(), alpha),
+            Some(Cover { small, .. }) => l.scaled(x, y, size, small.round(), alpha),
+            None => {
+                let r = size >> 5;
+                l.round(Rect::sized((x >> 4) - r, (y >> 4) - r, r * 2 + 1, r * 2 + 1), r, person.color, alpha);
+                let name = person.name.as_str();
+                let first = &name[..name.chars().next().map_or(0, char::len_utf8)];
+                icon(l, x >> 4, y >> 4, if size > THUMB * 16 { TITLE_28 } else { TEXT_16 }, first, WHITE, alpha);
+            }
+        }
+        x += step;
+    }
 }
 
 /// What's left on the timer, under what an app shows. Says whether there is one.
@@ -225,21 +271,20 @@ pub fn beside(x: i32) -> Option<i32> {
 
 /// What a tile shows.
 #[derive(Clone, Copy)]
-pub enum Tile {
+pub enum Tile<'a> {
     Picture(Image),
-    /// Whoever is signed in: round, as people are everywhere.
-    Person,
+    People(&'a [Person]),
 }
 
-impl From<Image> for Tile {
-    fn from(image: Image) -> Tile {
+impl From<Image> for Tile<'_> {
+    fn from(image: Image) -> Self {
         Tile::Picture(image)
     }
 }
 
 /// Tiles in a row, `at` in the middle and full size. `gap` apart, and `small`
 /// of their size once they're a whole place away.
-pub fn tiles<T: Into<Tile>>(l: &mut List, at: f32, gap: f32, small: f32, press: f32, tile: impl Fn(i32) -> Option<T>) {
+pub fn tiles<'a, T: Into<Tile<'a>>>(l: &mut List, at: f32, gap: f32, small: f32, press: f32, tile: impl Fn(i32) -> Option<T>) {
     let base = floor(at);
     for i in base - 1..=base + 2 {
         let away = i as f32 - at;
@@ -254,12 +299,15 @@ pub fn tiles<T: Into<Tile>>(l: &mut List, at: f32, gap: f32, small: f32, press: 
             size = pressed(size, press);
         }
         let alpha = lerp(32.0, 15.0, far) as u32;
+        let (at, size) = (((x * 16.0) as i32, TILE_Y * 16), (size * 16.0) as i32);
         match tile.into() {
-            Tile::Picture(image) => l.scaled((x * 16.0) as i32, TILE_Y * 16, (size * 16.0) as i32, image, alpha),
-            Tile::Person => {
-                let r = (size * 0.45) as i32;
-                l.round(Rect::sized(x as i32 - r, TILE_Y - r, r * 2, r * 2), r, WHITE, alpha / 6);
-                icon(l, x as i32, TILE_Y, ICONS_38, assets::PERSON, WHITE, alpha);
+            Tile::Picture(image) => l.scaled(at.0, at.1, size, image, alpha),
+            Tile::People(people) => {
+                let n = people.len() as i32;
+                // A little wider than a tile.
+                let step = (size * 5 / 4 / n.max(1)).min(size);
+                let size = step * 9 / 10;
+                faces(l, (at.0 - (n - 1) * step / 2, at.1), size, step, people.iter(), alpha);
             }
         }
     }

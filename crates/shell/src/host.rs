@@ -142,9 +142,10 @@ pub enum Event<'a> {
     /// Leads a phone to where people sign in to Spotify.
     SignIn(&'static Code),
     Account(Account),
-    /// Who's signed in, and what they have, each with a number that stays with
-    /// it wherever it goes. Their covers come after them.
-    Playlists { who: &'a str, lists: &'a [(u32, Listed<'a>)] },
+    /// Who's signed in, and what they have. Pictures of both come after them.
+    Playlists { people: &'a [&'a str], lists: &'a [Playlist<'a>] },
+    /// Of the person in that place.
+    Face(u8, Cover),
     /// Of the playlist in that place.
     Cover(u8, Image),
     /// The speakers don't do Spotify.
@@ -176,7 +177,19 @@ pub struct Listed<'a> {
     pub about: &'a str,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Playlist<'a> {
+    /// Stays with it wherever it goes.
+    pub id: u32,
+    pub title: &'a str,
+    pub about: &'a str,
+    /// A bit for each of the people who play it, the first one's being 1.
+    pub whose: u8,
+}
+
 pub const MAX_LISTS: usize = 24;
+/// Who can be signed in.
+pub const MAX_PEOPLE: usize = 5;
 
 pub const MAX_SONGS: usize = 24;
 

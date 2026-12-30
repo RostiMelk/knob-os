@@ -1,9 +1,9 @@
 use shell::assets::STATIONS;
 use shell::gfx::list::{Cmd, Shape};
-use shell::gfx::{Align, Code, List, Rect, rgb};
+use shell::gfx::{Align, Code, Image, List, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
-    Access, Account, Action, Ask, Clock, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Power, Preferences,
+    Access, Account, Action, Ask, Clock, Cover, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
     Progress, Seek, Shell, Sky, Source, State, Station, View, Weather, first_song,
 };
 
@@ -866,8 +866,8 @@ fn signed_in(lists: &[&str]) -> Hand {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::SignIn(&QR));
     h.shell.event(Event::Account(if lists.is_empty() { Account::Nobody } else { Account::Someone }));
-    let all: Vec<_> = (0..).zip(lists).map(|(id, title)| (id, Listed { title, about: "" })).collect();
-    h.shell.event(Event::Playlists { who: "Ida", lists: &all });
+    let all: Vec<_> = (0..).zip(lists).map(|(id, title)| Playlist { id, title, about: "", whose: 1 }).collect();
+    h.shell.event(Event::Playlists { people: &["Ida"], lists: &all });
     h.shell.open(Module::Spotify);
     h.wait(500);
     h
@@ -1346,6 +1346,32 @@ fn a_playlist_that_s_turned_down_late_is_back_in_the_middle() {
 }
 
 #[test]
+fn a_playlist_shows_whose_it_is() {
+    let mut h = Hand::new("sonos,spotify");
+    h.shell.event(Event::Account(Account::Someone));
+    h.shell.open(Module::Spotify);
+    let list = |whose| [Playlist { id: 0, title: "A", about: "Playlist", whose }];
+    h.shell.event(Event::Playlists { people: &["Ida", "Åse"], lists: &list(2) });
+    h.wait(500);
+    assert!(says(&mut h, "Å") && !says(&mut h, "I"), "a letter, until there's a picture");
+    let small = Image::new(42, 42, &[0; 42 * 42]);
+    h.shell.event(Event::Face(1, Cover { small, large: None }));
+    let round = |h: &mut Hand| {
+        let mut l = Box::new(List::new());
+        h.shell.draw(&mut l);
+        l.cmds().iter().filter(|c| matches!(c.shape, Shape::Scaled { image, .. } if image.round)).count()
+    };
+    assert!(!says(&mut h, "Å") && round(&mut h) == 1);
+    // Told again, with someone else in that place.
+    h.shell.event(Event::Playlists { people: &["Ida", "Åse"], lists: &list(2) });
+    assert_eq!(round(&mut h), 1);
+    h.shell.event(Event::Playlists { people: &["Åse", "Ida"], lists: &list(3) });
+    assert!(says(&mut h, "Å") && says(&mut h, "I"));
+    h.shell.event(Event::Playlists { people: &["Ida"], lists: &list(0) });
+    assert!(!says(&mut h, "I") && round(&mut h) == 0, "nobody's in particular");
+}
+
+#[test]
 fn a_song_that_ends_leaves_the_first_playlist_in_the_middle() {
     let mut h = signed_in(&["A", "B", "C"]);
     h.shell.event(Event::Track { source: Source::Spotify, title: "Song", by: "", art: None, state: State::Playing });
@@ -1359,8 +1385,8 @@ fn a_song_that_ends_leaves_the_first_playlist_in_the_middle() {
 fn the_playlist_in_the_middle_stays_there_when_a_song_goes() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::Account(Account::Someone));
-    let lists = [(0, "A"), (1, "B"), (2, "C")].map(|(id, title)| (id, Listed { title, about: "" }));
-    h.shell.event(Event::Playlists { who: "Ida", lists: &lists });
+    let lists = [(0, "A"), (1, "B"), (2, "C")].map(|(id, title)| Playlist { id, title, about: "", whose: 1 });
+    h.shell.event(Event::Playlists { people: &["Ida"], lists: &lists });
     h.shell.open(Module::Spotify);
     h.shell.event(Event::Track { source: Source::Spotify, title: "Song", by: "", art: None, state: State::Paused });
     h.wait(500);

@@ -23,21 +23,20 @@ use embassy_futures::join::join_array;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use shell::assets::LIKED_SONGS;
-use shell::{Account, Event, MAX_LISTS};
+use shell::{Account, Cover, Event, MAX_LISTS, MAX_PEOPLE};
 
-use crate::art::{Shelf, Size};
+use crate::art::{Shelf, Size, Sleeves};
 use crate::form::escape;
-use crate::link::{Line, News, tell};
+use crate::link::{Album, Line, News, tell};
 use crate::memory::{pack, unpack};
 use crate::net::Net;
 use crate::sonos::{Kind, LIKED, Playable};
 use crate::{Key, Memory, json, qr};
-use api::{MAY, ask, checked, letters, look_up, recent, trade};
+use api::{MAY, Me, ask, checked, get, letters, look_up, me, recent, trade};
 use desk::{App, Guest, PAGE, Task};
 
 /// Covers of playlists.
 pub const COVERS_AT_ONCE: usize = 3;
-const MOST_PEOPLE: usize = 5;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(55 * 60);
 const TRY_AGAIN: Duration = Duration::from_secs(60);
@@ -50,6 +49,8 @@ pub struct List {
     /// A line about it.
     pub about: String,
     pub cover: String,
+    /// A bit for each of the people who play it, as in `Spotify::people`.
+    pub whose: u8,
 }
 
 impl List {
@@ -64,9 +65,11 @@ impl List {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-struct Person {
+pub struct Person {
     id: String,
-    name: String,
+    pub name: String,
+    /// Where their picture is. It's asked for again after a restart.
+    pub picture: String,
     /// Trades for one that works, for an hour.
     keeps: String,
 }
@@ -102,7 +105,7 @@ pub struct Spotify<'a, N, M> {
 impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     pub fn new(net: &'a N, memory: M, desk: &'a Desk, random: fn() -> u32) -> Self {
         let people: Vec<_> = (unpack(&memory.get(Key::People).unwrap_or_default()).into_iter())
-            .map(|[id, name, keeps]| Person { id, name, keeps })
+            .map(|[id, name, keeps]| Person { id, name, picture: String::new(), keeps })
             .collect();
         let played = (unpack(&memory.get(Key::Played).unwrap_or_default()).into_iter())
             .map(|[at, who, uri, title, cover]| {
@@ -123,7 +126,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
 
     fn save(&self) {
         self.desk.with(|d| d.signed_in = !self.people.is_empty());
-        let people = self.people.iter().cloned().map(|Person { id, name, keeps }| [id, name, keeps]);
+        let people = self.people.iter().cloned().map(|Person { id, name, keeps, .. }| [id, name, keeps]);
         self.memory.set(Key::People, &pack(people));
         let played = (self.played.iter().cloned())
             .map(|Played { at, who, uri, title, cover }| [at.to_string(), who.join(","), uri, title, cover]);
@@ -169,15 +172,10 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
             format!("grant_type=authorization_code&code={}&redirect_uri={}&code_verifier={secret}", escape(code), escape(RETURN));
         let tokens = self.tokens(&with).await?;
         let keeps = tokens.keeps.ok_or(Failed::Later)?;
-        let me = ask(self.net, &tokens.works, "/me").await?;
-        let own = |name| json::own(me.text(), name).and_then(json::plain);
-        let id = own("id").ok_or(Failed::Later)?;
-        let name = own("display_name").filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
-        // A first name is enough at home.
-        let name = String::from(name.split(' ').next().unwrap_or(&name));
+        let Me { id, name, picture } = me(self.net, &tokens.works).await?;
         self.people.retain(|p| p.id != id);
-        self.people.push(Person { id, name: name.clone(), keeps });
-        if self.people.len() > MOST_PEOPLE {
+        self.people.push(Person { id, name: name.clone(), picture, keeps });
+        if self.people.len() > MAX_PEOPLE {
             self.people.remove(0);
         }
         self.save();
@@ -185,16 +183,9 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         Ok(name)
     }
 
-    /// Who's signed in, as one would say it.
-    pub fn names(&self) -> String {
-        match &self.people[..] {
-            [] => String::new(),
-            [all @ .., last] if !all.is_empty() => {
-                let all: Vec<_> = all.iter().map(|p| p.name.as_str()).collect();
-                format!("{} and {}", all.join(", "), last.name)
-            }
-            [one, ..] => one.name.clone(),
-        }
+    /// Who's signed in.
+    pub fn people(&self) -> &[Person] {
+        &self.people
     }
 
     /// What everyone played lately, the latest first. Until that's a few for
@@ -240,6 +231,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
             uri: LIKED.into(),
             about: "On your speakers\u{2019} account".into(),
             cover: String::new(),
+            whose: 0,
         };
         let mut out = Vec::from([liked]);
         for p in &self.played {
@@ -265,11 +257,10 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
 
     fn list(&self, uri: &str, title: String, cover: String, who: &[String]) -> List {
         let kind = kind(uri);
-        let name = match who {
-            [one] => self.people.iter().find(|p| p.id == *one).map(|p| p.name.as_str()),
-            _ => None,
-        };
-        List { kind, title, uri: uri.into(), about: about(kind, uri, name), cover }
+        let mut theirs = (self.people.iter().enumerate()).filter(|(_, p)| who.contains(&p.id));
+        let whose = theirs.clone().fold(0, |all, (i, _)| all | 1 << i);
+        let name = theirs.next().map(|(_, p)| p.name.as_str()).filter(|_| theirs.next().is_none());
+        List { kind, title, uri: uri.into(), about: about(kind, uri, name), cover, whose }
     }
 
     /// How many each of them can have.
@@ -290,6 +281,11 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
             self.save();
         }
         self.desk.lend(tokens.works.clone());
+        if let Ok(Me { name, picture, .. }) = me(self.net, &tokens.works).await
+            && let Some(p) = self.people.iter_mut().find(|p| p.id == person.id)
+        {
+            (p.name, p.picture) = (name, picture);
+        }
         let answer = ask(self.net, &tokens.works, &format!("/me/playlists?limit={MAX_LISTS}")).await.map_err(|_| Failed::Later)?;
         let own = parse(answer.text());
         let lately = ask(self.net, &tokens.works, "/me/player/recently-played?limit=50").await.map(|a| recent(a.text()));
@@ -332,7 +328,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         let who = self.people.last()?.id.clone();
         let (title, cover) = look_up(self.net, uri).await?;
         let next = self.next();
-        self.remember(next, &who, List { kind: kind(uri), title: title.clone(), uri: uri.into(), about: String::new(), cover });
+        self.remember(next, &who, List { kind: kind(uri), title: title.clone(), uri: uri.into(), about: String::new(), cover, whose: 0 });
         self.save();
         Some(title)
     }
@@ -402,7 +398,7 @@ fn about(kind: Kind, uri: &str, whose: Option<&str>) -> String {
 /// knob is on.
 pub async fn run<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -> u32) -> ! {
     let mut spotify = Spotify::new(net, memory, desk, random);
-    let mut shelf = Shelf::default();
+    let (mut shelf, mut faces) = (Shelf::default(), Sleeves::default());
     let mut look_at = Instant::now();
     let mut told = Account::Unknown;
     let mut at = None;
@@ -418,7 +414,7 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn(
             look_at = Instant::now();
         }
         if !spotify.people.is_empty() && Instant::now() >= look_at {
-            look_at = Instant::now() + look(&mut spotify, &mut shelf).await;
+            look_at = Instant::now() + look(&mut spotify, &mut shelf, &mut faces).await;
         }
         let account = desk.account();
         if told != account {
@@ -449,13 +445,25 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn(
     }
 }
 
-/// Tells the playlists and then their covers. Returns when to do it again.
-async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Shelf) -> Duration {
+/// Tells the playlists and then what everything looks like. Returns when to do
+/// it again.
+async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Shelf, faces: &mut Sleeves) -> Duration {
     let Ok(lists) = spotify.lists().await else { return TRY_AGAIN };
-    let lines = lists.iter().map(|l| (l.id(), Line { title: l.title.clone(), about: l.about.clone() })).collect();
-    tell(News::Playlists { who: spotify.names(), lists: lines }).await;
+    let album = |l: &List| Album { id: l.id(), line: Line { title: l.title.clone(), about: l.about.clone() }, whose: l.whose };
+    let people = spotify.people.iter().map(|p| p.name.clone()).collect();
+    tell(News::Playlists { people, lists: lists.iter().map(album).collect() }).await;
     let account = spotify.desk.account();
     tell(Event::Account(account)).await;
+    for (i, person) in spotify.people.iter().enumerate().filter(|(_, p)| !p.picture.is_empty()) {
+        if faces.find(&person.picture, Size::Small).is_none()
+            && let Some(jpeg) = get(spotify.net, &person.picture).await
+        {
+            faces.put(&person.picture, &jpeg);
+        }
+        if let Some(small) = faces.find(&person.picture, Size::Small) {
+            tell(Event::Face(i as u8, Cover { small, large: faces.find(&person.picture, Size::Large) })).await;
+        }
+    }
     let wanted: Vec<_> = lists.iter().map(|l| l.cover.as_str()).collect();
     let mut missing = Vec::new();
     for (i, l) in lists.iter().enumerate() {

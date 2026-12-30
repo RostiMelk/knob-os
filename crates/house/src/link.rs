@@ -12,8 +12,8 @@ use embassy_sync::signal::Signal;
 use shell::gfx::{Code, Image};
 use shell::knob::Host;
 use shell::{
-    Access, Action, Event, Haptic, Listed, MAX_LISTS, MAX_NETWORKS, MAX_ROOMS, MAX_SONGS, Network, Order, Own, Preferences, Seek, Shell,
-    Source, State,
+    Access, Action, Event, Haptic, Listed, MAX_LISTS, MAX_NETWORKS, MAX_PEOPLE, MAX_ROOMS, MAX_SONGS, Network, Order, Own, Playlist,
+    Preferences, Seek, Shell, Source, State,
 };
 
 /// An `Event` that owns what it says.
@@ -26,7 +26,7 @@ pub enum News {
     Wifi { name: String, bars: u8 },
     Networks(Vec<Around>),
     Welcome { code: &'static Code, name: String, key: String },
-    Playlists { who: String, lists: Vec<(u32, Line)> },
+    Playlists { people: Vec<String>, lists: Vec<Album> },
     Songs { first: usize, of: usize, songs: Vec<Line> },
 }
 
@@ -41,6 +41,14 @@ impl From<Event<'static>> for News {
 pub struct Line {
     pub title: String,
     pub about: String,
+}
+
+/// `shell::Playlist`
+#[derive(Clone, PartialEq, Debug)]
+pub struct Album {
+    pub id: u32,
+    pub line: Line,
+    pub whose: u8,
 }
 
 /// `shell::Network`
@@ -175,9 +183,13 @@ fn deliver(shell: &mut Shell, news: News) {
             let (some, n) = borrow::<_, _, MAX_NETWORKS>(all, none, |a| Network { name: &a.name, bars: a.bars, access: a.access });
             shell.event(Event::Networks(&some[..n]))
         }
-        News::Playlists { who, lists } => {
-            let (some, n) = borrow::<_, _, MAX_LISTS>(lists, (0, NOTHING), |(id, line)| (*id, listed(line)));
-            shell.event(Event::Playlists { who, lists: &some[..n] })
+        News::Playlists { people, lists } => {
+            let (people, of) = borrow::<_, _, MAX_PEOPLE>(people, "", |name| name.as_str());
+            let none = Playlist { id: 0, title: "", about: "", whose: 0 };
+            let (some, n) = borrow::<_, _, MAX_LISTS>(lists, none, |a| {
+                Playlist { id: a.id, title: &a.line.title, about: &a.line.about, whose: a.whose }
+            });
+            shell.event(Event::Playlists { people: &people[..of], lists: &some[..n] })
         }
         News::Songs { first, of, songs } => {
             let (some, n) = borrow::<_, _, MAX_SONGS>(songs, NOTHING, listed);

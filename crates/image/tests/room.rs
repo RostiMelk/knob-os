@@ -18,9 +18,12 @@ fn misplaced(l: &List) -> Option<String> {
     let cmds = l.cmds();
     // What's behind frosted glass can't be read anyway.
     let front = cmds.iter().rposition(|c| matches!(c.shape, Shape::Frost { .. })).map_or(0, |i| i + 1);
-    // The marks around the edge and the huge numerals are drawings.
+    // The marks around the edge, the huge numerals and the letter that stands
+    // for someone are drawings.
     let read = |c: &&Cmd| match c.shape {
-        Shape::Text { words, .. } | Shape::SmallText { words, .. } => words.font != TICKS && words.font.line_height() <= 60,
+        Shape::Text { words, .. } | Shape::SmallText { words, .. } => {
+            words.font != TICKS && words.font.line_height() <= 60 && l.text(words).chars().nth(1).is_some()
+        }
         _ => false,
     };
     let texts = cmds[front..].iter().filter(read).collect::<Vec<_>>();

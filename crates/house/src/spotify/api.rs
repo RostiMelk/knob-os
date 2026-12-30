@@ -133,9 +133,28 @@ impl Desk {
 
 /// The JPEG of a cover, wherever it is.
 pub async fn load(net: &impl Net, url: &str, size: Size) -> Option<Vec<u8>> {
-    let light = lighter(url, size);
-    let answer = net.fetch(&Ask { limit: 1024 * 1024, wait: WAIT, ..Ask::get(&light) }).await.ok().filter(Answer::ok)?;
+    get(net, &lighter(url, size)).await
+}
+
+pub(super) async fn get(net: &impl Net, url: &str) -> Option<Vec<u8>> {
+    let answer = net.fetch(&Ask { limit: 1024 * 1024, wait: WAIT, ..Ask::get(url) }).await.ok().filter(Answer::ok)?;
     Some(answer.body)
+}
+
+/// Whoever it was that signed in.
+pub(super) struct Me {
+    pub id: String,
+    /// The first one, which is enough at home.
+    pub name: String,
+    pub picture: String,
+}
+
+pub(super) async fn me(net: &impl Net, token: &str) -> Result<Me, Failed> {
+    let answer = ask(net, token, "/me").await?;
+    let own = |name| json::own(answer.text(), name).and_then(json::plain);
+    let id = own("id").ok_or(Failed::Later)?;
+    let name = own("display_name").filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
+    Ok(Me { name: name.split(' ').next().unwrap_or(&name).into(), picture: cover(answer.text()), id })
 }
 
 /// Where to get the same picture with less to download and decode, and
@@ -164,7 +183,7 @@ pub fn parse(answer: &str) -> Vec<List> {
         .filter_map(|item| {
             let own = |name| json::own(item, name).and_then(json::plain);
             let uri = own("uri").filter(|u| u.starts_with("spotify:playlist:"))?;
-            Some(List { kind: Kind::Playlist, title: own("name")?, uri, about: String::new(), cover: cover(item) })
+            Some(List { kind: Kind::Playlist, title: own("name")?, uri, about: String::new(), cover: cover(item), whose: 0 })
         })
         .collect()
 }
@@ -180,7 +199,7 @@ pub(super) fn recent(answer: &str) -> Vec<(i64, List)> {
             continue;
         }
         let kind = kind(&uri);
-        let mut list = List { kind, title: String::new(), about: String::new(), uri, cover: String::new() };
+        let mut list = List { kind, title: String::new(), about: String::new(), uri, cover: String::new(), whose: 0 };
         if kind == Kind::Album {
             let album = json::own(item, "track").and_then(|t| json::own(t, "album"));
             let Some(album) = album.filter(|_| list.uri.starts_with("spotify:album:")) else { continue };
