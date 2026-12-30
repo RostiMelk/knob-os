@@ -104,6 +104,8 @@ pub struct Playback {
     pub rooms: [Str<24>; MAX_ROOMS],
     pub room_count: usize,
     pub group: u8,
+    /// The knob's own room.
+    pub home: Option<u8>,
 }
 
 impl Playback {
@@ -121,6 +123,7 @@ impl Playback {
         rooms: [Str::new(); MAX_ROOMS],
         room_count: 0,
         group: 0,
+        home: None,
     };
 
     /// There's something to see here: a TV that's on isn't.

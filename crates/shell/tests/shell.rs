@@ -2314,6 +2314,25 @@ fn the_clock_someone_chooses_is_the_one_that_comes_up() {
 }
 
 #[test]
+fn the_knob_can_get_another_speaker_of_its_own() {
+    let mut h = Hand::new("radio,sonos");
+    h.shell.open(Module::Settings);
+    h.shell.event(Event::Rooms(&["Attic", "Kitchen"], 0b10));
+    h.shell.event(Event::Home(Some(1)));
+    h.wait(300);
+    h.shell.input(Input::Turn(6));
+    h.wait(800);
+    h.find("Kitchen");
+    h.tap_on("Speaker");
+    h.actions();
+    h.tap_on("Attic");
+    assert!(h.actions().contains(&Order::Room(0).into()));
+    h.find("Settings");
+    h.find("Attic");
+    assert_eq!(h.shell.services.playback.home, Some(0));
+}
+
+#[test]
 fn a_phone_says_where_the_weather_is_from() {
     let mut h = Hand::new("radio");
     h.shell.event(Event::PlaceAt(&CODE));

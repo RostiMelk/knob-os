@@ -3,7 +3,7 @@ use gfx::{Code, List, W, Zoom, rgb};
 use crate::anim::Step;
 use crate::app::{App, Stays};
 use crate::faces::{self, Hours};
-use crate::host::{Action, Event, Haptic, Power, Preferences, Watch};
+use crate::host::{Action, Event, Haptic, Order, Power, Preferences, Watch};
 use crate::services::{Place, Services};
 use crate::stage::{self, Button, Carousel, Row, Rows};
 use crate::text::Str;
@@ -24,7 +24,8 @@ enum Item {
     Place,
     Rest,
     Software,
-    Speakers,
+    Speaker,
+    Group,
     Motion,
 }
 
@@ -33,10 +34,11 @@ fn items(s: &Services) -> impl Iterator<Item = Item> {
     use Item::*;
     let there = |i: &Item| match i {
         Battery => s.system.power != Power::Unknown,
-        Speakers => s.has_rooms(),
+        Speaker => s.has_rooms(),
+        Group => s.has_rooms() && s.playback.room_count > 1,
         _ => true,
     };
-    [Wifi, Battery, Light, Clock, Place, Rest, Software, Speakers, Motion].into_iter().filter(there)
+    [Wifi, Battery, Light, Clock, Place, Rest, Software, Speaker, Group, Motion].into_iter().filter(there)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -51,6 +53,8 @@ enum Page {
     Scan,
     /// For one to say where this is.
     Town,
+    /// Which one is the knob's own.
+    Speaker,
     /// There's an update; it asks first.
     Offer,
     Update,
@@ -59,6 +63,7 @@ enum Page {
 pub struct AppMain {
     page: Page,
     rows: Rows,
+    rooms: Rows,
     /// The clocks to choose from. They go round.
     clocks: Carousel,
     hours: Hours,
@@ -90,7 +95,7 @@ fn clock(i: i32) -> Watch {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, FIT), clocks: Carousel::new(), hours: Hours::new(), photo_at: None, place_at: None }
+        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(102, FIT), clocks: Carousel::new(), hours: Hours::new(), photo_at: None, place_at: None }
     }
 
     fn row(item: Item, s: &Services) -> Row<'static> {
@@ -124,7 +129,12 @@ impl AppMain {
                 let update = || Str::from(s.system.update.as_str());
                 (assets::DOWNLOAD, "Update", s.system.progress.map_or_else(update, Str::percent))
             }
-            Item::Speakers => (assets::SPEAKER, "Speakers", s.group_label(120)),
+            Item::Speaker => {
+                let p = &s.playback;
+                let name = p.home.map_or(Str::from("Choose"), |i| Str::from(p.rooms[i as usize].as_str()));
+                (assets::SPEAKER, "Speaker", name)
+            }
+            Item::Group => (assets::MUSIC, "Group", s.group_label(120)),
             Item::Motion => (assets::MOTION, "Motion", Str::from(if s.preferences.calm { "Reduced" } else { "Full" })),
         };
         Row::new(name).icon(icon).value(value)
@@ -133,7 +143,11 @@ impl AppMain {
     fn choose(&mut self, item: Item, s: &mut Services) {
         match item {
             Item::Wifi => s.go = Some(Place::Networks),
-            Item::Speakers => s.go = Some(Place::Speakers),
+            Item::Group => s.go = Some(Place::Speakers),
+            Item::Speaker => {
+                self.rooms.jump(s.playback.home.unwrap_or(0) as usize);
+                self.page = Page::Speaker;
+            }
             Item::Light => self.page = Page::Light,
             Item::Rest => self.page = Page::Rest,
             Item::Place => self.page = Page::Town,
@@ -178,6 +192,7 @@ impl App for AppMain {
     fn turn(&mut self, by: i32, s: &mut Services) -> bool {
         match self.page {
             Page::List => self.rows.turn(by, items(s).count(), s),
+            Page::Speaker => self.rooms.turn(by, s.playback.room_count, s),
             Page::Light => {
                 let light = (s.preferences.light as i32 + by * STEP).clamp(STEP, 100) as u8;
                 if light != s.preferences.light {
@@ -206,6 +221,13 @@ impl App for AppMain {
                 let row = self.rows.tap(y, items(s).count());
                 if let Some(item) = row.and_then(|i| items(s).nth(i)) {
                     self.choose(item, s);
+                }
+            }
+            Page::Speaker => {
+                if let Some(room) = self.rooms.tap(y, s.playback.room_count) {
+                    s.playback.home = Some(room as u8);
+                    s.act(Order::Room(room as u8));
+                    self.page = Page::List;
                 }
             }
             Page::Light | Page::Rest | Page::Town => self.page = Page::List,
@@ -270,7 +292,7 @@ impl App for AppMain {
     fn back(&mut self, _s: &mut Services) {
         self.page = match self.page {
             Page::Scan => Page::Clock,
-            Page::Offer | Page::Light | Page::Rest | Page::Town => Page::List,
+            Page::Offer | Page::Speaker | Page::Light | Page::Rest | Page::Town => Page::List,
             page => page,
         };
     }
@@ -289,7 +311,7 @@ impl App for AppMain {
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        let mut busy = self.rows.tick(by);
+        let mut busy = self.rows.tick(by) | self.rooms.tick(by);
         if self.page == Page::Clock {
             self.clocks.step(by);
             self.hours.step(by, s.time().unwrap_or(0));
@@ -304,6 +326,11 @@ impl App for AppMain {
             Page::List => {
                 stage::title(l, "Settings");
                 self.rows.draw(l, items(s).count(), |i| AppMain::row(items(s).nth(i).unwrap_or(Item::Motion), s));
+            }
+            Page::Speaker => {
+                stage::title(l, "Main speaker");
+                let p = &s.playback;
+                self.rooms.draw(l, p.room_count, |i| Row::new(p.rooms[i].as_str()).icon(assets::SPEAKER).chosen(p.home == Some(i as u8)));
             }
             Page::Light => {
                 let light = s.preferences.light;

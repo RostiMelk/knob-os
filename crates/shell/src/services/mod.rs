@@ -205,6 +205,7 @@ impl Services {
                 }
                 p.group = group;
             }
+            Event::Home(room) => p.home = room.filter(|i| (*i as usize) < p.room_count),
             Event::Volume(v) => p.volume = v.min(100),
             Event::State(state) => p.turn(state, now, stations),
             Event::Track { source, title, by, art, state }

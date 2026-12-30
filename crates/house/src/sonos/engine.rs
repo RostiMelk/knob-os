@@ -85,6 +85,7 @@ pub struct Sonos<'a, N, M> {
     /// Who to talk to about it.
     lead: Option<Member>,
     told_rooms: Option<(Vec<String>, u8)>,
+    told_home: Option<u8>,
     online: bool,
     next_poll: u64,
     next_look: u64,
@@ -127,6 +128,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             since: None,
             lead: None,
             told_rooms: None,
+            told_home: None,
             online: false,
             next_poll: 0,
             next_look: 0,
@@ -547,6 +549,12 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             self.told_rooms = now;
             let (names, bits) = self.told_rooms.clone().unwrap();
             self.news.push(News::Rooms(names, bits));
+            self.told_home = None;
+        }
+        let home = self.rooms.iter().position(|m| m.id == self.room).map(|i| i as u8);
+        if self.told_home != home {
+            self.told_home = home;
+            self.news.push(Event::Home(home).into());
         }
     }
 

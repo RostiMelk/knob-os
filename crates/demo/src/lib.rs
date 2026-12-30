@@ -383,6 +383,7 @@ impl Home {
                 let name = network.map_or("Hidden", |i| NETWORKS[i].name);
                 shell.event(Event::Wifi { name, bars: 3 });
                 shell.event(Event::Rooms(&ROOMS, 1));
+                shell.event(Event::Home(Some(0)));
             }
         }
     }
@@ -473,7 +474,10 @@ impl Home {
                 self.play_song(shell);
             }
             Order::Songs(around) => self.tell_songs(around, shell),
-            Order::Room(i) => shell.event(Event::Rooms(&ROOMS, 1 << i)),
+            Order::Room(i) => {
+                shell.event(Event::Rooms(&ROOMS, 1 << i));
+                shell.event(Event::Home(Some(i)));
+            }
             Order::Jump(_) | Order::Ring | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
         }
     }
@@ -584,6 +588,7 @@ impl Host for Home {
                     shell.event(Event::Wifi { name: "Home", bars: 3 });
                     shell.event(Event::Power(Power::Battery(76)));
                     shell.event(Event::Rooms(&ROOMS, 1));
+                    shell.event(Event::Home(Some(0)));
                     shell.event(Event::UpdateReady("0.2.0"));
                     shell.event(Event::Time(time(13, 9, 36, 1, 30)));
                     shell.event(Event::Weather(Some(MILD)));
@@ -592,6 +597,7 @@ impl Host for Home {
                     shell.event(Event::Wifi { name: "The neighbors\u{2019} guest network", bars: 1 });
                     shell.event(Event::Power(Power::Battery(8)));
                     shell.event(Event::Rooms(&MANY_ROOMS, 0b111111));
+                    shell.event(Event::Home(Some(2)));
                     shell.event(Event::UpdateReady("10.20.30-beta.4"));
                     shell.event(Event::Time(time(22, 47, 5, 2, 28)));
                     shell.event(Event::Weather(Some(HARSH)));

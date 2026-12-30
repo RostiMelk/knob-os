@@ -309,6 +309,11 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
+        name: "settings-speaker", app: Settings, ms: 3000, from: 300, shots: &[600, 1500, 2900],
+        input: &[(200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (320, RIGHT), (700, down(180, 218)), (760, Up), (1700, RIGHT), (2100, down(180, 160)), (2160, Up)],
+        ..BASE
+    },
+    Scenario {
         name: "settings-rest", app: Settings, ms: 2600, from: 300, shots: &[1000, 1300, 2500],
         input: &[(280, RIGHT), (300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up), (1100, LEFT), (1700, SPIN), (2100, PRESS), (2160, Up)],
         ..BASE

@@ -527,6 +527,10 @@ fn a_timer_rings_at_home_wherever_the_music_is() {
     assert_eq!(t.asked(), ["Bathroom clip", "Kitchen clip"]);
 }
 
+fn homes(news: &[News]) -> Vec<Option<u8>> {
+    news.iter().filter_map(|n| if let News::Plain(Event::Home(home)) = n { Some(*home) } else { None }).collect()
+}
+
 #[test]
 fn a_room_chosen_by_hand_stays_and_a_tv_is_nothing_to_go_to() {
     let (home, notes) = (Household::usual(), in_kitchen());
@@ -535,7 +539,10 @@ fn a_room_chosen_by_hand_stays_and_a_tv_is_nothing_to_go_to() {
     assert_eq!(rooms(&t.wait(20_000)).unwrap().1, KITCHEN);
     plays(&home, 3, SPOTIFY);
     t.perform(Order::Room(1));
-    assert!(rooms(&t.wait(60_000)).is_none());
+    let news = t.wait(60_000);
+    assert!(rooms(&news).is_none() && homes(&news).is_empty());
+    t.perform(Order::Room(0));
+    assert_eq!(homes(&t.wait(0)), [Some(0)]);
 }
 
 #[test]

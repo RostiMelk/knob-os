@@ -128,6 +128,8 @@ impl From<Haptic> for Action {
 #[derive(Clone, Copy)]
 pub enum Event<'a> {
     Rooms(&'a [&'a str], u8),
+    /// The one of those the knob belongs to, if it has one.
+    Home(Option<u8>),
     /// What there is on the radio, instead of what it comes with.
     Stations(&'static [Station]),
     Volume(u8),
