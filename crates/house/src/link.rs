@@ -44,6 +44,7 @@ pub enum News {
     Rooms(Vec<String>, u8),
     Track { source: Source, title: String, by: String, art: Option<Image>, state: State },
     Wifi { name: String, bars: u8 },
+    Place(String),
     Networks(Vec<Around>),
     Welcome { code: &'static Code, name: String, key: String },
     Playlists { people: Vec<String>, lists: Vec<Album> },
@@ -250,6 +251,7 @@ fn deliver(shell: &mut Shell, news: News) {
             shell.event(Event::Track { source: *source, title, by, art: *art, state: *state })
         }
         News::Wifi { name, bars } => shell.event(Event::Wifi { name, bars: *bars }),
+        News::Place(name) => shell.event(Event::Place(name)),
         News::Welcome { code, name, key } => shell.event(Event::Welcome(Own { code, name, key })),
         News::Rooms(names, group) => {
             let (some, n) = borrow::<_, _, MAX_ROOMS>(names, "", |name| name.as_str());

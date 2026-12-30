@@ -304,8 +304,13 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
+        name: "settings-town", app: Settings, ms: 1600, from: 300, shots: &[600, 1500],
+        input: &[(300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up)],
+        ..BASE
+    },
+    Scenario {
         name: "settings-rest", app: Settings, ms: 2600, from: 300, shots: &[1000, 1300, 2500],
-        input: &[(300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up), (1100, LEFT), (1700, SPIN), (2100, PRESS), (2160, Up)],
+        input: &[(280, RIGHT), (300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up), (1100, LEFT), (1700, SPIN), (2100, PRESS), (2160, Up)],
         ..BASE
     },
     Scenario {

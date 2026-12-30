@@ -198,6 +198,10 @@ pub enum Event<'a> {
     /// Leads a phone to where people type the gateway's code.
     LampsAt(&'static Code),
     Lamps(Lamps<'a>),
+    /// Leads a phone to where people choose their town.
+    PlaceAt(&'static Code),
+    /// Where the weather and the time are from.
+    Place(&'a str),
     /// Leads a phone to where people choose a photo.
     PhotoAt(&'static Code),
     Photo(Photo),

@@ -1,0 +1,21 @@
+<title>Your town</title>
+<div class="stage"><div class="knob place"></div></div>
+<main>
+<h1>Your town</h1>
+<p>The knob shows the weather and the time in {name}.</p>
+<form id="search">
+<label>Change it<input type="search" placeholder="Name of a town" autocapitalize="words" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
+</form>
+<form method="post" action="/place" id="choose"><input type="hidden" name="name"><input type="hidden" name="zone"><input type="hidden" name="north"><input type="hidden" name="east"><ul class="choices"></ul><p class="wrong" role="alert" hidden></p></form>
+</main>
+<script>
+{search}
+search('Use', async (text) => {
+  const answer = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&name=' + text)
+  const { results = [] } = await answer.json()
+  return results.filter((r) => r.timezone).map((r) => ({
+    label: [...new Set([r.name, r.admin1, r.country])].filter(Boolean).join(', '),
+    sends: { name: r.name, zone: r.timezone, north: r.latitude.toFixed(2), east: r.longitude.toFixed(2) },
+  }))
+}, 'No town with that name.', 'Can’t look up towns. Is the phone online?')
+</script>

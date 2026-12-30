@@ -36,6 +36,8 @@ pub struct System {
     /// Empty until the knob has been given a network.
     pub wifi: Str<33>,
     pub bars: u8,
+    /// Where the weather and the time are from.
+    pub place: Str<48>,
     /// A newer version, if there is one.
     pub update: Str<16>,
     pub progress: Option<u8>,
@@ -93,7 +95,7 @@ impl Services {
             alarms: Alarms::new(),
             ring: None,
             assistant: Assistant { talk: Talk::Idle, level: 0, text: Str::new(), since: 0 },
-            system: System { wifi: Str::new(), bars: 0, update: Str::new(), progress: None, power: Power::Unknown },
+            system: System { wifi: Str::new(), bars: 0, place: Str::new(), update: Str::new(), progress: None, power: Power::Unknown },
             preferences: Preferences::DEFAULT,
             clock: None,
             told_at: 0,
@@ -230,6 +232,7 @@ impl Services {
                 self.system.wifi = Str::from(if bars > 0 { name } else { "" });
                 self.system.bars = bars;
             }
+            Event::Place(name) => self.system.place = Str::from(name),
             Event::Power(power) => self.system.power = power,
             Event::Preferences(preferences) => self.preferences = preferences,
             Event::UpdateReady(version) => self.system.update = Str::from(version),
@@ -253,7 +256,7 @@ impl Services {
             Event::StopsAt(_) | Event::Stops(_) | Event::Leaving(..) => {}
             Event::LampsAt(_) | Event::Lamps(_) => {}
             Event::Shows(_) | Event::ShowCover(..) | Event::Episodes(..) => {}
-            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) | Event::PhotoAt(_) => {}
+            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) | Event::PhotoAt(_) | Event::PlaceAt(_) => {}
         }
     }
 

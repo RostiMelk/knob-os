@@ -200,7 +200,7 @@ The person this is for likes how the LVGL radio works day to day, so that's what
 - **The light** goes from 80% to 10% at the same moment, but not while a timer runs.
 - **The colors** follow the sun: morning, day, evening, and a dim blue at night and from 23 to 5.
 
-The time comes from `time.cloudflare.com` or `pool.ntp.org`. The weather comes from [MET Norway](https://api.met.no/) (CC BY 4.0) every half hour, for the city the time zone is named after. A phone tells the knob its time zone while it sets up Wi-Fi; until then it's Oslo. Nobody can change it afterwards yet.
+The time comes from `time.cloudflare.com` or `pool.ntp.org`. The weather comes from [MET Norway](https://api.met.no/) (CC BY 4.0) every half hour, for the city the time zone is named after. A phone tells the knob its time zone while it sets up Wi-Fi; until then it's Oslo. Location in Settings leads a phone to `/place`, where people search for another town. The phone looks it up at [Open-Meteo](https://open-meteo.com/en/docs/geocoding-api); the knob gets the name, the zone and where it is.
 
 `crates/house/src/zones.txt`, made by `cargo run -p bake zones`, keeps each zone's current rule, not its history. That's an hour off in Cuba in the winter of 2026, which stays on summer time that once.
 

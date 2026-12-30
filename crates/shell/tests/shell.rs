@@ -2314,6 +2314,26 @@ fn the_clock_someone_chooses_is_the_one_that_comes_up() {
 }
 
 #[test]
+fn a_phone_says_where_the_weather_is_from() {
+    let mut h = Hand::new("radio");
+    h.shell.event(Event::PlaceAt(&CODE));
+    h.shell.event(Event::Place("Oslo"));
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.shell.input(Input::Turn(4));
+    h.wait(800);
+    h.find("Oslo");
+    h.tap_on("Location");
+    // Typing a name takes a while.
+    h.wait(100_000);
+    h.find("Scan to set your town");
+    h.shell.event(Event::Place("Bergen"));
+    h.wait(300);
+    h.find("Settings");
+    h.find("Bergen");
+}
+
+#[test]
 fn a_photo_from_a_phone_becomes_the_clock() {
     const PLAIN: Image = Image::new(1, 1, &[0]);
     static PICTURE: Photo = Photo { full: PLAIN, half: PLAIN, front: None };

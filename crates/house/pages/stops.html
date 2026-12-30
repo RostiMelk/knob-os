@@ -7,37 +7,14 @@
 <form id="search" {full}>
 <label>Add a stop<input type="search" placeholder="Name of a stop" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
 </form>
-<form method="post" action="/stops" id="add"><input type="hidden" name="id"><input type="hidden" name="name"><ul class="choices"></ul><p class="wrong" role="alert" hidden></p></form>
+<form method="post" action="/stops" id="choose"><input type="hidden" name="id"><input type="hidden" name="name"><ul class="choices"></ul><p class="wrong" role="alert" hidden></p></form>
 </main>
 <script>
-const [input] = document.querySelectorAll('#search input')
-const add = document.getElementById('add')
-const list = add.querySelector('ul'), wrong = add.querySelector('.wrong')
-let last = 0, soon
-const say = (text) => { wrong.textContent = text; wrong.hidden = !text }
-const find = async () => {
-  const text = input.value.trim(), mine = ++last
-  if (text.length < 2) { list.replaceChildren(); return say('') }
-  try {
-    const url = 'https://api.entur.io/geocoder/v1/autocomplete?layers=venue&lang=en&size=8&text=' + encodeURIComponent(text)
-    const { features } = await (await fetch(url, { headers: { 'ET-Client-Name': 'knob-os' } })).json()
-    if (mine !== last) return
-    const stops = features.map((f) => f.properties).filter((p) => p.id.startsWith('NSR:StopPlace:'))
-    list.replaceChildren(...stops.map((p) => {
-      const item = document.createElement('li'), button = document.createElement('button')
-      const name = document.createElement('span'), what = document.createElement('b')
-      name.textContent = p.label
-      what.textContent = 'Add'
-      button.append(name, what)
-      button.onclick = () => { add.elements.id.value = p.id; add.elements.name.value = p.name }
-      item.append(button)
-      return item
-    }))
-    say(stops.length ? '' : 'No stop with that name.')
-  } catch {
-    if (mine === last) say('Can’t look up stops. Is the phone online?')
-  }
-}
-input.oninput = () => { clearTimeout(soon); soon = setTimeout(find, 250) }
-document.getElementById('search').onsubmit = (e) => { e.preventDefault(); find() }
+{search}
+search('Add', async (text) => {
+  const url = 'https://api.entur.io/geocoder/v1/autocomplete?layers=venue&lang=en&size=8&text=' + text
+  const { features } = await (await fetch(url, { headers: { 'ET-Client-Name': 'knob-os' } })).json()
+  const stops = features.map((f) => f.properties).filter((p) => p.id.startsWith('NSR:StopPlace:'))
+  return stops.map((p) => ({ label: p.label, sends: { id: p.id, name: p.name } }))
+}, 'No stop with that name.', 'Can’t look up stops. Is the phone online?')
 </script>

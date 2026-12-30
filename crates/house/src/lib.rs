@@ -20,6 +20,7 @@ pub mod net;
 pub mod outside;
 pub mod pages;
 pub mod photo;
+pub mod place;
 pub mod portal;
 pub mod power;
 pub mod preferences;

@@ -9,6 +9,8 @@ use alloc::vec::Vec;
 pub enum Key {
     Networks,
     Zone,
+    /// The town they chose, with its zone and where it is.
+    Place,
     /// The id of the speaker in the knob's room.
     Room,
     /// The address of one to ask about all of them.
@@ -46,6 +48,7 @@ impl Key {
         match self {
             Key::Networks => "networks",
             Key::Zone => "zone",
+            Key::Place => "place",
             Key::Room => "room",
             Key::Speaker => "speaker",
             Key::SpotifyApp => "spotify_app",

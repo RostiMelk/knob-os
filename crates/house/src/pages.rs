@@ -54,6 +54,11 @@ pub fn page(rest: &str) -> Cow<'static, str> {
     [HEAD, rest].concat().into()
 }
 
+/// One where people search. What they find, their phone looks up.
+pub fn searching(rest: &str) -> Cow<'static, str> {
+    page(&rest.replace("{search}", include_str!("../pages/search.js")))
+}
+
 pub fn html(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }

@@ -21,7 +21,7 @@ use crate::form::field;
 use crate::link::{News, asked, tell};
 use crate::memory::{pack, unpack};
 use crate::net::{Ask, Net};
-use crate::pages::{Reply, Request, html, page};
+use crate::pages::{Reply, Request, html, searching};
 use crate::{Key, Memory, json, qr};
 
 pub const PAGE: &str = "/stops";
@@ -73,7 +73,7 @@ impl Board {
                 let row = |s: &Stop| format!("<li><button name=\"remove\" value=\"{}\"><span>{}</span><b>Remove</b></button></li>", s.id, html(&s.name));
                 let (rows, count) = self.with(|all| (all.iter().map(row).collect::<String>(), all.len()));
                 let hidden = |yes| if yes { "hidden" } else { "" };
-                Reply::Page(page(
+                Reply::Page(searching(
                     &include_str!("../pages/stops.html")
                         .replace("{stops}", &rows)
                         .replace("{none}", hidden(count == 0))

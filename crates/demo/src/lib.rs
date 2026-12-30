@@ -606,6 +606,8 @@ impl Host for Home {
             shell.event(Event::StopsAt(&CODE));
             shell.event(Event::LampsAt(&CODE));
             shell.event(Event::PhotoAt(&CODE));
+            shell.event(Event::PlaceAt(&CODE));
+            shell.event(Event::Place(if self.data == Data::Crowded { "Llanfairpwllgwyngyllgogerychwyrndrobwll" } else { "Oslo" }));
             if self.data != Data::Stranger {
                 shell.event(Event::Photo(Photo { picture: &PHOTO, ink: rgb(0xffdccc), low: self.data == Data::Crowded }));
             }

@@ -7,16 +7,18 @@ use alloc::string::String;
 use alloc::vec;
 use core::net::SocketAddrV4;
 
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use shell::gfx::sky::{Clouds, Glow, Look};
 use shell::{Clock, Event, Sky, USUAL_DAY, Weather};
 
 use crate::json;
 use crate::aside::aside;
-use crate::link::tell;
+use crate::link::{News, tell};
 use crate::net::{Ask, Net};
+use crate::place::{self, Place, Town};
 use crate::zone::{self, Date, Zone};
-use crate::{Key, Memory};
+use crate::{Memory, qr};
 
 const CLOCKS: [&str; 2] = ["time.cloudflare.com", "pool.ntp.org"];
 /// They ask to be told who's asking.
@@ -118,13 +120,13 @@ pub fn sun(answer: &str) -> Option<(u16, u16)> {
 /// free again: they change hours apart.
 #[derive(Default)]
 struct Skies {
-    places: [Option<Place>; 2],
+    places: [Option<Painting>; 2],
     last: usize,
     shows: Option<(Sky, bool, u8)>,
 }
 
 /// It's never given back, though it can be painted over.
-struct Place {
+struct Painting {
     clouds: &'static mut [Clouds; 2],
     glow: &'static mut Glow,
     look: Option<&'static mut Look>,
@@ -135,14 +137,14 @@ unsafe fn lend<T>(kept: &mut &'static mut T) -> &'static T {
     unsafe { &*core::ptr::from_ref(&**kept) }
 }
 
-impl Place {
-    fn new() -> Place {
+impl Painting {
+    fn new() -> Painting {
         fn zeros<T>() -> &'static mut T {
             const { assert!(align_of::<T>() <= align_of::<u128>()) };
             // SAFETY: large enough, and clouds and light can be zeros.
             unsafe { &mut *vec![0u128; size_of::<T>().div_ceil(16)].leak().as_mut_ptr().cast() }
         }
-        Place { clouds: zeros(), glow: zeros(), look: None }
+        Painting { clouds: zeros(), glow: zeros(), look: None }
     }
 
     fn paint(&mut self, like: Sky, night: bool, wind: u8) {
@@ -165,7 +167,7 @@ impl Skies {
         if self.shows != Some(wanted) {
             self.last ^= 1;
             self.shows = Some(wanted);
-            self.places[self.last].get_or_insert_with(Place::new).paint(like, night, wind);
+            self.places[self.last].get_or_insert_with(Painting::new).paint(like, night, wind);
         }
         let look = self.places[self.last].as_mut()?.look.as_mut()?;
         // SAFETY: as above.
@@ -197,8 +199,7 @@ async fn get(net: &impl Net, url: &str) -> Option<String> {
     String::from_utf8(answer.body).ok()
 }
 
-async fn ask_sun(net: &impl Net, zone: &Zone, date: Date, ahead: i32) -> Option<String> {
-    let (north, east) = zone.place;
+async fn ask_sun(net: &impl Net, (north, east): (f32, f32), date: Date, ahead: i32) -> Option<String> {
     let sign = if ahead < 0 { '-' } else { '+' };
     let minutes = ahead.unsigned_abs() / 60;
     get(net, &format!(
@@ -208,19 +209,29 @@ async fn ask_sun(net: &impl Net, zone: &Zone, date: Date, ahead: i32) -> Option<
 }
 
 /// Keeps telling the time, and the weather while it can be had.
-pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
+pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
     let mut skies = Skies::default();
     // When this device was started, in ms since 1970, and when that was checked.
     let mut started: Option<(i64, Instant)> = None;
-    let mut place = String::new();
-    let mut here = zone::find(zone::HOME).expect("it's in the list");
+    let mut lead = qr::Lead::new(place::PAGE);
+    let mut place = Place::read(memory);
+    let mut here = place.zone();
+    town.show(&place.name);
+    tell(News::Place(place.name.clone())).await;
     let mut sun_of: Option<(Date, Option<(u16, u16)>)> = None;
     let (mut look_at, mut seen_at, mut failed) = (Instant::now(), None::<Instant>, 0);
     loop {
-        let name = memory.get(Key::Zone).unwrap_or_else(|| zone::HOME.into());
-        if name != place {
-            here = zone::find(&name).unwrap_or(here);
-            (place, sun_of, look_at) = (name, None, Instant::now());
+        if let Some(code) = lead.new_one(net) {
+            tell(Event::PlaceAt(code)).await;
+        }
+        let now_at = Place::read(memory);
+        if now_at != place {
+            (here, place, sun_of, look_at) = (now_at.zone(), now_at, None, Instant::now());
+            town.show(&place.name);
+            tell(News::Place(place.name.clone())).await;
+            // The weather of another town is no weather.
+            seen_at = None;
+            tell(Event::Weather(None)).await;
         }
         let online = net.address().is_some();
         if online && started.is_none_or(|(_, checked)| checked.elapsed() > CHECK_CLOCK) {
@@ -238,10 +249,10 @@ pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
 
         if online && Instant::now() >= look_at {
             if sun_of.is_none_or(|(day, _)| day != date) {
-                let answer = ask_sun(net, &here, date, here.ahead(utc / 1000)).await;
+                let answer = ask_sun(net, place.at, date, here.ahead(utc / 1000)).await;
                 sun_of = answer.map(|a| (date, sun(&a)));
             }
-            let (north, east) = here.place;
+            let (north, east) = place.at;
             let forecast = get(net, &format!("{FORECAST}?lat={north:.2}&lon={east:.2}")).await;
             let minute = (now.since_midnight / 60_000) as u16;
             let found = forecast.and_then(|f| weather(&f, minute, sun_of.and_then(|s| s.1)));
@@ -261,6 +272,10 @@ pub async fn run(net: &impl Net, memory: &impl Memory) -> ! {
         }
         // Until the next minute, when it could be another day or summer.
         let left = 60_000 - (zero + Instant::now().as_millis() as i64).rem_euclid(60_000);
-        Timer::after(Duration::from_millis(left as u64 + 5)).await;
+        if let Either::First(new) = select(town.moved(), Timer::after(Duration::from_millis(left as u64 + 5))).await {
+            new.save(memory);
+            // The one it was already, too: they're waiting for an answer.
+            tell(News::Place(new.name)).await;
+        }
     }
 }

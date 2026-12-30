@@ -209,7 +209,7 @@ async fn names(stack: Stack<'static>) {
     let (mut rx_meta, mut tx_meta) = ([PacketMetadata::EMPTY; 4], [PacketMetadata::EMPTY; 4]);
     let mut socket = UdpSocket::new(stack, &mut rx_meta, &mut rx, &mut tx_meta, &mut tx);
     socket.bind(53).unwrap();
-    let mut buf = [0; 512];
+    let mut buf = vec![0; 512];
     loop {
         if let Ok((n, from)) = socket.recv_from(&mut buf).await
             && let Some(answer) = portal::resolve(&buf[..n])

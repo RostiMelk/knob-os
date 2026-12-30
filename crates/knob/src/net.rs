@@ -17,6 +17,7 @@ use house::lights::Door;
 use house::link::{News, sought, tell};
 use house::memory::networks;
 use house::photo::Studio;
+use house::place::Town;
 use house::sounds::SHELF;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
@@ -30,8 +31,9 @@ use crate::store::Store;
 use crate::web::{Line, Web, roots};
 use crate::wifi::{Wifi, bars, join, stations};
 
-/// Where phones leave a photo.
+/// Where phones leave a photo, and where they say which town it is.
 static STUDIO: Studio = Studio::new();
+static TOWN: Town = Town::new();
 
 /// And one to get an address, one to look up others, and one for the lamps.
 const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 3;
@@ -77,7 +79,7 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         spawner.spawn(departures(web, store, &BOARD).unwrap());
         spawner.spawn(lights(web, store, &DOOR).unwrap());
         spawner.spawn(photo_and_sounds(web, store).unwrap());
-        crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO });
+        crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO, place: &TOWN });
     })
 }
 
@@ -101,7 +103,7 @@ async fn speakers(web: Web, store: &'static Store, desk: &'static Desk, stations
 
 #[embassy_executor::task]
 async fn outside(web: Web, store: &'static Store) {
-    boxed(|| house::outside::run(&web, store)).await
+    boxed(|| house::outside::run(&web, store, &TOWN)).await
 }
 
 #[embassy_executor::task]
