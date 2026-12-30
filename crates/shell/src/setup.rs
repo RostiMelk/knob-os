@@ -344,7 +344,7 @@ impl Setup {
             _ => {}
         }
         let moves = self.waits() || matches!(self.page, Some(Page::Starting | Page::Try(_)));
-        self.ball.step(dt) | self.card.step(dt) | self.seen.step(dt) | self.rows.tick(dt) | (moves && !s.system.calm) | matches!(self.page, Some(Page::Online))
+        self.ball.step(dt) | self.card.step(dt) | self.seen.step(dt) | self.rows.tick(dt) | (moves && !s.preferences.calm) | matches!(self.page, Some(Page::Online))
     }
 
     /// Nothing to do but wait.
@@ -450,7 +450,7 @@ impl Setup {
     /// Until there's a code.
     fn draw_ball(&self, l: &mut List, s: &Services) {
         let seen = self.ball.at.clamp(0.0, 1.0);
-        let t = if s.system.calm { 0 } else { self.now };
+        let t = if s.preferences.calm { 0 } else { self.now };
         // It gathers where the code will be.
         let r = (BALL_R * (0.85 + 0.15 * seen)) as i32;
         l.swarm(Swarm { x: W / 2, y: CODE_Y, r, t }, WHITE, (seen * 32.0) as u32);
@@ -468,7 +468,7 @@ impl Setup {
 
     /// Something going round the edge.
     fn draw_wait(&self, l: &mut List, s: &Services) {
-        if !s.system.calm {
+        if !s.preferences.calm {
             let start = self.now.wrapping_sub(self.since).wrapping_mul(52) as u16;
             l.arc(Arc { outer: 172 * 16, inner: 167 * 16, start, sweep: 9000, aside: (0, 0) }, WHITE, stage::SOFT);
         }
@@ -486,7 +486,7 @@ impl Setup {
         SKIP.draw(l, "", "Skip", None);
 
         // A fingertip shows how, over and over.
-        let t = match s.system.calm {
+        let t = match s.preferences.calm {
             true => 0.5,
             false => (self.now.wrapping_sub(self.since) % ROUND_MS) as f32 / ROUND_MS as f32,
         };

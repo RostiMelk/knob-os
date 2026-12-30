@@ -187,7 +187,7 @@ pub extern "C" fn knob_data(kind: u32) {
 /// Reduced motion.
 #[unsafe(no_mangle)]
 pub extern "C" fn knob_calm(on: bool) {
-    knob().shell.services.system.calm = on
+    knob().shell.services.preferences.calm = on
 }
 
 /// The app in front, by its place in `Module::ALL`.

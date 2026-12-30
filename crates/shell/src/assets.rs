@@ -45,7 +45,7 @@ pub fn app_icon(app: usize) -> Image {
 pub const BACK: &str = "\u{e000}";
 pub const CHECK: &str = "\u{e001}";
 pub const DOWNLOAD: &str = "\u{e002}";
-pub const HOUSE: &str = "\u{e003}";
+pub const LIGHT: &str = "\u{e003}";
 pub const MOTION: &str = "\u{e004}";
 pub const MUSIC: &str = "\u{e005}";
 pub const PLAY: &str = "\u{e006}";
@@ -60,6 +60,10 @@ pub const PERSON: &str = "\u{e00e}";
 pub const PREVIOUS: &str = "\u{e00f}";
 pub const NEXT: &str = "\u{e010}";
 pub const SOUND: &str = "\u{e011}";
+pub const BATTERY_LOW: &str = "\u{e012}";
+pub const BATTERY_MEDIUM: &str = "\u{e013}";
+pub const BATTERY_FULL: &str = "\u{e014}";
+pub const CHARGING: &str = "\u{e015}";
 
 pub const SUN: &str = "\u{e100}";
 pub const MOON: &str = "\u{e101}";

@@ -39,6 +39,8 @@ pub enum Action {
     /// Never mind: whatever was asked, or is being worked out, must not happen.
     Forget,
     Update,
+    /// Remember these.
+    Prefer(Preferences),
     /// Sound the timer in these rooms, a bit for each, on every speaker by
     /// itself: a speaker in a group can't be left to its group. If that fails,
     /// send `Event::Unheard`.
@@ -78,6 +80,9 @@ pub enum Event<'a> {
     /// No speaker took the timer's sound.
     Unheard,
     Wifi { name: &'a str, bars: u8 },
+    Power(Power),
+    /// What was remembered.
+    Preferences(Preferences),
     UpdateReady(&'a str),
     /// Percent written.
     Updating(u8),
@@ -365,14 +370,46 @@ pub struct System {
     /// A newer version, if there is one.
     pub update: Str<16>,
     pub progress: Option<u8>,
+    pub power: Power,
+}
+
+/// What it runs on.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Power {
+    Unknown,
+    Cable,
+    /// Percent left.
+    Battery(u8),
+}
+
+impl Power {
+    /// The battery is about to run out, at so many percent.
+    pub fn low(&self) -> Option<u8> {
+        match self {
+            Power::Battery(left @ 0..=15) => Some(*left),
+            _ => None,
+        }
+    }
+}
+
+/// How they like it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Preferences {
+    /// How bright the screen is with someone there, in percent.
+    pub light: u8,
     /// Things change place at once instead of moving there.
     pub calm: bool,
+}
+
+impl Preferences {
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false };
 }
 
 /// Something of the shell's that an app has a way to.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Place {
     Networks,
+    Speakers,
     Songs,
 }
 
@@ -388,6 +425,7 @@ pub struct Services {
     pub timer: Timer,
     pub assistant: Assistant,
     pub system: System,
+    pub preferences: Preferences,
     /// Until someone has told it, there's no clock.
     pub clock: Option<Clock>,
     pub weather: Option<Weather>,
@@ -425,7 +463,8 @@ impl Services {
             },
             timer: Timer { total: 0, left: 0, running: false, ringing: false, rang_at: 0, unheard: false, buzzed_at: 0 },
             assistant: Assistant { talk: Talk::Idle, level: 0, text: Str::new(), since: 0 },
-            system: System { wifi: Str::new(), bars: 0, update: Str::new(), progress: None, calm: false },
+            system: System { wifi: Str::new(), bars: 0, update: Str::new(), progress: None, power: Power::Unknown },
+            preferences: Preferences::DEFAULT,
             clock: None,
             weather: None,
             music: Music {
@@ -449,15 +488,20 @@ impl Services {
     }
 
     pub fn act(&mut self, a: Action) {
-        // Only the last volume matters, so a fast spin can't fill the queue.
+        // Only the last of these matters, so a fast spin can't fill the queue.
         let slot = self.actions.iter().position(|q| match (q, a) {
-            (Some(Action::Volume(_)), Action::Volume(_)) => true,
+            (Some(Action::Volume(_)), Action::Volume(_)) | (Some(Action::Prefer(_)), Action::Prefer(_)) => true,
             (Some(q), a) => *q == a,
             (None, _) => true,
         });
         if let Some(i) = slot {
             self.actions[i] = Some(a);
         }
+    }
+
+    pub fn prefer(&mut self, preferences: Preferences) {
+        self.preferences = preferences;
+        self.act(Action::Prefer(preferences));
     }
 
     /// The next thing for the host to do.
@@ -523,6 +567,8 @@ impl Services {
                 self.system.wifi = Str::from(name);
                 self.system.bars = bars;
             }
+            Event::Power(power) => self.system.power = power,
+            Event::Preferences(preferences) => self.preferences = preferences,
             Event::UpdateReady(version) => self.system.update = Str::from(version),
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
             Event::Time(clock) => self.clock = Some(Clock { told: now, ..clock }),

@@ -89,9 +89,10 @@ const IDLE_MS: u32 = 20_000;
 const PAUSED_MS: u32 = 60_000;
 /// And while they're busy with their phone because of what the knob shows.
 const PATIENT_MS: u32 = 180_000;
-/// How bright the screen is, in percent, with someone there and without.
-const BRIGHT: f32 = 80.0;
+/// How bright the screen is with nobody there, in percent, and at most how much
+/// of what it is otherwise.
 const DIM: f32 = 10.0;
+const DIM_SHARE: f32 = 0.5;
 /// How long after stopping the alarm a tap still belongs to that.
 const DEAF_MS: u32 = 500;
 /// How long the assistant's answer stays up, and how long it can take.
@@ -198,7 +199,7 @@ impl Shell {
             timer: timer::TimerSheet::new(),
             setup: setup::Setup::new(),
             idle: idle::Idle::new(),
-            light: Spring::new(BRIGHT, 5.0),
+            light: Spring::new(services::Preferences::DEFAULT.light as f32, 5.0),
             alarm: Spring::new(0.0, 22.0),
             stopped_at: None,
             touch: None,
@@ -295,7 +296,7 @@ impl Shell {
 
     /// How bright the screen should be, in percent.
     pub fn light(&self) -> u8 {
-        self.light.at as u8
+        (self.light.at + 0.5) as u8
     }
 
     fn clear_away(&mut self) {
@@ -344,6 +345,7 @@ impl Shell {
                 self.clear_away();
                 self.setup.choose(false, &mut self.services);
             }
+            Some(Place::Speakers) => self.sheet.open(Page::Speakers, &mut self.services),
             Some(Place::Songs) => self.sheet.open(Page::Songs, &mut self.services),
             None => {}
         }
@@ -543,7 +545,7 @@ impl Shell {
     /// not, the caller can sleep until the next input, event or second.
     pub fn tick(&mut self, now: u32) -> bool {
         let real = now.wrapping_sub(self.now).min(100);
-        let dt = if self.services.system.calm { SETTLE } else { real };
+        let dt = if self.services.preferences.calm { SETTLE } else { real };
         self.now = now;
         if let Some(t) = &mut self.touch
             && t.grip == Grip::Undecided
@@ -626,7 +628,7 @@ impl Shell {
         let around = self.plays() && self.launcher.away() < 0.95 && self.rise.at == 1.0;
         busy |= self.dial.tick(dt, around, self.launcher.is_gone(), &self.services);
         self.services.playback.turning = self.dial.turned;
-        if !busy && !self.hinted && !self.services.system.calm && now.wrapping_sub(self.used_at) > HINT_MS && self.view() == View::App {
+        if !busy && !self.hinted && !self.services.preferences.calm && now.wrapping_sub(self.used_at) > HINT_MS && self.view() == View::App {
             self.hinted = true;
             self.launcher.hop(self.front, &self.services);
             busy = true;
@@ -660,7 +662,10 @@ impl Shell {
             self.idle.vanish();
         }
         let lit = !left || s.timer.running || s.timer.ringing || self.setup.is_on();
-        self.light.to = if lit { BRIGHT } else { DIM };
+        let bright = s.preferences.light as f32;
+        self.light.to = if lit { bright } else { DIM.min(bright * DIM_SHARE) };
+        // There at once for a hand, and off again unnoticed.
+        self.light.rate = if lit { 30.0 } else { 5.0 };
         self.light.step(dt) | self.idle.tick(dt, rests, covered, &self.services)
     }
 
@@ -770,7 +775,7 @@ impl Shell {
         let top = ((1.0 - a) * H as f32) as i32;
         l.frost(top, stage::SHEET_RADIUS, LIGHT);
         l.offset.1 = top;
-        let calm = self.services.system.calm;
+        let calm = self.services.preferences.calm;
         let since = if calm { 0 } else { self.now.wrapping_sub(self.services.timer.rang_at) };
         let pulse = (gfx::trig::cos(since.wrapping_mul(65) as u16) + 16384) >> 11;
         stage::ticks(l, 60.0, stage::ORANGE, 16 + pulse as u32);

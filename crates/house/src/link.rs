@@ -5,8 +5,9 @@ use alloc::vec::Vec;
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
+use embassy_sync::signal::Signal;
 use shell::gfx::Image;
-use shell::services::{Account, Clock, Cover, Listed, MAX_LISTS, MAX_SONGS, Source, State, Weather};
+use shell::services::{Account, Clock, Cover, Listed, MAX_LISTS, MAX_SONGS, Power, Preferences, Source, State, Weather};
 use shell::{Access, Action, Event, Haptic, MAX_NETWORKS, Network, Own, Progress, Shell};
 use shell::gfx::Code;
 
@@ -25,6 +26,8 @@ pub enum News {
     SetTimer(u32),
     Unheard,
     Wifi { name: String, bars: u8 },
+    Power(Power),
+    Preferences(Preferences),
     UpdateReady(String),
     Updating(u8),
     Networks(Vec<Around>),
@@ -63,6 +66,7 @@ pub enum Wanted {
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
 static WANTED: Channel<CriticalSectionRawMutex, Wanted, 4> = Channel::new();
 static ASKED: Channel<CriticalSectionRawMutex, Action, 16> = Channel::new();
+static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
 
 /// Tells the interface. Waits only while it's far behind.
 pub async fn tell(news: News) {
@@ -83,6 +87,11 @@ pub async fn asked() -> Action {
 /// What the interface wants of the network next.
 pub async fn wanted() -> Wanted {
     WANTED.receive().await
+}
+
+/// How they like it now.
+pub async fn preferred() -> Preferences {
+    PREFERRED.wait().await
 }
 
 /// The interface's end.
@@ -112,6 +121,7 @@ impl Front {
                 Action::Look(false) => _ = WANTED.try_send(Wanted::Leave),
                 Action::Join(i) => _ = WANTED.try_send(Wanted::Join(i as usize)),
                 _ if self.hands_off => {}
+                Action::Prefer(preferences) => PREFERRED.signal(preferences),
                 // The network isn't keeping up, and there's nothing better to
                 // do with it than drop it.
                 other => _ = ASKED.try_send(other),
@@ -150,6 +160,8 @@ fn deliver(shell: &mut Shell, news: News) {
         News::SetTimer(seconds) => Event::SetTimer(*seconds),
         News::Unheard => Event::Unheard,
         News::Wifi { name, bars } => Event::Wifi { name, bars: *bars },
+        News::Power(power) => Event::Power(*power),
+        News::Preferences(preferences) => Event::Preferences(*preferences),
         News::UpdateReady(version) => Event::UpdateReady(version),
         News::Updating(percent) => Event::Updating(*percent),
         News::Welcome { code, name, key } => Event::Welcome(Own { code, name, key }),

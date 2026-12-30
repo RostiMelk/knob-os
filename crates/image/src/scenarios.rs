@@ -31,7 +31,7 @@ impl Scenario {
 
     pub fn start<H: Host>(&self, k: &mut Knob<H>) {
         k.home.pretend().use_data(self.data);
-        k.shell.services.system.calm = self.calm;
+        k.shell.services.preferences.calm = self.calm;
         k.shell.set_modules(Modules::from_bits(self.modules));
         k.open(self.app);
     }
@@ -172,7 +172,11 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "settings", modules: ALL, data: 0, calm: false, leap: (0, 0), app: SETTINGS, ms: 3200, from: 300, shots: &[250, 1200, 3100],
-        input: &[(300, RIGHT), (700, (1, 180, 160)), (760, UP), (1400, (1, 232, 246)), (1460, UP)],
+        input: &[(300, RIGHT), (700, (1, 180, 276)), (760, UP), (1400, (1, 232, 246)), (1460, UP)],
+    },
+    Scenario {
+        name: "settings-light", modules: ALL, data: 0, calm: false, leap: (0, 0), app: SETTINGS, ms: 3600, from: 300, shots: &[1200, 3500],
+        input: &[(400, (1, 180, 218)), (460, UP), (900, LEFT), (960, LEFT), (1020, LEFT), (1500, PRESS), (1560, UP), (2000, SPIN)],
     },
     Scenario {
         name: "radio-swipe", modules: ALL, data: 0, calm: false, leap: (0, 0), app: RADIO, ms: 2600, from: 1200, shots: &[1296, 2500],

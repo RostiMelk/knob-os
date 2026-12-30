@@ -27,10 +27,11 @@ struct Glyph {
 }
 
 /// The shell's own icons, in the order of `shell::assets`.
-const ICONS: [&str; 18] = [
-    "arrow-left", "check", "download", "house", "motion", "music", "play", "ring", "speaker",
+const ICONS: [&str; 22] = [
+    "arrow-left", "check", "download", "sun-medium", "motion", "music", "play", "ring", "speaker",
     "wifi", "x", "wifi-high", "wifi-low", "list-music",
     "user-round", "skip-back", "skip-forward", "audio-lines",
+    "battery-low", "battery-medium", "battery-full", "battery-charging",
 ];
 
 /// And the ones that say what it's like outside.

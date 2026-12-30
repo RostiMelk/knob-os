@@ -176,6 +176,15 @@ pub fn on_way(x: i32, y: i32, s: &Services, ways: &[Way]) -> Option<usize> {
     None
 }
 
+/// The icon for a battery with so many percent left.
+pub fn battery(left: u8) -> &'static str {
+    match left {
+        0..=33 => assets::BATTERY_LOW,
+        34..=66 => assets::BATTERY_MEDIUM,
+        _ => assets::BATTERY_FULL,
+    }
+}
+
 /// At the bottom of every app: swipe up from here for the others.
 /// It follows the glass, `r` px from the middle.
 pub fn bar(l: &mut List, r: i32, shown: f32) {

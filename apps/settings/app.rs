@@ -1,18 +1,44 @@
 use gfx::{List, W};
 
 use crate::app::App;
-use crate::services::{Action, Place, Services};
+use crate::services::{Action, Haptic, Place, Power, Preferences, Services};
 use crate::stage::{self, End, Row, Rows};
 use crate::text::Str;
 use crate::{Swipe, WHITE, assets};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const ROWS: usize = 4;
+/// How many rows are on screen at once.
+const FIT: usize = 4;
+
+/// A detent, in percent of the light.
+const STEP: i32 = 5;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Item {
+    Wifi,
+    Battery,
+    Light,
+    Software,
+    Speakers,
+    Motion,
+}
+
+/// What there is to see on this knob, in this house.
+fn items(s: &Services) -> impl Iterator<Item = Item> {
+    use Item::*;
+    let there = |i: &Item| match i {
+        Battery => s.system.power != Power::Unknown,
+        Speakers => s.has_rooms(),
+        _ => true,
+    };
+    [Wifi, Battery, Light, Software, Speakers, Motion].into_iter().filter(there)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     List,
+    Light,
     /// There's an update; it asks first.
     Offer,
     Update,
@@ -25,31 +51,52 @@ pub struct AppMain {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, ROWS) }
+        AppMain { page: Page::List, rows: Rows::new(102, FIT) }
     }
 
-    fn row(i: usize, s: &Services) -> Row<'static> {
-        let (icon, name, line) = match i {
-            0 => {
-                let name = s.system.wifi.as_str();
-                (assets::WIFI, "Wi-Fi", Str::from(if name.is_empty() { "Not connected" } else { name }))
-            }
-            1 if s.system.update.is_empty() => (assets::DOWNLOAD, "Software", Str::from("Up to date")),
-            1 => {
-                let mut value = Str::from(s.system.update.as_str());
-                if let Some(percent) = s.system.progress {
-                    value.clear();
-                    value.number(percent as u32);
-                    value.push("%");
-                }
-                (assets::DOWNLOAD, "Update", value)
-            }
-            2 => (assets::MOTION, "Motion", Str::from(if s.system.calm { "Reduced" } else { "Full" })),
-            _ => {
-                (assets::HOUSE, "Version", Str::from(VERSION))
-            }
+    fn row(item: Item, s: &Services) -> Row<'static> {
+        let percent = |n: u8| {
+            let mut out = Str::new();
+            out.number(n as u32);
+            out.push("%");
+            out
         };
-        Row { icon, name, end: End::Value(line) }
+        let (icon, name, value) = match item {
+            Item::Wifi => {
+                let icon = match s.system.bars {
+                    1 => assets::WIFI_WEAK,
+                    2 => assets::WIFI_FAIR,
+                    _ => assets::WIFI,
+                };
+                let name = s.system.wifi.as_str();
+                (icon, "Wi-Fi", Str::from(if name.is_empty() { "Not connected" } else { name }))
+            }
+            Item::Battery => match s.system.power {
+                Power::Battery(left) => (stage::battery(left), "Battery", percent(left)),
+                _ => (assets::CHARGING, "Battery", Str::from("Plugged in")),
+            },
+            Item::Light => (assets::LIGHT, "Brightness", percent(s.preferences.light)),
+            Item::Software if s.system.update.is_empty() => (assets::DOWNLOAD, "Software", Str::from(VERSION)),
+            Item::Software => {
+                let update = || Str::from(s.system.update.as_str());
+                (assets::DOWNLOAD, "Update", s.system.progress.map_or_else(update, percent))
+            }
+            Item::Speakers => (assets::SPEAKER, "Speakers", s.group_label(120)),
+            Item::Motion => (assets::MOTION, "Motion", Str::from(if s.preferences.calm { "Reduced" } else { "Full" })),
+        };
+        Row { icon, name, end: End::Value(value) }
+    }
+
+    fn choose(&mut self, item: Item, s: &mut Services) {
+        match item {
+            Item::Wifi => s.go = Some(Place::Networks),
+            Item::Speakers => s.go = Some(Place::Speakers),
+            Item::Light => self.page = Page::Light,
+            Item::Motion => s.prefer(Preferences { calm: !s.preferences.calm, ..s.preferences }),
+            Item::Software if s.system.progress.is_some() => self.page = Page::Update,
+            Item::Software if !s.system.update.is_empty() => self.page = Page::Offer,
+            Item::Software | Item::Battery => {}
+        }
     }
 }
 
@@ -59,48 +106,45 @@ impl App for AppMain {
     }
 
     fn turn(&mut self, by: i32, s: &mut Services) -> bool {
-        if self.page == Page::List {
-            self.rows.turn(by, ROWS, s);
+        match self.page {
+            Page::List => self.rows.turn(by, items(s).count(), s),
+            Page::Light => {
+                let light = (s.preferences.light as i32 + by * STEP).clamp(STEP, 100) as u8;
+                if light != s.preferences.light {
+                    s.prefer(Preferences { light, ..s.preferences });
+                    s.act(Action::Haptic(Haptic::Tick));
+                }
+            }
+            Page::Offer | Page::Update => {}
         }
         true
     }
 
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
-        let row = match self.page {
-            Page::List => match self.rows.tap(y, ROWS) {
-                Some(row) => row,
-                None => return,
-            },
-            _ => 0,
-        };
-        self.page = match (self.page, row) {
-            (Page::List, 0) => {
-                s.go = Some(Place::Networks);
-                Page::List
+        match self.page {
+            Page::List => {
+                let row = self.rows.tap(y, items(s).count());
+                if let Some(item) = row.and_then(|i| items(s).nth(i)) {
+                    self.choose(item, s);
+                }
             }
-            (Page::List, 1) if s.system.progress.is_some() => Page::Update,
-            (Page::List, 1) if !s.system.update.is_empty() => Page::Offer,
-            (Page::Offer, _) if !stage::LEFT.holds(x, y) && !stage::RIGHT.holds(x, y) => Page::Offer,
-            (Page::Offer, _) if stage::RIGHT.holds(x, y) => {
+            Page::Light => self.page = Page::List,
+            Page::Offer if stage::RIGHT.holds(x, y) => {
                 s.system.progress = Some(0);
                 s.act(Action::Update);
-                Page::Update
+                self.page = Page::Update;
             }
-            (Page::List, 2) => {
-                s.system.calm ^= true;
-                Page::List
-            }
-            (Page::Update, _) => Page::Update,
-            _ => Page::List,
-        };
+            Page::Offer if stage::LEFT.holds(x, y) => self.page = Page::List,
+            Page::Offer | Page::Update => {}
+        }
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
-        if self.page == Page::Update { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
+        if matches!(self.page, Page::Light | Page::Update) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
     }
 
     fn swipe(&mut self, to: Swipe, _s: &mut Services) -> bool {
-        let back = self.page == Page::Offer && to == Swipe::Right;
+        let back = matches!(self.page, Page::Offer | Page::Light) && to == Swipe::Right;
         if back {
             self.page = Page::List;
         }
@@ -117,7 +161,13 @@ impl App for AppMain {
                 out.push("%");
             }
             None if !s.system.update.is_empty() => out.push("Update ready"),
-            None => {}
+            None => {
+                if let Power::Battery(left) = s.system.power {
+                    out.push("Battery ");
+                    out.number(left as u32);
+                    out.push("%");
+                }
+            }
         }
         out
     }
@@ -130,7 +180,13 @@ impl App for AppMain {
         match self.page {
             Page::List => {
                 stage::line(l, 46, assets::TEXT_22, "Settings", WHITE, 32);
-                self.rows.draw(l, ROWS, |i| AppMain::row(i, s));
+                self.rows.draw(l, items(s).count(), |i| AppMain::row(items(s).nth(i).unwrap_or(Item::Motion), s));
+            }
+            Page::Light => {
+                let light = s.preferences.light as u32;
+                stage::ticks(l, light as f32 * 0.6, WHITE, 32);
+                big_percent(l, light);
+                stage::line(l, 231, assets::TEXT_16, "Brightness", WHITE, stage::QUIET);
             }
             Page::Offer => {
                 stage::icon(l, W / 2, 84, assets::ICONS_38, assets::DOWNLOAD, WHITE, 32);
@@ -143,13 +199,17 @@ impl App for AppMain {
             Page::Update => {
                 let percent = s.system.progress.unwrap_or(0) as u32;
                 stage::ticks(l, percent as f32 * 0.6, stage::GREEN, 32);
-                let mut n = Str::<8>::new();
-                n.number(percent);
-                n.push("%");
-                stage::line(l, stage::CLOCK_Y, assets::DIGITS_84, n.as_str(), WHITE, 32);
+                big_percent(l, percent);
                 let line = if percent < 100 { "Updating, keep it plugged in" } else { "Restarting" };
                 stage::line(l, 231, assets::TEXT_16, line, WHITE, stage::QUIET);
             }
         }
     }
+}
+
+fn big_percent(l: &mut List, percent: u32) {
+    let mut n = Str::<8>::new();
+    n.number(percent);
+    n.push("%");
+    stage::line(l, stage::CLOCK_Y, assets::DIGITS_84, n.as_str(), WHITE, 32);
 }

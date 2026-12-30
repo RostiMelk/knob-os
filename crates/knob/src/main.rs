@@ -10,6 +10,7 @@ mod hand;
 mod net;
 mod panel;
 mod panel_init;
+mod power;
 mod room;
 mod serve;
 mod setup;
@@ -77,5 +78,5 @@ fn main() -> ! {
     core::mem::forget(running);
 
     esp_rtos::start(SystemTimer::new(p.SYSTIMER).alarm0);
-    net::run(p.WIFI, store)
+    net::run(p.WIFI, store, power::Gauge::new(p.ADC1, p.GPIO1))
 }

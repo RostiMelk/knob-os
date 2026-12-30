@@ -8,7 +8,7 @@ use gfx::kernels::mix;
 use gfx::{Align, H, List, Rect, W, rgb, trig};
 
 use crate::anim::{Spring, fade};
-use crate::assets::{self, DEGREES, NUMERALS, SKY_26, TEXT_16, TEXT_22};
+use crate::assets::{self, DEGREES, ICONS_18, NUMERALS, SKY_26, TEXT_16, TEXT_22};
 use crate::services::{Services, Sky, Weather};
 use crate::stage::{self, PLAIN};
 use crate::text::Str;
@@ -344,6 +344,16 @@ impl Idle {
             // Between the 9 and the 6.
             at(l, MID + 88);
             l.text_at(MID - 88, MID + 88 - TEXT_16.line_height() / 2, Align::Center, TEXT_16, date.as_str(), ink, 32);
+        }
+        if let Some(left) = s.system.power.low() {
+            let mut text = Str::<8>::new();
+            text.number(left as u32);
+            text.push("%");
+            let x = MID + 88 - (24 + TEXT_16.measure(text.as_str())) / 2;
+            // Between the 3 and the 6.
+            at(l, MID + 88);
+            l.text_at(x, MID + 88 - ICONS_18.line_height() / 2, Align::Left, ICONS_18, stage::battery(left), ink, 32);
+            l.text_at(x + 24, MID + 88 - TEXT_16.line_height() / 2, Align::Left, TEXT_16, text.as_str(), ink, 32);
         }
         at(l, MID);
         // Whatever the hands move past is drawn again, so they only move once

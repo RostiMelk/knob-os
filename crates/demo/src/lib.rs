@@ -3,7 +3,7 @@
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
 use shell::assets::{LIKED_SONGS, STATIONS};
-use shell::services::{Account, Clock, Cover, first_song, Listed, MAX_SONGS, Sky, Source, State, Weather};
+use shell::services::{Account, Clock, Cover, first_song, Listed, MAX_SONGS, Power, Sky, Source, State, Weather};
 use shell::gfx::{Code, H, Image, W};
 use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell, THUMB};
 
@@ -240,6 +240,7 @@ impl Home {
             match self.data {
                 Data::Normal | Data::Stranger => {
                     shell.event(Event::Wifi { name: "Home", bars: 3 });
+                    shell.event(Event::Power(Power::Battery(76)));
                     shell.event(Event::Rooms(&ROOMS, 1));
                     shell.event(Event::UpdateReady("0.2.0"));
                     shell.event(Event::Time(time(13, 9, 36, 1, 30)));
@@ -247,6 +248,7 @@ impl Home {
                 }
                 Data::Crowded => {
                     shell.event(Event::Wifi { name: "The neighbors\u{2019} guest network", bars: 1 });
+                    shell.event(Event::Power(Power::Battery(8)));
                     shell.event(Event::Rooms(&MANY_ROOMS, 0b111111));
                     shell.event(Event::UpdateReady("10.20.30-beta.4"));
                     shell.event(Event::Time(time(22, 47, 5, 2, 28)));
@@ -393,7 +395,7 @@ impl Home {
                 self.loading_until = Some(now + 600);
                 shell.event(Event::Queue { at: 0, of: self.queued() });
             }
-            Action::Ring(_) | Action::Hush | Action::Pause | Action::Resume | Action::Volume(_) | Action::Group(_) => {}
+            Action::Ring(_) | Action::Hush | Action::Pause | Action::Resume | Action::Volume(_) | Action::Group(_) | Action::Prefer(_) => {}
             Action::Room(i) => shell.event(Event::Rooms(&ROOMS, 1 << i)),
             Action::Look(on) => self.setup = on.then_some((now, LOOKING, 0)),
             Action::Join(i) => {

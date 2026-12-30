@@ -1,4 +1,4 @@
-use shell::services::{Account, Clock, Listed, MAX_SONGS, Sky, first_song, Source, State, Weather};
+use shell::services::{Account, Clock, Listed, MAX_SONGS, Power, Sky, first_song, Source, State, Weather};
 use shell::gfx::list::Shape;
 use shell::gfx::{Code, List, Rect};
 use shell::{Access, Action, Event, Input, Module, Modules, Network, Own, Progress, Shell, View};
@@ -209,7 +209,7 @@ fn a_fast_spin_sends_only_the_last_volume() {
 #[test]
 fn reduced_motion_settles_in_one_frame() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
-    h.shell.services.system.calm = true;
+    h.shell.services.preferences.calm = true;
     h.shell.input(Input::Turn(3));
     h.shell.tick(h.now + 16);
     assert!(!h.shell.tick(h.now + 32));
@@ -447,10 +447,10 @@ fn a_swipe_goes_through_the_apps_like_the_knob_does() {
 fn an_update_asks_first() {
     let mut h = Hand::new("");
     h.shell.event(Event::UpdateReady("9.9.9"));
-    h.tap_at(180, 160);
+    h.tap_at(180, 218);
     assert_eq!(h.actions(), []);
     h.tap_at(128, 246);
-    h.tap_at(180, 160);
+    h.tap_at(180, 218);
     h.tap_at(232, 246);
     assert_eq!(h.actions(), [Action::Update]);
 }
@@ -1018,4 +1018,36 @@ fn a_speaker_without_spotify_says_what_to_do() {
     h.actions();
     h.tap();
     assert_eq!(h.actions(), [Action::PlayList(0)], "it can be tried again");
+}
+
+#[test]
+fn turning_sets_how_bright_it_is_and_it_shows_at_once() {
+    let mut h = Hand::new("radio");
+    h.shell.open(Module::Settings);
+    h.shell.event(Event::Power(Power::Battery(50)));
+    h.wait(300);
+    h.tap_at(180, 218);
+    h.shell.input(Input::Turn(-3));
+    h.wait(300);
+    assert_eq!(h.shell.light(), 65);
+    let Some(Action::Prefer(p)) = h.actions().pop() else { panic!() };
+    assert_eq!(p.light, 65);
+    h.shell.input(Input::Turn(-100));
+    h.wait(300);
+    assert_eq!(h.shell.light(), 5, "never off");
+    // Left alone it's darker still.
+    h.wait(30_000);
+    assert!(h.shell.light() < 5);
+}
+
+#[test]
+fn without_a_reading_there_is_no_battery_in_the_list() {
+    let mut h = Hand::new("timer");
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    // Second is what's bright, then.
+    h.tap_at(180, 160);
+    h.shell.input(Input::Turn(1));
+    h.wait(300);
+    assert_eq!(h.shell.light(), 85);
 }

@@ -20,6 +20,7 @@ use mbedtls_rs::{Certificate, Tls};
 use shell::assets::STATIONS;
 use static_cell::StaticCell;
 
+use crate::power::{self, Gauge};
 use crate::store::{Network, Store};
 use crate::setup::{End, choose};
 use crate::web::{Web, roots};
@@ -28,7 +29,7 @@ use crate::serve::{chime_at, serve};
 /// How many connections and the like there can be at once.
 const SOCKETS: usize = 18;
 
-pub fn run(wifi: WIFI<'static>, store: Store) -> ! {
+pub fn run(wifi: WIFI<'static>, store: Store, gauge: Gauge) -> ! {
     static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
     static RESOURCES: StaticCell<StackResources<SOCKETS>> = StaticCell::new();
 
@@ -53,6 +54,8 @@ pub fn run(wifi: WIFI<'static>, store: Store) -> ! {
     let (stack, runner) =
         embassy_net::new(Interface::station(), NetConfig::dhcpv4(Default::default()), RESOURCES.init(StackResources::new()), seed);
     EXECUTOR.init(esp_rtos::embassy::Executor::new()).run(|spawner: Spawner| {
+        spawner.spawn(preferences(store).unwrap());
+        spawner.spawn(power::watch(gauge).unwrap());
         spawner.spawn(packets(runner).unwrap());
         let mac = crate::setup::start(spawner, seed ^ 1);
         spawner.spawn(connection(controller, stack, store, mac).unwrap());
@@ -70,6 +73,11 @@ pub fn run(wifi: WIFI<'static>, store: Store) -> ! {
 #[embassy_executor::task]
 async fn packets(mut runner: Runner<'static, Interface>) {
     runner.run().await
+}
+
+#[embassy_executor::task]
+async fn preferences(store: &'static Store) {
+    house::preferences::run(store).await
 }
 
 // These keep a lot while they wait. Boxed, that isn't on the chip, where every
