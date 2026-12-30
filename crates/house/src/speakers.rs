@@ -8,6 +8,7 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
+use shell::Station;
 
 use crate::Memory;
 use crate::covers::Covers;
@@ -16,13 +17,13 @@ use crate::net::Net;
 use crate::sonos::Sonos;
 use crate::spotify::Desk;
 
-pub async fn run<N: Net, M: Memory>(net: &N, memory: M, spotify: &Desk) {
+pub async fn run<N: Net, M: Memory>(net: &N, memory: M, spotify: &Desk, stations: &'static [Station]) {
     let wanted = Signal::<NoopRawMutex, String>::new();
     let got = Signal::<NoopRawMutex, _>::new();
     let leafed = Signal::<NoopRawMutex, _>::new();
     let speakers = async {
         let playlist = |id| spotify.start(id);
-        let mut sonos = Sonos::new(net, memory, &playlist);
+        let mut sonos = Sonos::new(net, memory, &playlist, stations);
         loop {
             let now = Instant::now().as_millis();
             let due = Timer::after(Duration::from_millis(sonos.due().saturating_sub(now)));

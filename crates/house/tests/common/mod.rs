@@ -12,6 +12,7 @@ use house::net::{Answer, Ask, Net, Trouble};
 use house::sonos::{Kind, LIKED, Playable, Sonos};
 use house::{Key, Memory, xml};
 use shell::Order;
+use shell::assets::STATIONS;
 
 pub struct Speaker {
     pub id: &'static str,
@@ -252,7 +253,7 @@ pub struct Try<'a> {
 
 impl<'a> Try<'a> {
     pub fn new(home: &'a Household, notes: &'a Notes) -> Try<'a> {
-        let sonos = Sonos::new(home, notes, &playlist);
+        let sonos = Sonos::new(home, notes, &playlist, STATIONS);
         Try { home, sonos, now: 0 }
     }
 

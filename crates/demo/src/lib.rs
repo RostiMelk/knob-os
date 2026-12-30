@@ -2,7 +2,7 @@
 //! Answers the shell's `Action`s the way a home would, on a fixed script.
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
-use shell::assets::{LIKED_SONGS, STATIONS};
+use shell::assets::LIKED_SONGS;
 use shell::knob::Host;
 use shell::gfx::{Code, H, Image, W, pixels};
 use shell::{
@@ -404,7 +404,8 @@ impl Home {
                     shell.event(Event::Reply(talk.reply));
                 }
                 Outcome::Station(i) => {
-                    let title = STATIONS[i].name;
+                    let i = i % shell.services.stations.len();
+                    let title = shell.services.stations[i].name;
                     shell.event(Event::Track { source: Source::Station(i), title, by: "", art: None, state: State::Playing });
                     shell.event(Event::Reply(talk.reply));
                 }

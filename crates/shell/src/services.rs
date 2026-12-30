@@ -4,6 +4,7 @@ use gfx::Image;
 
 use crate::app::{Ability, Module, Modules, Shows};
 use crate::assets::{STATIONS, TEXT_16};
+use crate::stations::Station;
 use crate::color::{average, tint};
 use crate::host::*;
 use crate::stage::PLAIN;
@@ -79,7 +80,7 @@ impl Playback {
         self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify)
     }
 
-    fn turn(&mut self, state: State, now: u32) {
+    fn turn(&mut self, state: State, now: u32, stations: &[Station]) {
         let was_on = self.state.is_on();
         self.state = state;
         if state == State::Stopped {
@@ -91,13 +92,13 @@ impl Playback {
             self.quiet_since = now;
         }
         if self.state.is_on() || now.wrapping_sub(self.quiet_since) <= LINGER_MS {
-            self.tint = self.shade();
+            self.tint = self.shade(stations);
         }
     }
 
-    fn shade(&self) -> u16 {
+    fn shade(&self, stations: &[Station]) -> u16 {
         match (self.source, self.art) {
-            (Source::Station(i), _) => STATIONS[i].color,
+            (Source::Station(i), _) => stations[i].color,
             (_, Some(art)) => tint(&art),
             _ => PLAIN,
         }
@@ -173,6 +174,8 @@ const LINGER_MS: u32 = 5 * 60_000;
 
 pub struct Services {
     pub modules: Modules,
+    /// Never none.
+    pub stations: &'static [Station],
     pub playback: Playback,
     pub timer: Timer,
     pub assistant: Assistant,
@@ -197,6 +200,7 @@ impl Services {
     pub const fn new(modules: Modules) -> Services {
         Services {
             modules,
+            stations: STATIONS,
             playback: Playback {
                 state: State::Stopped,
                 source: Source::Nothing,
@@ -273,9 +277,19 @@ impl Services {
     }
 
     pub(crate) fn event(&mut self, e: Event) {
-        let now = self.now;
+        let (now, stations) = (self.now, self.stations);
         let p = &mut self.playback;
         match e {
+            Event::Stations(all) => {
+                self.stations = all;
+                // Whatever is on could be in another place now.
+                if matches!(p.source, Source::Station(_)) {
+                    p.turn(State::Stopped, now, all);
+                }
+                if self.preferences.station as usize >= all.len() {
+                    self.preferences.station = 0;
+                }
+            }
             Event::Rooms(names, group) => {
                 p.room_count = names.len().min(MAX_ROOMS);
                 for (room, name) in p.rooms.iter_mut().zip(names) {
@@ -284,12 +298,12 @@ impl Services {
                 p.group = group;
             }
             Event::Volume(v) => p.volume = v.min(100),
-            Event::State(state) => p.turn(state, now),
+            Event::State(state) => p.turn(state, now, stations),
             Event::Track { source, title, by, art, state }
                 if p.source == source && p.title.as_str() == Str::<96>::from(title).as_str() && p.by.as_str() == Str::<96>::from(by).as_str() =>
             {
                 p.art = art;
-                p.turn(state, now);
+                p.turn(state, now, stations);
             }
             Event::Track { source, title, by, art, state } => {
                 p.source = source;
@@ -297,7 +311,7 @@ impl Services {
                 p.by = Str::from(by);
                 p.art = art;
                 p.songs = p.songs.wrapping_add(1);
-                p.turn(state, now);
+                p.turn(state, now, stations);
             }
             Event::Level(v) => self.assistant.level = v,
             Event::Heard(text) => self.assistant.text = Str::from(text),
@@ -344,7 +358,7 @@ impl Services {
                     song.cover = Some(cover);
                 }
             }
-            Event::Refused => p.turn(State::Stopped, now),
+            Event::Refused => p.turn(State::Stopped, now, stations),
             Event::Weather(Some(w)) => {
                 match w.image {
                     // It would come out the same.
@@ -437,7 +451,7 @@ impl Services {
     }
 
     pub fn play_station(&mut self, i: usize) {
-        self.expect(Source::Station(i), STATIONS[i].name, "", None);
+        self.expect(Source::Station(i), self.stations[i].name, "", None);
         self.act(Order::PlayStation(i));
     }
 
@@ -465,11 +479,11 @@ impl Services {
         match self.playback.state {
             State::Stopped => {}
             State::Paused => {
-                self.playback.turn(State::Playing, self.now);
+                self.playback.turn(State::Playing, self.now, self.stations);
                 self.act(Order::Resume);
             }
             _ => {
-                self.playback.turn(State::Paused, self.now);
+                self.playback.turn(State::Paused, self.now, self.stations);
                 self.act(Order::Pause);
             }
         }

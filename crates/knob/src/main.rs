@@ -40,10 +40,10 @@ fn main() -> ! {
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
     esp_alloc::heap_allocator!(size: 8 * 1024);
 
-    let (store, modules) = store::Store::open(chip.flash);
+    let (store, modules, stations) = store::Store::open(chip.flash);
     let parts = ui::Parts { light, screen, ring, skin, cable, timers };
     knob::on_second_core(chip.cores, move || ui::run(parts, modules));
     esp_rtos::start(SystemTimer::new(system.timer).alarm0);
     house::aside::at(aside::aside);
-    net::run(chip.wifi, store, power::Gauge::new(battery))
+    net::run(chip.wifi, store, stations, power::Gauge::new(battery))
 }

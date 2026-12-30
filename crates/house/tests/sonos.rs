@@ -312,7 +312,7 @@ fn now(uri: &str, about: &str) -> Now {
         escape(about),
         escape(uri)
     );
-    Now::parse(&answer, "10.0.0.1:1400".parse().unwrap())
+    Now::parse(&answer, "10.0.0.1:1400".parse().unwrap(), STATIONS)
 }
 
 #[test]

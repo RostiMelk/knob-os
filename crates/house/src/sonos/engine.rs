@@ -4,9 +4,8 @@ use alloc::vec::Vec;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_time::Duration;
-use shell::assets::STATIONS;
 use shell::gfx::Image;
-use shell::{Event, MAX_ROOMS, MAX_SONGS, Order, Source, State, first_song};
+use shell::{Event, MAX_ROOMS, MAX_SONGS, Order, Source, State, Station, first_song};
 
 use super::household::{self, Member};
 use super::track::{Now, Player, songs, station_uri};
@@ -66,6 +65,7 @@ struct Clip {
 /// and what it's told can't cross.
 pub struct Sonos<'a, N, M> {
     net: &'a N,
+    stations: &'static [Station],
     memory: M,
     playlist: &'a dyn Fn(u32) -> Option<Playable>,
     members: Vec<Member>,
@@ -111,9 +111,10 @@ pub struct Sonos<'a, N, M> {
 }
 
 impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
-    pub fn new(net: &'a N, memory: M, playlist: &'a dyn Fn(u32) -> Option<Playable>) -> Self {
+    pub fn new(net: &'a N, memory: M, playlist: &'a dyn Fn(u32) -> Option<Playable>, stations: &'static [Station]) -> Self {
         Sonos {
             net,
+            stations,
             playlist,
             members: Vec::new(),
             rooms: Vec::new(),
@@ -238,7 +239,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         match order {
             Order::PlayStation(i) => {
                 self.go_home();
-                match self.set_uri(&station_uri(STATIONS[i].url)).await {
+                match self.set_uri(&station_uri(self.stations[i].url)).await {
                     Ok(_) => self.play().await,
                     Err(_) => self.fail(order),
                 }
@@ -389,7 +390,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             return false;
         }
         let Ok(position) = call(self.net, lead.at, &TRANSPORT, "GetPositionInfo", "", SOON).await else { return false };
-        matches!(Now::parse(&position, lead.at).source, Source::Station(_) | Source::Spotify)
+        matches!(Now::parse(&position, lead.at, self.stations).source, Source::Station(_) | Source::Spotify)
     }
 
     /// Who runs the group a room is in.
@@ -644,7 +645,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             self.news.push(Event::Volume(self.volume).into());
         }
         let at = self.lead.as_ref().map(|l| l.at).unwrap();
-        let track = Now::parse(&position, at);
+        let track = Now::parse(&position, at, self.stations);
         let state = match player {
             Player::Playing => State::Playing,
             Player::Changing => State::Loading,

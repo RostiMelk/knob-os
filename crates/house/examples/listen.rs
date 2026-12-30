@@ -19,6 +19,7 @@ use house::net::{Answer, Ask, Net, Trouble};
 use house::sonos::Sonos;
 use house::{Key, Memory};
 use shell::Event;
+use shell::assets::STATIONS;
 
 struct Curl;
 
@@ -74,7 +75,7 @@ fn main() {
     if let Some(ip) = std::env::args().nth(1) {
         notes.set(Key::Speaker, &ip);
     }
-    let mut sonos = Sonos::new(&Curl, notes, &|_| None);
+    let mut sonos = Sonos::new(&Curl, notes, &|_| None, STATIONS);
     let start = Instant::now();
     while start.elapsed().as_secs() < 5 {
         block_on(sonos.tick(start.elapsed().as_millis() as u64));

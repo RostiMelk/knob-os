@@ -142,11 +142,23 @@ fn main() {
         .collect();
     save("apps.json", serde_json::to_vec_pretty(&page).unwrap());
 
-    let mut stations: Vec<_> = fs::read_dir(root.join("assets/stations")).unwrap().map(|f| f.unwrap().path()).collect();
-    stations.sort();
-    for path in stations {
-        save(&format!("{}.565", path.file_stem().unwrap().to_str().unwrap()), logo(&path));
+    let folder = root.join("assets/stations");
+    let mut stations: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(folder.join("stations.json")).unwrap()).unwrap();
+    let mut listed = String::from("[\n");
+    for station in &mut stations {
+        let part = |name: &str| station[name].as_str().unwrap().to_string();
+        let (name, url, file, color) = (part("name"), part("url"), part("logo"), part("color"));
+        let path = folder.join(format!("{file}.png"));
+        save(&format!("{file}.565"), logo(&path));
+        listed += &format!(
+            "    Station {{ name: {name:?}, url: {url:?}, logo: Image::new(TILE as u16, TILE as u16, tiles!({file:?})), color: gfx::rgb(0x{color}) }},\n"
+        );
+        let png = base64::engine::general_purpose::STANDARD.encode(fs::read(&path).unwrap());
+        station["logo"] = format!("data:image/png;base64,{png}").into();
     }
+    save("stations.rs", (listed + "]\n").into_bytes());
+    // For the installer page, which starts out with the same ones.
+    save("stations.json", serde_json::to_vec_pretty(&stations).unwrap());
     // On a real one they're painted when the weather changes.
     let demo = root.join("crates/demo/baked");
     fs::create_dir_all(&demo).unwrap();

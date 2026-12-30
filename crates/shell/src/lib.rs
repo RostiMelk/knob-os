@@ -28,6 +28,7 @@ pub mod services;
 mod setup;
 mod sheet;
 mod stage;
+pub mod stations;
 mod text;
 mod timer;
 mod touch;
@@ -46,6 +47,7 @@ use services::{Place, Services};
 pub use setup::ADDRESS;
 use sheet::Page;
 use stage::Dial;
+pub use stations::Station;
 pub use text::Str;
 use touch::Touch;
 

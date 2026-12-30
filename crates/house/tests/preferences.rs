@@ -5,14 +5,15 @@ use common::Notes;
 use house::preferences::{read, save};
 use house::{Key, Memory};
 use shell::{Module, Preferences};
+use shell::assets::STATIONS;
 
 #[test]
 fn what_they_like_outlives_a_restart() {
     let memory = Notes::default();
-    assert_eq!(read(&memory), Preferences::DEFAULT);
+    assert_eq!(read(&memory, STATIONS), Preferences::DEFAULT);
     let theirs = Preferences { light: 35, calm: true, app: Some(Module::Spotify), station: 7, minutes: 12 };
-    save(&memory, theirs);
-    assert_eq!(read(&memory), theirs);
+    save(&memory, theirs, STATIONS);
+    assert_eq!(read(&memory, STATIONS), theirs);
 }
 
 #[test]
@@ -20,6 +21,6 @@ fn a_screen_never_starts_black() {
     let memory = Notes::default();
     for broken in ["0", "", "250", "bright"] {
         memory.set(Key::Light, broken);
-        assert_eq!(read(&memory).light, Preferences::DEFAULT.light);
+        assert_eq!(read(&memory, STATIONS).light, Preferences::DEFAULT.light);
     }
 }

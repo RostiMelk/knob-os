@@ -4,8 +4,7 @@ use alloc::string::ToString;
 use core::ops::RangeInclusive;
 
 use embassy_time::{Duration, with_timeout};
-use shell::assets::STATIONS;
-use shell::{Event, Module, Preferences};
+use shell::{Event, Module, Preferences, Station};
 
 use crate::link::{preferred, tell};
 use crate::{Key, Memory};
@@ -13,7 +12,7 @@ use crate::{Key, Memory};
 /// Saving holds up everything for a moment, so it waits for the hand to rest.
 const REST: Duration = Duration::from_secs(2);
 
-pub fn read(memory: &impl Memory) -> Preferences {
+pub fn read(memory: &impl Memory, stations: &[Station]) -> Preferences {
     let usual = Preferences::DEFAULT;
     let number = |key, within: RangeInclusive<u8>, usual| {
         memory.get(key).and_then(|v| v.parse().ok()).filter(|v| within.contains(v)).unwrap_or(usual)
@@ -25,29 +24,32 @@ pub fn read(memory: &impl Memory) -> Preferences {
         // By name, as the list can change with an update.
         station: memory
             .get(Key::Station)
-            .and_then(|name| STATIONS.iter().position(|s| s.name == name))
+            .and_then(|name| stations.iter().position(|s| s.name == name))
             .map_or(usual.station, |i| i as u8),
         minutes: number(Key::Minutes, 1..=u8::MAX, usual.minutes),
     }
 }
 
-pub fn save(memory: &impl Memory, preferences: Preferences) {
+pub fn save(memory: &impl Memory, preferences: Preferences, stations: &[Station]) {
     memory.set(Key::Light, &preferences.light.to_string());
     memory.set(Key::Calm, if preferences.calm { "1" } else { "0" });
     if let Some(app) = preferences.app {
         memory.set(Key::App, app.manifest().id);
     }
-    memory.set(Key::Station, STATIONS[preferences.station as usize].name);
+    if let Some(station) = stations.get(preferences.station as usize) {
+        memory.set(Key::Station, station.name);
+    }
     memory.set(Key::Minutes, &preferences.minutes.to_string());
 }
 
-pub async fn run(memory: &impl Memory) {
-    tell(Event::Preferences(read(memory))).await;
+pub async fn run(memory: &impl Memory, stations: &'static [Station]) {
+    tell(Event::Stations(stations)).await;
+    tell(Event::Preferences(read(memory, stations))).await;
     loop {
         let mut last = preferred().await;
         while let Ok(newer) = with_timeout(REST, preferred()).await {
             last = newer;
         }
-        save(memory, last);
+        save(memory, last, stations);
     }
 }

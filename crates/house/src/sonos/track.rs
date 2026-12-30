@@ -5,8 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::SocketAddrV4;
 
-use shell::Source;
-use shell::assets::STATIONS;
+use shell::{Source, Station};
 
 use super::field;
 use crate::xml;
@@ -65,8 +64,8 @@ fn bare(mut url: &str) -> &str {
     url
 }
 
-fn station(uri: &str) -> Option<usize> {
-    uri.contains("://").then(|| STATIONS.iter().position(|s| bare(s.url) == bare(uri)))?
+fn station(uri: &str, stations: &[Station]) -> Option<usize> {
+    uri.contains("://").then(|| stations.iter().position(|s| bare(s.url) == bare(uri)))?
 }
 
 /// Where sound comes from.
@@ -153,7 +152,7 @@ fn picture(about: &str, at: SocketAddrV4) -> String {
 
 impl Now {
     /// From the answer to `GetPositionInfo`.
-    pub fn parse(answer: &str, at: SocketAddrV4) -> Now {
+    pub fn parse(answer: &str, at: SocketAddrV4, stations: &[Station]) -> Now {
         let uri = field(answer, "TrackURI");
         let mut now = Now {
             source: Source::Nothing,
@@ -162,9 +161,9 @@ impl Now {
             art: String::new(),
             known: false,
         };
-        if let Some(i) = station(&uri) {
+        if let Some(i) = station(&uri, stations) {
             now.source = Source::Station(i);
-            now.title = STATIONS[i].name.into();
+            now.title = stations[i].name.into();
             now.known = true;
             return now;
         }

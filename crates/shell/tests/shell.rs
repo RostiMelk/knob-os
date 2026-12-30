@@ -1,8 +1,10 @@
+use shell::assets::STATIONS;
 use shell::gfx::list::{Cmd, Shape};
-use shell::gfx::{Align, Code, List, Rect};
+use shell::gfx::{Align, Code, List, Rect, rgb};
+use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
     Access, Account, Action, Ask, Clock, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Power, Preferences,
-    Progress, Seek, Shell, Sky, Source, State, View, Weather, first_song,
+    Progress, Seek, Shell, Sky, Source, State, Station, View, Weather, first_song,
 };
 
 fn hash(words: &str) -> u32 {
@@ -1369,4 +1371,42 @@ fn the_playlist_in_the_middle_stays_there_when_a_song_goes() {
     h.shell.event(Event::State(State::Stopped));
     h.wait(500);
     assert!(says(&mut h, "C"));
+}
+
+/// As the page that installs writes it.
+fn own_stations(lines: &str) -> &'static [Station] {
+    let n = lines.lines().count();
+    let mut list = vec![0xffffu16; (LINES + n * LOGO) / 2];
+    list[LINES / 2..].fill(7);
+    let bytes = unsafe { std::slice::from_raw_parts_mut(list.as_mut_ptr().cast::<u8>(), list.len() * 2) };
+    bytes[..lines.len()].copy_from_slice(lines.as_bytes());
+    let list = Box::leak(list.into_boxed_slice());
+    let bytes = unsafe { std::slice::from_raw_parts(list.as_ptr().cast::<u8>(), list.len() * 2) };
+    assert_eq!(stations::length(bytes), if lines.contains('\t') { bytes.len() } else { 0 });
+    stations::read(bytes, Box::leak(Box::new([STATIONS[0]; MOST_STATIONS])))
+}
+
+#[test]
+fn a_household_can_have_stations_of_its_own() {
+    let own = own_stations("Jazz\thttps://jazz/live\t102030\nRock\thttp://rock\t000000\n");
+    assert_eq!(own.iter().map(|s| (s.name, s.url)).collect::<Vec<_>>(), [("Jazz", "https://jazz/live"), ("Rock", "http://rock")]);
+    assert_eq!(own[0].color, rgb(0x102030));
+    let mut h = Hand::new("radio,sonos");
+    // It remembers one the new list doesn't have.
+    h.shell.event(Event::Preferences(Preferences { station: 11, ..Preferences::DEFAULT }));
+    h.shell.event(Event::Track { source: Source::Station(9), title: "x", by: "", art: None, state: State::Playing });
+    h.shell.event(Event::Stations(own));
+    h.wait(500);
+    assert!(says(&mut h, "Jazz"));
+    h.shell.input(Input::Turn(1));
+    h.wait(500);
+    h.tap();
+    assert_eq!(h.actions().last(), Some(&Action::Speakers(Order::PlayStation(1))));
+    assert!(says(&mut h, "Rock"));
+}
+
+#[test]
+fn a_list_that_makes_no_sense_is_none() {
+    assert_eq!(own_stations("").len(), STATIONS.len());
+    assert_eq!(own_stations("garbage").len(), STATIONS.len());
 }

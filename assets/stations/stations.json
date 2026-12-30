@@ -1,0 +1,74 @@
+[
+  {
+    "name": "NRK P1 Oslo",
+    "url": "https://cdn0-47115-liveicecast0.dna.contentdelivery.net/p1_mp3_h",
+    "logo": "nrk_p1",
+    "color": "061528"
+  },
+  {
+    "name": "NRK P2",
+    "url": "https://cdn0-47115-liveicecast0.dna.contentdelivery.net/p2_aac_h",
+    "logo": "nrk_p2",
+    "color": "280514"
+  },
+  {
+    "name": "NRK P3",
+    "url": "https://cdn0-47115-liveicecast0.dna.contentdelivery.net/p3_mp3_h",
+    "logo": "nrk_p3",
+    "color": "282305"
+  },
+  {
+    "name": "NRK MP3",
+    "url": "https://cdn0-47115-liveicecast0.dna.contentdelivery.net/mp3_mp3_h",
+    "logo": "nrk_mp3",
+    "color": "052819"
+  },
+  {
+    "name": "NRK Jazz",
+    "url": "http://cdn0-47115-liveicecast0.dna.contentdelivery.net/jazz_mp3_h",
+    "logo": "nrk_jazz",
+    "color": "150528"
+  },
+  {
+    "name": "NRK Nyheter",
+    "url": "https://cdn0-47115-liveicecast0.dna.contentdelivery.net/nyheter_aac_h",
+    "logo": "nrk_nyheter",
+    "color": "051428"
+  },
+  {
+    "name": "P4 Norge",
+    "url": "https://p4.p4groupaudio.com/P04_MM",
+    "logo": "p4",
+    "color": "280a0b"
+  },
+  {
+    "name": "P5 Hits",
+    "url": "https://p5.p4groupaudio.com/P05_MM",
+    "logo": "p5",
+    "color": "280506"
+  },
+  {
+    "name": "P9 Retro",
+    "url": "https://p9.p4groupaudio.com/P09_MH",
+    "logo": "p9",
+    "color": "062818"
+  },
+  {
+    "name": "Radio Rock",
+    "url": "https://live-bauerno.sharp-stream.com/radiorock_no_mp3",
+    "logo": "radio_rock",
+    "color": "282828"
+  },
+  {
+    "name": "Radio Norge",
+    "url": "https://live-bauerno.sharp-stream.com/radionorge_no_mp3",
+    "logo": "radio_norge",
+    "color": "280505"
+  },
+  {
+    "name": "NRJ Norge",
+    "url": "https://live-bauerno.sharp-stream.com/kiss_no_mp3",
+    "logo": "nrj",
+    "color": "280505"
+  }
+]

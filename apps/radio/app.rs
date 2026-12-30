@@ -2,7 +2,6 @@ use gfx::List;
 
 use crate::anim::{Spring, Step, lerp};
 use crate::app::App;
-use crate::assets::STATIONS;
 use crate::host::{Haptic, Preferences, Source, State};
 use crate::services::Services;
 use crate::stage::{self, Carousel, FAR, NEAR, SMALL};
@@ -24,8 +23,8 @@ impl AppMain {
         AppMain { row: Carousel::new(), turned: false, browse: Spring::new(1.0, 24.0) }
     }
 
-    fn center(&self) -> usize {
-        self.row.points_at().rem_euclid(STATIONS.len() as i32) as usize
+    fn center(&self, s: &Services) -> usize {
+        self.row.points_at().rem_euclid(s.stations.len() as i32) as usize
     }
 
     fn gap(&self) -> f32 {
@@ -69,10 +68,10 @@ impl App for AppMain {
         } else if let Some(side) = stage::beside(x) {
             self.turn(side, s);
         } else if s.silent().is_some() {
-        } else if AppMain::station(s) == Some(self.center()) {
+        } else if AppMain::station(s) == Some(self.center(s)) {
             s.toggle();
         } else {
-            s.play_station(self.center());
+            s.play_station(self.center(s));
         }
     }
 
@@ -86,8 +85,8 @@ impl App for AppMain {
         // While listening, one at a time: every stop plays something.
         let listening = AppMain::listening(s);
         self.row.drop(speed, self.gap(), if listening { 1.0 } else { 6.0 });
-        if listening && AppMain::station(s) != Some(self.center()) {
-            s.play_station(self.center());
+        if listening && AppMain::station(s) != Some(self.center(s)) {
+            s.play_station(self.center(s));
         }
     }
 
@@ -97,7 +96,7 @@ impl App for AppMain {
 
     fn status(&self, s: &Services) -> Str<48> {
         match AppMain::station(s) {
-            Some(i) if AppMain::listening(s) => Str::from(STATIONS[i].name),
+            Some(i) if AppMain::listening(s) => Str::from(s.stations[i].name),
             _ => Str::new(),
         }
     }
@@ -107,7 +106,7 @@ impl App for AppMain {
         self.browse.to = !listening as i32 as f32;
         match AppMain::station(s) {
             Some(i) => s.prefer(Preferences { station: i as u8, ..s.preferences }),
-            None if !self.turned && self.center() != s.preferences.station as usize => {
+            None if !self.turned && self.center(s) != s.preferences.station as usize => {
                 self.row.jump(s.preferences.station as i32);
             }
             None => {}
@@ -116,31 +115,31 @@ impl App for AppMain {
         if let Some(i) = AppMain::station(s)
             && listening
             && !self.row.held()
-            && i != self.center()
+            && i != self.center(s)
         {
-            let n = STATIONS.len() as i32;
-            let by = (i as i32 - self.center() as i32).rem_euclid(n);
+            let n = s.stations.len() as i32;
+            let by = (i as i32 - self.center(s) as i32).rem_euclid(n);
             self.row.by(if by > n / 2 { by - n } else { by });
         }
         self.row.step(by) | self.browse.step(by)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
-        let n = STATIONS.len();
-        let logo = |i: i32| Some(STATIONS[i.rem_euclid(n as i32) as usize].logo);
+        let n = s.stations.len();
+        let logo = |i: i32| Some(s.stations[i.rem_euclid(n as i32) as usize].logo);
         stage::tiles(l, self.row.at.at, self.gap(), SMALL, s.press, logo);
         if AppMain::listening(s) {
             stage::playing(l, &s.playback);
             stage::countdown(l, s);
             return;
         }
-        let at = self.center();
+        let at = self.center(s);
         let paused = AppMain::station(s) == Some(at) && s.playback.state == State::Paused;
         let hint = s.silent().unwrap_or(if paused { "Paused" } else { "Tap to play" });
         if paused && !self.row.held() && self.row.at.at == self.row.at.to {
             stage::play_badge(l);
         }
-        stage::caption(l, STATIONS[at].name, hint);
+        stage::caption(l, s.stations[at].name, hint);
         if !stage::countdown(l, s) {
             stage::detail(l, stage::place(at, n).as_str());
         }

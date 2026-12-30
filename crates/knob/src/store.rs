@@ -4,8 +4,10 @@
 //! firmware stays installed, and expects them as it left them. Ours are at the
 //! very end of the flash.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
@@ -19,7 +21,8 @@ use esp_nvs::{Get, Nvs};
 use esp_println::println;
 use house::memory::{Network, learn};
 use house::{Key, Memory};
-use shell::Modules;
+use shell::assets::STATIONS as USUAL;
+use shell::{Modules, Station, stations};
 
 const RADIO: (usize, usize) = (0x9000, 0x6000);
 const OURS: (usize, usize) = (0xff_0000, 0x1_0000);
@@ -27,6 +30,8 @@ const OURS: (usize, usize) = (0xff_0000, 0x1_0000);
 /// each: `apps=radio,sonos,timer`, `spotify.client_id=1234`. It has one sector
 /// to itself.
 const CHOSEN: u32 = 0xfe_f000;
+/// And its list of radio stations, if it made one: see `shell::stations`.
+const STATIONS: u32 = 0xf0_0000;
 /// What people type there for each app, in the manifests' own words.
 const TYPED: [(&str, Key); 2] = [("spotify.client_id", Key::SpotifyApp), ("assistant.api_key", Key::Openai)];
 const SPACE: esp_nvs::Key = named("knob");
@@ -125,16 +130,33 @@ impl Crc for Chip {
     }
 }
 
+fn stations(chip: &mut Chip) -> &'static [Station] {
+    let mut lines = vec![0xff; stations::LINES];
+    if chip.read(STATIONS, &mut lines).is_err() || stations::length(&lines) == 0 {
+        return USUAL;
+    }
+    let words = Box::leak(vec![0u32; stations::length(&lines) / 4].into_boxed_slice());
+    // SAFETY: any four bytes are a word.
+    let list = unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), words.len() * 4) };
+    if chip.read(STATIONS, list).is_err() {
+        return USUAL;
+    }
+    stations::read(list, Box::leak(Box::new([USUAL[0]; stations::MOST_STATIONS])))
+}
+
 /// Saving stops both cores for as long as the flash is busy, up to 50 ms when
 /// it has to clean up. So it's for things that rarely change.
 pub struct Store(Option<RefCell<Nvs<Chip>>>);
 
 impl Store {
-    pub fn open(flash: FLASH<'static>) -> (Store, Modules) {
-        let Ok(flash) = Flash::new(flash, Default::default()) else { return (Store(None), Chosen(String::new()).modules()) };
+    pub fn open(flash: FLASH<'static>) -> (Store, Modules, &'static [Station]) {
+        let Ok(flash) = Flash::new(flash, Default::default()) else {
+            return (Store(None), Chosen(String::new()).modules(), USUAL);
+        };
         let mut chip = Chip(flash);
         let chosen = Chosen::read(&mut chip);
-        let mut radio = alloc::vec![0; RADIO.1];
+        let stations = stations(&mut chip);
+        let mut radio = vec![0; RADIO.1];
         let radio = chip.read(RADIO.0 as u32, &mut radio).is_ok().then_some(radio);
         let nvs = Nvs::new(OURS.0, OURS.1, chip).inspect_err(|e| println!("no settings: {e:?}")).ok();
         let store = Store(nvs.map(RefCell::new));
@@ -152,7 +174,7 @@ impl Store {
             }
             store.set(Key::Typed, &typed);
         }
-        (store, chosen.modules())
+        (store, chosen.modules(), stations)
     }
 
     /// Starts out with what the radio knew.

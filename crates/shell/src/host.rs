@@ -5,6 +5,7 @@
 use gfx::{Code, Image};
 
 use crate::app::Module;
+use crate::stations::Station;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
@@ -101,6 +102,8 @@ impl From<Haptic> for Action {
 #[derive(Clone, Copy)]
 pub enum Event<'a> {
     Rooms(&'a [&'a str], u8),
+    /// What there is on the radio, instead of what it comes with.
+    Stations(&'static [Station]),
     Volume(u8),
     State(State),
     /// What's on. Saying it again changes nothing.

@@ -15,7 +15,7 @@ use house::link::{News, sought, tell};
 use house::memory::networks;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
-use shell::Seek;
+use shell::{Seek, Station};
 use static_cell::StaticCell;
 
 use crate::power::{self, Gauge};
@@ -27,7 +27,7 @@ use crate::wifi::{Wifi, bars, join, stations};
 /// And one to get an address, and one to look up others.
 const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 2;
 
-pub fn run(wifi: WIFI<'static>, store: Store, gauge: Gauge) -> ! {
+pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gauge: Gauge) -> ! {
     static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
     static RESOURCES: StaticCell<StackResources<SOCKETS>> = StaticCell::new();
 
@@ -53,13 +53,13 @@ pub fn run(wifi: WIFI<'static>, store: Store, gauge: Gauge) -> ! {
     let (stack, runner) =
         embassy_net::new(Interface::station(), NetConfig::dhcpv4(Default::default()), RESOURCES.init(StackResources::new()), seed);
     EXECUTOR.init(esp_rtos::embassy::Executor::new()).run(|spawner: Spawner| {
-        spawner.spawn(preferences(store).unwrap());
+        spawner.spawn(preferences(store, stations).unwrap());
         spawner.spawn(power::watch(gauge).unwrap());
         spawner.spawn(packets(runner).unwrap());
         let mac = crate::setup::start(spawner, seed ^ 1);
         spawner.spawn(connection(controller, stack, store, mac).unwrap());
         let web = Web { stack, tls, roots: ROOTS.init(roots()) };
-        spawner.spawn(speakers(web, store, &DESK).unwrap());
+        spawner.spawn(speakers(web, store, &DESK, stations).unwrap());
         spawner.spawn(outside(web, store).unwrap());
         spawner.spawn(playlists(web, store, &DESK).unwrap());
         crate::serve::start(spawner, stack, &DESK);
@@ -72,16 +72,16 @@ async fn packets(mut runner: Runner<'static, Interface>) {
 }
 
 #[embassy_executor::task]
-async fn preferences(store: &'static Store) {
-    house::preferences::run(store).await
+async fn preferences(store: &'static Store, stations: &'static [Station]) {
+    house::preferences::run(store, stations).await
 }
 
 // These keep a lot while they wait. Boxed, that isn't on the chip, where every
 // byte of it would be one less for the stack.
 
 #[embassy_executor::task]
-async fn speakers(web: Web, store: &'static Store, desk: &'static Desk) {
-    Box::pin(house::speakers::run(&web, store, desk)).await
+async fn speakers(web: Web, store: &'static Store, desk: &'static Desk, stations: &'static [Station]) {
+    Box::pin(house::speakers::run(&web, store, desk, stations)).await
 }
 
 #[embassy_executor::task]
