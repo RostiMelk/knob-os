@@ -259,7 +259,9 @@ function AppRow({ app, chosen, choose, tune }: RowProps) {
         </>
       }
       endContent={
-        <Switch ref={input} label={app.name} isLabelHidden value={on} onChange={(v) => choose(app.id, v)} />
+        <div className="app-switch">
+          <Switch ref={input} label={app.name} isLabelHidden value={on} onChange={(v) => choose(app.id, v)} />
+        </div>
       }
     />
   );

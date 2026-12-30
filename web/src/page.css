@@ -299,6 +299,9 @@ h1 {
   display: block;
   margin-right: 8px;
 }
+.app-switch {
+  margin-left: 16px;
+}
 .app-name {
   font-size: 17px;
   font-weight: 600;
