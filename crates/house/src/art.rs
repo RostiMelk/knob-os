@@ -11,6 +11,8 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
+use crate::aside::aside;
+
 /// As wide and high as a cover is drawn.
 pub const SIZE: usize = shell::TILE as usize;
 const THUMB: usize = shell::THUMB as usize;
@@ -160,10 +162,12 @@ struct Picture {
 
 fn decode(jpeg: &[u8]) -> Option<Picture> {
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB).set_max_width(2048).set_max_height(2048);
-    let mut d = JpegDecoder::new_with_options(ZCursor::new(jpeg), options);
-    let rgb = d.decode().ok()?;
-    let (w, h) = d.dimensions()?;
-    Some(Picture { rgb, w, h })
+    aside(|| {
+        let mut d = JpegDecoder::new_with_options(ZCursor::new(jpeg), options);
+        let rgb = d.decode().ok()?;
+        let (w, h) = d.dimensions()?;
+        Some(Picture { rgb, w, h })
+    })
 }
 
 impl Picture {

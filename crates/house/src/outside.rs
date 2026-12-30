@@ -11,6 +11,7 @@ use shell::{Clock, Event, Sky, USUAL_DAY, Weather};
 
 use crate::json;
 use crate::art::Frame;
+use crate::aside::aside;
 use crate::link::tell;
 use crate::net::{Ask, Net};
 use crate::zone::{self, Date, Zone};
@@ -145,7 +146,7 @@ impl Pictures {
             self.last ^= 1;
             self.shows = None;
             let frame = self.places[self.last].get_or_insert_with(|| Frame::new(W as usize));
-            sky::paint(jpeg, frame.px())?;
+            aside(|| sky::paint(jpeg, frame.px()))?;
             self.shows = Some(jpeg);
         }
         self.places[self.last].as_ref().map(Frame::image)

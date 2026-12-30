@@ -460,6 +460,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embedded-io-async",
+ "log",
  "qrcodegen-no-heap",
  "sha2",
  "shell",

@@ -5,6 +5,7 @@
 extern crate alloc;
 
 pub mod art;
+pub mod aside;
 pub mod chime;
 pub mod covers;
 pub mod form;
