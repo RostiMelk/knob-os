@@ -2,8 +2,9 @@ use gfx::List;
 
 use crate::anim::{Spring, lerp};
 use crate::app::{App, Module};
-use crate::services::{Account, Action, Haptic, Services, Source, State};
-use crate::stage::{self, Carousel};
+use crate::assets;
+use crate::services::{Account, Action, Haptic, Place, Services, Source, State};
+use crate::stage::{self, Carousel, Tile, Way};
 use crate::text::Str;
 
 /// How far the cover travels between songs, as far as stations do, and between
@@ -15,6 +16,9 @@ const SMALL: f32 = 0.85;
 const LOOKING_MS: u32 = 8000;
 /// How long the next song can take. After that it probably isn't coming.
 const PATIENCE_MS: u32 = 4000;
+
+const SONGS: Way = Way { icon: assets::MUSIC, label: "Songs" };
+const LISTS: Way = Way { icon: assets::LIST, label: "Playlists" };
 
 /// Laid out like the radio: one cover while it plays, with the songs around it
 /// a swipe away, and otherwise playlists to turn through. Those are a tap away
@@ -76,6 +80,26 @@ impl AppMain {
         s.music.count > 0 && (!AppMain::listening(s) || self.looking.is_some())
     }
 
+    /// Where to go from what's playing. Songs only if the speakers have them:
+    /// what a phone plays on them, only the phone knows.
+    fn ways(s: &Services) -> &'static [Way] {
+        if !AppMain::has_song(s) {
+            return &[];
+        }
+        match (s.queue.of > 1, s.music.count > 0) {
+            (true, true) => &[SONGS, LISTS],
+            (true, false) => &[SONGS],
+            (false, true) => &[LISTS],
+            (false, false) => &[],
+        }
+    }
+
+    /// The song is on its way: the row has moved there already.
+    fn skipped(&mut self, by: i32, s: &mut Services) {
+        s.act(Action::Skip(by));
+        self.asked = (self.asked.0 + by, s.now());
+    }
+
     fn touch(&mut self, s: &Services) {
         self.looking = self.looking.map(|_| s.now());
     }
@@ -122,11 +146,7 @@ impl AppMain {
                 let about = if s.music.refused { "Add Spotify in the Sonos app" } else { list.about.as_str() };
                 stage::caption(l, list.title.as_str(), about);
                 if !stage::countdown(l, s) {
-                    let mut place = Str::<16>::new();
-                    place.number(i as u32 + 1);
-                    place.push(" / ");
-                    place.number(s.music.count as u32);
-                    stage::detail(l, place.as_str());
+                    stage::detail(l, stage::place(i, s.music.count).as_str());
                 }
                 return;
             }
@@ -172,9 +192,17 @@ impl App for AppMain {
         self.touch(s);
         if core::mem::take(&mut self.adding) {
         } else if !self.choosing(s) {
-            if AppMain::listening(s) && s.music.count > 0 && stage::on_library(x, y) {
-                self.lists.jump(0);
-                self.looking = Some(s.now());
+            let ways = AppMain::ways(s);
+            if let Some(i) = stage::on_way(x, y, s, ways) {
+                if ways[i].label == SONGS.label {
+                    s.go = Some(Place::Songs);
+                } else {
+                    self.lists.jump(0);
+                    self.looking = Some(s.now());
+                }
+            } else if let Some(side) = stage::beside(x).filter(|_| AppMain::has_song(s)) {
+                self.row.by(side);
+                self.skipped(side, s);
             } else {
                 s.toggle();
             }
@@ -224,8 +252,7 @@ impl App for AppMain {
         self.row.drop(speed, GAP, 1.0);
         let by = self.row.points_at() - self.asked.0;
         if by != 0 {
-            s.act(Action::Skip(by));
-            self.asked = (self.asked.0 + by, s.now());
+            self.skipped(by, s);
         }
     }
 
@@ -298,24 +325,21 @@ impl App for AppMain {
         if s.music.count > 0 && (choosing || browse > 0.02) {
             let on = self.lists.points_at();
             stage::tiles(l, self.lists.at.at, lerp(GAP, NEAR, browse), SMALL, s.press, |i| {
-                Some(match AppMain::item(i, s) {
+                let art = match AppMain::item(i, s) {
                     _ if !choosing && i == on => p.art,
                     Item::Song => p.art,
                     Item::List(i) => s.music.lists[i].art,
-                    Item::Someone => None,
-                }.unwrap_or(stand_in))
+                    Item::Someone => return Some(Tile::Person),
+                };
+                Some(Tile::Picture(art.unwrap_or(stand_in)))
             });
             if choosing {
                 return self.draw_choice(l, s);
             }
-            stage::library(l, s);
+            stage::ways(l, s, AppMain::ways(s));
             return stage::playing(l, p);
         }
-        if s.music.count > 0 {
-            stage::library(l, s);
-        } else {
-            stage::countdown(l, s);
-        }
+        stage::ways(l, s, AppMain::ways(s));
         if !AppMain::has_song(s) {
             stage::tile(l, s.press, stand_in);
             return stage::caption(l, "Nothing playing", "Start something on your phone");
@@ -325,10 +349,13 @@ impl App for AppMain {
                 -1 => p.around[0],
                 0 => p.art,
                 1 => p.around[1],
-                _ => return None,
+                _ => None,
             };
             Some(cover.unwrap_or(stand_in))
         });
+        if !self.row.held() {
+            stage::skips(l, 1.0 - (self.row.at.at - self.row.at.to).abs() * 8.0);
+        }
         if p.state == State::Paused && !self.row.held() && self.row.at.at == 0.0 {
             stage::play_badge(l);
         }

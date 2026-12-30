@@ -7,7 +7,7 @@ mod track;
 
 pub use engine::Sonos;
 pub use household::{Member, parse as household};
-pub use track::{Now, Player, station_uri};
+pub use track::{Now, Player, songs, station_uri};
 
 use alloc::format;
 use alloc::string::String;
@@ -37,6 +37,7 @@ pub struct Service {
 pub const TRANSPORT: Service = Service { name: "AVTransport", path: "/MediaRenderer/AVTransport/Control" };
 pub const VOLUME: Service =
     Service { name: "GroupRenderingControl", path: "/MediaRenderer/GroupRenderingControl/Control" };
+pub const CONTENT: Service = Service { name: "ContentDirectory", path: "/MediaServer/ContentDirectory/Control" };
 pub const TOPOLOGY: Service = Service { name: "ZoneGroupTopology", path: "/ZoneGroupTopology/Control" };
 
 /// Has a speaker do something. The answer is XML.
@@ -96,7 +97,7 @@ pub async fn run<N: Net, M: Memory>(
             let due = Timer::after(Duration::from_millis(sonos.due().saturating_sub(now)));
             match select3(asked(), got.wait(), due).await {
                 Either3::First(Action::PlayList(i)) => {
-                    if let Some(list) = spotify::list(i as usize) {
+                    if let Some(list) = spotify::start(i as usize) {
                         sonos.play_list(&list, Instant::now().as_millis()).await;
                     }
                 }

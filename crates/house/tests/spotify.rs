@@ -30,8 +30,9 @@ struct Web {
     /// What it answers to a token request instead.
     trouble: RefCell<Option<(u16, &'static str)>>,
     uninvited: RefCell<bool>,
-    /// Where the songs Ida heard last were played from, the latest first.
-    heard: RefCell<Vec<&'static str>>,
+    /// Where the songs Ida heard last were played from, the latest first, and
+    /// on which day of December.
+    heard: RefCell<Vec<(u8, &'static str)>>,
 }
 
 fn lists(of: &str) -> String {
@@ -74,8 +75,8 @@ impl Net for Web {
                 if who != "Ida" || heard.is_empty() {
                     return said(403, "Insufficient client scope".into());
                 }
-                let items: Vec<_> = heard.iter().map(|uri| format!(
-                    r#"{{"track":{{"album":{{"images":[{{"url":"http://i/album","width":300}}],"name":"An album","uri":"x"}},"name":"no"}},"context":{}}}"#,
+                let items: Vec<_> = heard.iter().map(|(day, uri)| format!(
+                    r#"{{"played_at":"2026-12-{day:02}T08:00:00.000Z","track":{{"album":{{"images":[{{"url":"http://i/album","width":300}}],"name":"An album","uri":"x"}},"name":"no"}},"context":{}}}"#,
                     if uri.is_empty() { "null".into() } else { format!(r#"{{"type":"x","uri":"{uri}"}}"#) }
                 )).collect();
                 said(200, format!(r#"{{"items":[{}]}}"#, items.join(",")))
@@ -164,31 +165,46 @@ fn signing_in<'a>(net: &'a Web, notes: &'a Notes) -> Spotify<'a, Web, &'a Notes>
 }
 
 #[test]
-fn what_someone_played_comes_first_and_stays() {
+fn what_someone_played_lately_comes_first_and_is_forgotten_in_time() {
     let _one = alone();
     let (net, notes) = (Web::default(), Notes::default());
     let mut s = signing_in(&net, &notes);
     let shared = "spotify:playlist:shared";
-    *net.heard.borrow_mut() =
-        vec!["", WEEKLY, "spotify:album:1", WEEKLY, "spotify:artist:1", "spotify:playlist:gone", shared, "spotify:user:ida:collection"];
+    *net.heard.borrow_mut() = vec![
+        (2, ""), (2, WEEKLY), (2, "spotify:album:1"), (2, WEEKLY), (2, "spotify:artist:1"), (1, "spotify:playlist:gone"),
+        (1, shared), (1, "spotify:user:ida:collection"),
+    ];
     block_on(s.welcome("Ida")).unwrap();
     let all = block_on(s.lists()).unwrap();
-    let lately = "Discover Weekly (Made for Ida)";
-    assert_eq!(titles(&all), [lately, "An album (Album · Ida)", "Ida 2 (Playlist · Ida)", "Ida 1 (Playlist · Ida)"]);
+    let (weekly, album) = ("Discover Weekly (Made for Ida)", "An album (Album · Ida)");
+    assert_eq!(titles(&all), [weekly, album, "Ida 2 (Playlist · Ida)", "Ida 1 (Playlist · Ida)"]);
     assert_eq!((all[1].cover.as_str(), all[2].cover.as_str(), all[2].kind), ("http://i/weekly", "http://i/album", Kind::Album));
     // Fifty songs later Spotify doesn't say so any more. The knob still knows.
     drop(s);
-    *net.heard.borrow_mut() = vec![shared];
+    *net.heard.borrow_mut() = vec![(20, shared)];
     let mut s = Spotify::new(&net, &notes, || 7);
-    let all = block_on(s.lists()).unwrap();
-    assert_eq!(titles(&all), ["Ida 2 (Playlist · Ida)", lately, "Ida 1 (Playlist · Ida)"]);
-    // Signing in once more doesn't lose it either.
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 2 (Playlist · Ida)", weekly, album, "Ida 1 (Playlist · Ida)"]);
+    // Signing in once more doesn't lose it, and what's started here counts.
     block_on(s.welcome("Ida")).unwrap();
-    assert!(titles(&block_on(s.lists()).unwrap()).contains(&lately.into()));
+    s.started(all[2].clone());
+    assert_eq!(titles(&block_on(s.lists()).unwrap())[0], album);
+    // Four weeks without it is long enough.
+    *net.heard.borrow_mut() = vec![(31, shared)];
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 2 (Playlist · Ida)", album, "Ida 1 (Playlist · Ida)"]);
 }
 
 #[test]
-fn everyones_playlists_take_turns() {
+fn once_there_is_enough_it_s_only_what_was_played() {
+    let _one = alone();
+    let (net, notes) = (Web::default(), Notes::default());
+    let mut s = signing_in(&net, &notes);
+    *net.heard.borrow_mut() = ["1", "2", "3", "4", "5", "6"].map(|n| (2, &*format!("spotify:album:{n}").leak())).to_vec();
+    block_on(s.welcome("Ida")).unwrap();
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["An album (Album · Ida)"; 6]);
+}
+
+#[test]
+fn everyone_at_home_finds_theirs() {
     let _one = alone();
     let (net, notes) = (Web::default(), Notes::default());
     let mut s = signing_in(&net, &notes);
@@ -198,7 +214,8 @@ fn everyones_playlists_take_turns() {
     // Once more is still the same person.
     block_on(s.welcome("Ida")).unwrap();
     let all = block_on(s.lists()).unwrap();
-    assert_eq!(titles(&all), ["Jonas 1 (Playlist · Jonas)", "Ida 1 (Playlist · Ida)", "Jonas 2 (Playlist)"], "one is in both");
+    assert_eq!(all.len(), 4, "one is in both");
+    assert!(all[1..].iter().any(|l| l.title == "Ida 1") && all[1..].iter().any(|l| l.title == "Jonas 1"));
     assert_eq!(all[1].cover, "http://i/Jonas1/300");
     assert_eq!(s.names(), "Jonas and Ida");
     // After a restart it still knows them, and the page goes straight on.

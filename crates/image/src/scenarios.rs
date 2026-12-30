@@ -152,6 +152,20 @@ pub const SCENARIOS: &[Scenario] = &[
         name: "spotify-lists", modules: ALL, data: 0, calm: false, leap: (0, 0), app: SPOTIFY, ms: 6500, from: 300, shots: &[900, 1600, 2300, 2700, 3400, 5000, 5600, 6400],
         input: &[(300, PRESS), (360, UP), (1000, RIGHT), (1150, RIGHT), (1300, RIGHT), (1900, PRESS), (1960, UP), (3600, (1, 180, 305)), (3660, UP), (4200, RIGHT), (4300, RIGHT), (5100, (0, -2, 0)), (5200, (0, -1, 0)), (5800, PRESS), (5860, UP)],
     },
+    // The next one, then one further down the list, and with a timer running.
+    Scenario {
+        name: "spotify-songs", modules: ALL, data: 0, calm: false, leap: (0, 0), app: SPOTIFY, ms: 6600, from: 300, shots: &[250, 700, 1200, 2000, 2700, 3500, 4300, 6500],
+        input: &[(500, (1, 288, 162)), (560, UP), (1400, (1, 136, 314)), (1460, UP), (2200, RIGHT), (2300, RIGHT), (2400, RIGHT), (2900, (1, 180, 180)), (2960, UP), (3800, PRESS), (3940, DRAG_DOWN), (3950, UP), (4400, SPIN), (4700, PRESS), (4760, UP), (5300, PRESS), (5440, DRAG_UP), (5450, UP)],
+    },
+    Scenario {
+        name: "spotify-person", modules: ALL, data: 0, calm: false, leap: (0, 0), app: SPOTIFY, ms: 2400, from: 300, shots: &[1500, 2300],
+        input: &[(300, PRESS), (360, UP), (1000, LEFT), (1700, RIGHT)],
+    },
+    // One song of 1,472 to another, all of them with long names.
+    Scenario {
+        name: "crowded-songs", modules: ALL, data: 1, calm: false, leap: (0, 0), app: SPOTIFY, ms: 2600, from: 500, shots: &[400, 1300, 2500],
+        input: &[(600, (1, 136, 314)), (660, UP), (1500, SPIN), (1560, SPIN), (1620, SPIN), (1680, SPIN)],
+    },
     Scenario {
         name: "spotify-code", modules: ALL, data: 4, calm: false, leap: (0, 0), app: SPOTIFY, ms: 1600, from: 300, shots: &[1500],
         input: &[(300, PRESS), (460, DRAG_UP), (900, DRAG_DOWN), (910, UP)],

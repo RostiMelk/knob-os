@@ -14,7 +14,7 @@ interface Exports {
 }
 
 /** In the order of `shell::View`. */
-const VIEWS = ["app", "launcher", "speakers", "timer", "setup", "idle"] as const;
+const VIEWS = ["app", "launcher", "speakers", "songs", "timer", "setup", "idle"] as const;
 export type View = (typeof VIEWS)[number];
 
 const TURN = 0;

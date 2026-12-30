@@ -32,6 +32,7 @@ use crate::link::{News, tell};
 use crate::net::{Answer, Ask, Net, Trouble};
 use crate::portal::{self, field};
 use crate::Memory;
+use crate::zone::days;
 
 /// Where the button on that page leads.
 pub const PORT: u16 = 8888;
@@ -42,7 +43,7 @@ const GUEST: &str = "/signed-in";
 /// share one: five can use it.
 const APP: &str = "spotify_app";
 const PEOPLE: &str = "spotify";
-const PLAYED: &str = "spotify_played";
+const PLAYED: &str = "spotify_lately";
 const MOST_PEOPLE: usize = 5;
 
 /// Where Spotify sends people. The app has to list the same.
@@ -101,6 +102,8 @@ enum Came {
     App(String),
     /// Someone, by what Spotify gave them for us.
     Someone(String),
+    /// One of the lists was started here.
+    Started(List),
 }
 
 /// What a speaker can be asked to play.
@@ -122,9 +125,11 @@ pub struct List {
     pub cover: String,
 }
 
-/// The playlist in a place, for the speakers.
-pub fn list(i: usize) -> Option<List> {
-    desk(|d| d.lists.get(i).cloned())
+/// The playlist in a place, for the speakers to play.
+pub fn start(i: usize) -> Option<List> {
+    let list = desk(|d| d.lists.get(i).cloned())?;
+    _ = CAME.try_send(Came::Started(list.clone()));
+    Some(list)
 }
 
 /// What to send a phone. `None` if it asked for something else.
@@ -278,13 +283,16 @@ struct Person {
     name: String,
     /// Trades for one that works, for an hour.
     keeps: String,
-    /// Playlists of others that they played, the latest first. Spotify makes
-    /// some for them, and won't list those.
-    played: Vec<Played>,
 }
 
+/// Something that was played, and by whom. Spotify only says it of the last
+/// fifty songs, so the knob remembers.
 #[derive(Clone, PartialEq, Debug)]
 struct Played {
+    /// In seconds since 1970.
+    at: i64,
+    /// The `id` of everyone who did.
+    who: Vec<String>,
     uri: String,
     title: String,
     cover: String,
@@ -309,6 +317,8 @@ pub struct Spotify<'a, N, M> {
     memory: M,
     random: fn() -> u32,
     people: Vec<Person>,
+    /// The latest first.
+    played: Vec<Played>,
     /// What the knob shows as a code, for the address it had then.
     at: Option<Ipv4Addr>,
 }
@@ -316,17 +326,21 @@ pub struct Spotify<'a, N, M> {
 impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     pub fn new(net: &'a N, memory: M, random: fn() -> u32) -> Self {
         let read = |key| memory.get(key).unwrap_or_default();
-        let mut people: Vec<_> = (read(PEOPLE).split('\0').map(String::from).collect::<Vec<_>>().as_chunks().0.iter())
-            .map(|[id, name, keeps]| Person { id: id.clone(), name: name.clone(), keeps: keeps.clone(), played: Vec::new() })
+        let people: Vec<_> = (read(PEOPLE).split('\0').map(String::from).collect::<Vec<_>>().as_chunks().0.iter())
+            .map(|[id, name, keeps]| Person { id: id.clone(), name: name.clone(), keeps: keeps.clone() })
             .collect();
-        for [who, uri, title, cover] in read(PLAYED).split('\0').map(String::from).collect::<Vec<_>>().as_chunks().0 {
-            if let Some(person) = people.iter_mut().find(|p| p.id == *who) {
-                person.played.push(Played { uri: uri.clone(), title: title.clone(), cover: cover.clone() });
-            }
-        }
+        let played = (read(PLAYED).split('\0').map(String::from).collect::<Vec<_>>().as_chunks().0.iter())
+            .map(|[at, who, uri, title, cover]| Played {
+                at: at.parse().unwrap_or(0),
+                who: who.split(',').map(String::from).collect(),
+                uri: uri.clone(),
+                title: title.clone(),
+                cover: cover.clone(),
+            })
+            .collect();
         let app = memory.get(APP).or(option_env!("SPOTIFY_APP").map(String::from));
         desk(|d| (d.app, d.proven) = (app.map_or(App::None, App::Known), !people.is_empty()));
-        let mut spotify = Spotify { net, memory, random, people, at: None };
+        let mut spotify = Spotify { net, memory, random, people, played, at: None };
         spotify.renew();
         spotify
     }
@@ -340,8 +354,8 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     fn save(&self) {
         let all: Vec<_> = self.people.iter().map(|p| format!("{}\0{}\0{}", p.id, p.name, p.keeps)).collect();
         self.memory.set(PEOPLE, &all.join("\0"));
-        let all: Vec<_> = (self.people.iter())
-            .flat_map(|p| p.played.iter().map(|l| format!("{}\0{}\0{}\0{}", p.id, l.uri, l.title, l.cover)))
+        let all: Vec<_> = (self.played.iter())
+            .map(|p| format!("{}\0{}\0{}\0{}\0{}", p.at, p.who.join(","), p.uri, p.title, p.cover))
             .collect();
         self.memory.set(PLAYED, &all.join("\0"));
     }
@@ -404,9 +418,8 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         let name = own("display_name").filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
         // A first name is enough at home.
         let name = String::from(name.split(' ').next().unwrap_or(&name));
-        let before = self.people.iter().position(|p| p.id == id).map(|i| self.people.remove(i));
-        let played = before.map(|p| p.played).unwrap_or_default();
-        self.people.push(Person { id, name: name.clone(), keeps, played });
+        self.people.retain(|p| p.id != id);
+        self.people.push(Person { id, name: name.clone(), keeps });
         if self.people.len() > MOST_PEOPLE {
             self.people.remove(0);
         }
@@ -428,50 +441,62 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         }
     }
 
-    /// Everyone's playlists, taking turns so that nobody's are cut off.
+    /// What everyone played lately, the latest first. Until that's a few, also
+    /// what else they have.
     pub async fn lists(&mut self) -> Result<Vec<List>, Failed> {
-        let mut all = Vec::new();
+        let mut own = Vec::<List>::new();
         let mut later = false;
         for mut person in core::mem::take(&mut self.people) {
-            match self.lists_of(&mut person).await {
-                Ok(lists) => all.push(lists.into_iter()),
+            match self.look(&mut person).await {
+                Ok(lists) => lists.into_iter().for_each(|l| {
+                    if !own.iter().any(|o| o.uri == l.uri) {
+                        own.push(l);
+                    }
+                }),
                 Err(Failed::Gone) => continue,
                 Err(_) => later = true,
             }
             self.people.push(person);
         }
+        self.forget();
         self.save();
-        if later && all.is_empty() {
-            return Err(Failed::Later);
-        }
-        if all.is_empty() {
+        if self.people.is_empty() {
             return Ok(Vec::new());
         }
-        let mut out = Vec::from([List {
+        if later && own.is_empty() {
+            return Err(Failed::Later);
+        }
+        let liked = List {
             kind: Kind::Liked,
             title: "Liked Songs".into(),
             uri: LIKED.into(),
             about: "On your speakers\u{2019} account".into(),
             cover: String::new(),
-        }]);
-        while out.len() < MAX_LISTS {
-            let before = out.len();
-            for list in all.iter_mut().filter_map(Iterator::next) {
-                // The same one can be in several people's.
-                match out.iter_mut().find(|l| l.uri == list.uri) {
-                    Some(l) => l.about = "Playlist".into(),
-                    None => out.push(list),
-                }
-            }
-            if out.len() == before && all.iter().all(|l| l.len() == 0) {
+        };
+        let played = self.played.iter().map(|p| {
+            let kind = kind(&p.uri);
+            // Theirs could have a new name.
+            let (title, cover) = own.iter().find(|l| l.uri == p.uri).map_or((&p.title, &p.cover), |l| (&l.title, &l.cover));
+            let name = match &p.who[..] {
+                [one] => self.people.iter().find(|p| p.id == *one).map(|p| p.name.as_str()),
+                _ => None,
+            };
+            List { kind, title: title.clone(), uri: p.uri.clone(), about: about(kind, &p.uri, name), cover: cover.clone() }
+        });
+        let mut out: Vec<_> = core::iter::once(liked).chain(played).take(MAX_LISTS).collect();
+        for l in own {
+            if out.len() > FEW {
                 break;
             }
+            if !out.iter().any(|o| o.uri == l.uri) {
+                out.push(l);
+            }
         }
-        out.truncate(MAX_LISTS);
         Ok(out)
     }
 
-    async fn lists_of(&self, person: &mut Person) -> Result<Vec<List>, Failed> {
+    /// Finds out what someone has, and what they played since last time.
+    async fn look(&mut self, person: &mut Person) -> Result<Vec<List>, Failed> {
         let tokens = self.tokens(&format!("grant_type=refresh_token&refresh_token={}", escape(&person.keeps))).await?;
         if let Some(keeps) = tokens.keeps {
             person.keeps = keeps;
@@ -480,61 +505,70 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         let own = parse(answer.text(), &person.name);
         // Those who signed in before the knob asked for this have to again.
         let lately = self.get(&tokens.works, "/me/player/recently-played?limit=50").await;
-        let lately = lately.map(|a| recent(a.text(), &person.name)).unwrap_or_default();
-        Ok(self.sort(own, lately, person).await)
+        for (at, mut list) in lately.map(|a| recent(a.text())).unwrap_or_default() {
+            if let Some(l) = own.iter().find(|l| l.uri == list.uri) {
+                (list.title, list.cover) = (l.title.clone(), l.cover.clone());
+            } else if list.kind == Kind::Playlist
+                // Spotify's own get a new cover now and then.
+                && let Some(new) = self.look_up(&list.uri).await
+            {
+                (list.title, list.cover) = new;
+            }
+            self.remember(at, &person.id, list);
+        }
+        Ok(own)
     }
 
-    /// What someone played lately comes first, and then the rest of theirs.
-    async fn sort(&self, mut own: Vec<List>, lately: Vec<List>, person: &mut Person) -> Vec<List> {
-        let mut first = Vec::new();
-        let mut played = Vec::new();
-        for mut list in lately {
-            if let Some(i) = own.iter().position(|l| l.uri == list.uri) {
-                first.push(own.remove(i));
-                continue;
-            }
-            if list.kind == Kind::Playlist {
-                if played.len() == MOST_PLAYED {
-                    continue;
-                }
-                // They get new songs, and some a new cover, under the same name.
-                let known = match self.look_up(&list.uri).await {
-                    Some(new) => new,
-                    None => match person.played.iter().find(|p| p.uri == list.uri) {
-                        Some(old) => old.clone(),
-                        None => continue,
-                    },
-                };
-                (list.title, list.cover) = (known.title.clone(), known.cover.clone());
-                played.push(known);
-            }
-            first.push(list);
-        }
-        // A while ago, but still worth a place.
-        for old in &person.played {
-            if played.len() < MOST_PLAYED && !played.iter().any(|p| p.uri == old.uri) && !own.iter().any(|l| l.uri == old.uri) {
-                first.push(List {
-                    kind: Kind::Playlist,
-                    title: old.title.clone(),
-                    uri: old.uri.clone(),
-                    about: about(Kind::Playlist, &old.uri, &person.name),
-                    cover: old.cover.clone(),
-                });
-                played.push(old.clone());
+    fn remember(&mut self, at: i64, who: &str, list: List) {
+        let List { uri, mut title, mut cover, .. } = list;
+        let mut all = Vec::from([String::from(who)]);
+        let mut latest = at;
+        if let Some(i) = self.played.iter().position(|p| p.uri == uri) {
+            let old = self.played.remove(i);
+            latest = latest.max(old.at);
+            all.extend(old.who.into_iter().filter(|w| w != who));
+            if title.is_empty() {
+                (title, cover) = (old.title, old.cover);
             }
         }
-        person.played = played;
-        first.append(&mut own);
-        first
+        // Nobody can choose what has no name.
+        if !title.is_empty() {
+            self.played.push(Played { at: latest, who: all, uri, title, cover });
+        }
+    }
+
+    /// It was started here. Spotify doesn't count what speakers play by
+    /// themselves.
+    pub fn started(&mut self, list: List) {
+        let next = self.played.iter().map(|p| p.at).max().unwrap_or(0) + 1;
+        if list.kind != Kind::Liked {
+            // It could have been any of them, unless one is known for it.
+            let known = self.played.iter().find(|p| p.uri == list.uri).map(|p| p.who.clone());
+            for who in known.unwrap_or_else(|| self.people.iter().map(|p| p.id.clone()).collect()) {
+                self.remember(next, &who, list.clone());
+            }
+            self.save();
+        }
+    }
+
+    /// What nobody played for long, or whose people have gone. It goes by when
+    /// they last played anything, so nothing is lost over a holiday.
+    fn forget(&mut self) {
+        let Spotify { played, people, .. } = self;
+        let latest = played.iter().map(|p| p.at).max().unwrap_or(0);
+        played.iter_mut().for_each(|p| p.who.retain(|w| people.iter().any(|p| p.id == *w)));
+        played.retain(|p| !p.who.is_empty() && latest - p.at < LATELY);
+        played.sort_by_key(|p| core::cmp::Reverse(p.at));
+        played.truncate(MAX_LISTS);
     }
 
     /// What anyone gets to know of a playlist, also of those Spotify keeps from
     /// apps.
-    async fn look_up(&self, uri: &str) -> Option<Played> {
+    async fn look_up(&self, uri: &str) -> Option<(String, String)> {
         let url = format!("https://open.spotify.com/oembed?url={uri}");
         let answer = self.net.fetch(&Ask { wait: WAIT, ..Ask::get(&url) }).await.ok().filter(Answer::ok)?;
         let title = json::text(answer.text(), "title")?;
-        Some(Played { uri: uri.into(), title, cover: json::text(answer.text(), "thumbnail_url").unwrap_or_default() })
+        Some((title, json::text(answer.text(), "thumbnail_url").unwrap_or_default()))
     }
 }
 
@@ -553,14 +587,22 @@ fn trade(body: &str) -> Ask<'_> {
 const MADE_FOR: [&str; 2] = ["spotify:playlist:37i9dQZEVX", "spotify:playlist:37i9dQZF1E"];
 /// What a speaker calls them.
 pub const LIKED: &str = "your_songs";
-const MOST_PLAYED: usize = 6;
-const MOST_ALBUMS: usize = 3;
+/// Four weeks, in seconds.
+const LATELY: i64 = 28 * 86_400;
+/// Fewer than this isn't much of a choice.
+const FEW: usize = 6;
 
-fn about(kind: Kind, uri: &str, whose: &str) -> String {
-    match kind {
-        Kind::Album => format!("Album · {whose}"),
-        _ if MADE_FOR.iter().any(|m| uri.starts_with(m)) => format!("Made for {whose}"),
-        _ => format!("Playlist · {whose}"),
+fn kind(uri: &str) -> Kind {
+    if uri.starts_with("spotify:playlist:") { Kind::Playlist } else { Kind::Album }
+}
+
+/// Without a name it's several people's.
+fn about(kind: Kind, uri: &str, whose: Option<&str>) -> String {
+    let what = if kind == Kind::Album { "Album" } else { "Playlist" };
+    match whose {
+        None => what.into(),
+        Some(name) if MADE_FOR.iter().any(|m| uri.starts_with(m)) => format!("Made for {name}"),
+        Some(name) => format!("{what} · {name}"),
     }
 }
 
@@ -573,35 +615,40 @@ pub fn parse(answer: &str, whose: &str) -> Vec<List> {
         .filter_map(|item| {
             let own = |name| json::own(item, name).and_then(json::plain);
             let uri = own("uri").filter(|u| u.starts_with("spotify:playlist:"))?;
-            let about = about(Kind::Playlist, &uri, whose);
+            let about = about(Kind::Playlist, &uri, Some(whose));
             Some(List { kind: Kind::Playlist, title: own("name")?, uri, about, cover: cover(item) })
         })
         .collect()
 }
 
 /// From what it says of the songs they heard last: where those were played
-/// from. Playlists don't come with a name.
-pub fn recent(answer: &str, whose: &str) -> Vec<List> {
+/// from, and when, the latest first. Playlists don't come with a name.
+fn recent(answer: &str) -> Vec<(i64, List)> {
     let Some(all) = json::own(answer, "items") else { return Vec::new() };
-    let mut out = Vec::<List>::new();
-    let mut albums = 0;
+    let mut out = Vec::<(i64, List)>::new();
     for item in json::items(all) {
         let Some(uri) = json::own(item, "context").and_then(|c| json::own(c, "uri")).and_then(json::plain) else { continue };
-        if out.iter().any(|l| l.uri == uri) {
+        if out.iter().any(|(_, l)| l.uri == uri) {
             continue;
         }
-        let kind = if uri.starts_with("spotify:playlist:") { Kind::Playlist } else { Kind::Album };
-        let mut list = List { kind, title: String::new(), about: about(kind, &uri, whose), uri, cover: String::new() };
+        let kind = kind(&uri);
+        let mut list = List { kind, title: String::new(), about: String::new(), uri, cover: String::new() };
         if kind == Kind::Album {
             let album = json::own(item, "track").and_then(|t| json::own(t, "album"));
-            let Some(album) = album.filter(|_| list.uri.starts_with("spotify:album:") && albums < MOST_ALBUMS) else { continue };
-            let Some(title) = json::own(album, "name").and_then(json::plain) else { continue };
-            (list.title, list.cover) = (title, cover(album));
-            albums += 1;
+            let Some(album) = album.filter(|_| list.uri.starts_with("spotify:album:")) else { continue };
+            list.title = json::own(album, "name").and_then(json::plain).unwrap_or_default();
+            list.cover = cover(album);
         }
-        out.push(list);
+        out.push((json::own(item, "played_at").and_then(json::plain).and_then(|t| moment(&t)).unwrap_or(0), list));
     }
     out
+}
+
+/// `2026-12-30T18:04:59.123Z`, in seconds since 1970.
+fn moment(text: &str) -> Option<i64> {
+    let part = |range: core::ops::Range<usize>| text.get(range)?.parse::<u8>().ok();
+    let day = days(text.get(..4)?.parse().ok()?, part(5..7)?, part(8..10)?);
+    Some(((day * 24 + part(11..13)? as i64) * 60 + part(14..16)? as i64) * 60 + part(17..19)? as i64)
 }
 
 /// The smallest that isn't smaller than it's drawn. They come from large to
@@ -644,6 +691,7 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, random: fn() -> u32) -> 
         let next = Instant::now() + Duration::from_secs(10);
         match select(CAME.receive(), Timer::at(next)).await {
             Either::First(Came::App(id)) => spotify.check(&id).await,
+            Either::First(Came::Started(list)) => spotify.started(list),
             Either::First(Came::Someone(code)) => {
                 tell(News::Account(Account::Busy)).await;
                 match spotify.welcome(&code).await {

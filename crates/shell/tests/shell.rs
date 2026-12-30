@@ -1,4 +1,4 @@
-use shell::services::{Account, Clock, Listed, Sky, Source, State, Weather};
+use shell::services::{Account, Clock, Listed, MAX_SONGS, Sky, Source, State, Weather};
 use shell::gfx::list::Shape;
 use shell::gfx::{Code, List, Rect};
 use shell::{Access, Action, Event, Input, Module, Modules, Network, Own, Progress, Shell, View};
@@ -911,6 +911,62 @@ fn playlists_are_a_tap_away_while_something_plays() {
     h.shell.input(Input::Turn(1));
     h.wait(300);
     assert!(matches!(h.actions()[..], [Action::Volume(_)]));
+}
+
+#[test]
+fn the_sides_go_to_the_next_song_and_the_one_before() {
+    let mut h = Hand::new("spotify,sonos");
+    h.shell.event(SONG);
+    h.wait(500);
+    h.tap_at(290, 162);
+    h.tap_at(70, 162);
+    assert_eq!(h.actions(), [Action::Skip(1), Action::Skip(-1)]);
+}
+
+/// Forty songs lined up, the fifth of which is on. It's the speakers' part to
+/// tell some of them.
+fn lined_up() -> Hand {
+    let mut h = Hand::new("spotify,sonos");
+    h.shell.event(SONG);
+    h.shell.event(Event::Queue { at: 4, of: 40 });
+    h.wait(500);
+    h
+}
+
+fn tell_songs(h: &mut Hand) {
+    for a in h.actions() {
+        let Action::Songs(first) = a else { panic!("{a:?}") };
+        let names: Vec<_> = (first..40.min(first + MAX_SONGS)).map(|i| format!("Song {i}")).collect();
+        let songs: Vec<_> = names.iter().map(|title| Listed { title, about: "B" }).collect();
+        h.shell.event(Event::Songs { first, of: 40, songs: &songs });
+    }
+}
+
+#[test]
+fn a_song_further_on_can_be_chosen() {
+    let mut h = lined_up();
+    h.tap_at(180, 314);
+    assert_eq!(h.shell.view(), View::Songs);
+    tell_songs(&mut h);
+    for _ in 0..15 {
+        h.shell.input(Input::Turn(2));
+        h.wait(100);
+        tell_songs(&mut h);
+    }
+    h.wait(500);
+    // The rows are 58 px high, and the middle one is what it's turned to.
+    h.tap_at(180, 180);
+    assert_eq!(h.actions(), [Action::PlaySong(34)]);
+    let p = &h.shell.services.playback;
+    assert_eq!((h.shell.view(), p.title.as_str(), p.state), (View::App, "Song 34", State::Loading));
+}
+
+#[test]
+fn songs_a_phone_plays_can_t_be_looked_through() {
+    let mut h = lined_up();
+    h.shell.event(Event::Queue { at: 0, of: 0 });
+    h.tap_at(180, 314);
+    assert_eq!(h.shell.view(), View::App);
 }
 
 #[test]

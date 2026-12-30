@@ -17,7 +17,7 @@ use gfx::{Align, Arc, Code, Image, List, Rect, W, rgb};
 
 use crate::anim::{Spring, coast, lerp};
 use crate::app::Ability;
-use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, TEXT_16, TEXT_18, TEXT_22, TITLE_28};
+use crate::assets::{self, DIGITS_84, ICONS_18, ICONS_26, ICONS_38, TEXT_16, TEXT_18, TEXT_22, TITLE_28};
 use crate::services::{Action, Haptic, Playback, Services, Source, State};
 use crate::text::{Str, fit};
 use crate::{BLACK, FLICK, WHITE};
@@ -29,7 +29,7 @@ pub const PILL_TEXT: i32 = 172;
 const TITLE_Y: i32 = 250;
 const LINE_Y: i32 = 279;
 const DETAIL_Y: i32 = 305;
-const LIBRARY_Y: i32 = 314;
+const WAYS_Y: i32 = 314;
 /// In the gap at the bottom of the volume, and inside the sixty marks.
 /// How far out the bar at the bottom runs, along the edge of the glass.
 pub const BAR_R: i32 = 170;
@@ -78,6 +78,15 @@ pub fn countdown(l: &mut List, s: &Services) -> bool {
     t.left > 0
 }
 
+/// `3 / 8`
+pub fn place(i: usize, of: usize) -> Str<16> {
+    let mut out = Str::new();
+    out.number(i as u32 + 1);
+    out.push(" / ");
+    out.number(of as u32);
+    out
+}
+
 pub fn detail(l: &mut List, text: &str) {
     line(l, DETAIL_Y, TEXT_16, text, WHITE, FAINT);
 }
@@ -97,10 +106,7 @@ fn veil(l: &mut List, rect: Rect, radius: i32, alpha: u32) {
 
 /// On top, small: where something plays, or what.
 pub fn pill(l: &mut List, icon: &str, label: &str) {
-    pill_at(l, PILL_Y, icon, label);
-}
-
-fn pill_at(l: &mut List, y: i32, icon: &str, label: &str) {
+    let y = PILL_Y;
     let label = fit(&TEXT_16, label, PILL_TEXT);
     let text = TEXT_16.measure(label.as_str());
     let x = MID - (text + 23) / 2;
@@ -109,22 +115,65 @@ fn pill_at(l: &mut List, y: i32, icon: &str, label: &str) {
     l.text_at(x + 23, y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, label.as_str(), WHITE, SOFT);
 }
 
-/// Under what plays: the way to everything else there is to play. It makes room
-/// for the timer.
-pub fn library(l: &mut List, s: &Services) {
-    if s.timer.left == 0 {
-        return pill_at(l, LIBRARY_Y, assets::LIST, "Playlists");
-    }
-    l.offset = (-24, LIBRARY_Y - DETAIL_Y);
-    countdown(l, s);
-    l.offset = (34, 0);
-    veil(l, Rect::sized(MID - 20, LIBRARY_Y - 15, 40, 30), 15, 3);
-    icon(l, MID, LIBRARY_Y, ICONS_18, assets::LIST, WHITE, SOFT);
-    l.offset = (0, 0);
+/// Something to open from under what plays.
+pub struct Way {
+    pub icon: &'static str,
+    pub label: &'static str,
 }
 
-pub fn on_library(x: i32, y: i32) -> bool {
-    (x - MID).abs() < 90 && y > LINE_Y + 6
+impl Way {
+    /// Its icon does while the timer needs room.
+    fn width(&self, s: &Services) -> i32 {
+        if s.timer.left > 0 { 40 } else { TEXT_16.measure(self.label) + 26 }
+    }
+}
+
+const BETWEEN: i32 = 8;
+const TIME_W: i32 = 48;
+
+fn ways_start(s: &Services, ways: &[Way]) -> i32 {
+    let time = if s.timer.left > 0 { TIME_W + BETWEEN } else { 0 };
+    MID - (ways.iter().map(|w| w.width(s) + BETWEEN).sum::<i32>() - BETWEEN - time) / 2
+}
+
+pub fn ways(l: &mut List, s: &Services, ways: &[Way]) {
+    if ways.is_empty() {
+        countdown(l, s);
+        return;
+    }
+    let mut x = ways_start(s, ways);
+    if s.timer.left > 0 {
+        l.offset = (x - BETWEEN - TIME_W / 2 - MID, WAYS_Y - DETAIL_Y);
+        countdown(l, s);
+        l.offset = (0, 0);
+    }
+    for way in ways {
+        let w = way.width(s);
+        veil(l, Rect::sized(x, WAYS_Y - 15, w, 30), 15, 3);
+        if s.timer.left > 0 {
+            icon(l, x + w / 2, WAYS_Y, ICONS_18, way.icon, WHITE, SOFT);
+        } else {
+            l.text_at(x + w / 2, WAYS_Y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, way.label, WHITE, SOFT);
+        }
+        x += w + BETWEEN;
+    }
+}
+
+/// Which of them a finger is on.
+pub fn on_way(x: i32, y: i32, s: &Services, ways: &[Way]) -> Option<usize> {
+    let mut left = ways_start(s, ways) - BETWEEN / 2;
+    // Fingers are wider than what they aim for, and there's nothing beside.
+    let (first, last) = (left - 20, ways.len().checked_sub(1)?);
+    if y <= LINE_Y + 6 || x < first {
+        return None;
+    }
+    for (i, way) in ways.iter().enumerate() {
+        left += way.width(s) + BETWEEN;
+        if x < left + if i == last { 20 } else { 0 } {
+            return Some(i);
+        }
+    }
+    None
 }
 
 /// At the bottom of every app: swipe up from here for the others.
@@ -219,23 +268,45 @@ pub fn beside(x: i32) -> Option<i32> {
     (side.abs() > TILE / 2 + 8).then_some(side.signum())
 }
 
+/// What a tile shows.
+#[derive(Clone, Copy)]
+pub enum Tile {
+    Picture(Image),
+    /// Whoever is signed in: round, as people are everywhere.
+    Person,
+}
+
+impl From<Image> for Tile {
+    fn from(image: Image) -> Tile {
+        Tile::Picture(image)
+    }
+}
+
 /// Tiles in a row, `at` in the middle and full size. `gap` apart, and `small`
 /// of their size once they're a whole place away.
-pub fn tiles(l: &mut List, at: f32, gap: f32, small: f32, press: f32, tile: impl Fn(i32) -> Option<Image>) {
+pub fn tiles<T: Into<Tile>>(l: &mut List, at: f32, gap: f32, small: f32, press: f32, tile: impl Fn(i32) -> Option<T>) {
     let base = floor(at);
     for i in base - 1..=base + 2 {
         let away = i as f32 - at;
         let far = away.abs().min(1.0);
         let x = MID as f32 + away * gap;
         let mut size = TILE as f32 * lerp(1.0, small, far);
-        let Some(image) = tile(i) else { continue };
+        let Some(tile) = tile(i) else { continue };
         if x + size / 2.0 < 0.0 || x - size / 2.0 > W as f32 {
             continue;
         }
         if far < 0.5 {
             size = pressed(size, press);
         }
-        l.scaled((x * 16.0) as i32, TILE_Y * 16, (size * 16.0) as i32, image, lerp(32.0, 15.0, far) as u32);
+        let alpha = lerp(32.0, 15.0, far) as u32;
+        match tile.into() {
+            Tile::Picture(image) => l.scaled((x * 16.0) as i32, TILE_Y * 16, (size * 16.0) as i32, image, alpha),
+            Tile::Person => {
+                let r = (size * 0.45) as i32;
+                l.round(Rect::sized(x as i32 - r, TILE_Y - r, r * 2, r * 2), r, WHITE, alpha / 6);
+                icon(l, x as i32, TILE_Y, ICONS_38, assets::PERSON, WHITE, alpha);
+            }
+        }
     }
 }
 
@@ -274,6 +345,14 @@ pub fn code(l: &mut List, code: &'static Code) {
 pub fn code_caption(l: &mut List, title: &str, about: &str) {
     line(l, 256, assets::TITLE_28, title, WHITE, 32);
     line(l, 284, assets::TEXT_16, about, WHITE, QUIET);
+}
+
+/// Beside what plays, `shown` of 1: a tap there goes to another song.
+pub fn skips(l: &mut List, shown: f32) {
+    let alpha = (SOFT as f32 * shown.clamp(0.0, 1.0)) as u32;
+    for (x, glyph) in [(MID - 108, assets::PREVIOUS), (MID + 108, assets::NEXT)] {
+        icon(l, x, TILE_Y, ICONS_26, glyph, WHITE, alpha);
+    }
 }
 
 /// On a tile that would play if it were tapped.
@@ -370,15 +449,17 @@ pub fn heading(l: &mut List, title: &str, hint: &str) {
     line(l, 72, TEXT_16, hint, WHITE, QUIET);
 }
 
-pub enum End {
+pub enum End<'a> {
     Value(Str<48>),
     Chosen(bool),
+    /// Who it's by, below, and whether it's the one that's on.
+    Song { by: &'a str, on: bool },
 }
 
 pub struct Row<'a> {
     pub icon: &'a str,
     pub name: &'a str,
-    pub end: End,
+    pub end: End<'a>,
 }
 
 /// A list of pills. The knob moves through it, and a finger can go straight
@@ -408,6 +489,8 @@ impl Rows {
     }
 
     pub fn turn(&mut self, by: i32, count: usize, s: &mut Services) {
+        // Quick turns cover more of a list that would take many.
+        let by = if count > 40 { by * by.abs().min(8) } else { by };
         let to = (self.cursor.to + by as f32).clamp(0.0, count.max(1) as f32 - 1.0);
         if to != self.cursor.to {
             self.cursor.to = to;
@@ -469,12 +552,15 @@ impl Rows {
             };
             let all = count as f32;
             l.arc(bar(0.0, 1.0), WHITE, 5);
-            l.arc(bar(scroll / all, (scroll + self.fits as f32) / all), WHITE, 26);
+            let long = (self.fits as f32 / all).max(0.06);
+            let from = scroll / (all - self.fits as f32) * (1.0 - long);
+            l.arc(bar(from, from + long), WHITE, 26);
         }
         let last = self.fits as f32 - 1.0;
         let more = (count as f32 - self.fits as f32 - scroll).clamp(0.0, 1.0);
         let less = scroll.min(1.0);
-        for i in 0..count {
+        let first = scroll as usize;
+        for i in first..count.min(first + self.fits + 1) {
             let slot = i as f32 - scroll;
             // Gone half a row outside the list. The outermost ones are dimmed
             // while there's more past them.
@@ -513,6 +599,14 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
                 icon(l, right - 25, y, ICONS_18, assets::CHECK, BLACK, 32);
             } else {
                 icon(l, right - 25, y, ICONS_26, assets::RING, WHITE, FAINT);
+            }
+        }
+        End::Song { by, on } => {
+            let room = ROW_W - if on { 66 } else { 44 };
+            l.text_at(x, y - 11 - TEXT_18.line_height() / 2, Align::Left, TEXT_18, fit(&TEXT_18, r.name, room).as_str(), WHITE, ink);
+            l.text_at(x, y + 11 - TEXT_16.line_height() / 2, Align::Left, TEXT_16, fit(&TEXT_16, by, room).as_str(), WHITE, QUIET);
+            if on {
+                icon(l, right - 28, y, ICONS_18, assets::SPEAKER, WHITE, 32);
             }
         }
         End::Value(v) => {

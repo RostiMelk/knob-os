@@ -20,9 +20,9 @@ pub mod app;
 pub mod assets;
 mod idle;
 mod launcher;
-mod rooms;
 pub mod services;
 mod setup;
+mod sheet;
 mod stage;
 mod text;
 mod timer;
@@ -34,8 +34,10 @@ use gfx::{H, List, Rect, W, Zoom, rgb};
 use anim::{SETTLE, Spring, fade};
 use app::Apps;
 pub use app::{MODULES, Module, Modules};
+use services::Place;
 pub use services::{Action, Event, Haptic, Services};
 pub use setup::{ADDRESS, Access, MAX_NETWORKS, Network, Own, Progress};
+use sheet::Page;
 use stage::Dial;
 pub use text::Str;
 
@@ -62,6 +64,7 @@ pub enum View {
     App,
     Launcher,
     Speakers,
+    Songs,
     Timer,
     Setup,
     /// Nothing plays: the clock, the weather or a timer that runs.
@@ -100,7 +103,7 @@ const FLICK: f32 = 300.0;
 enum Grip {
     /// Hasn't moved enough to tell.
     Undecided,
-    /// Pulling the speaker sheet down.
+    /// Pulling a sheet down.
     Sheet,
     /// Pulling the timer down, or back up.
     Timer,
@@ -161,7 +164,7 @@ pub struct Shell {
     /// Someone has been shown that apps can be pulled up, or knew.
     hinted: bool,
     launcher: launcher::Launcher,
-    rooms: rooms::Rooms,
+    sheet: sheet::Sheet,
     timer: timer::TimerSheet,
     setup: setup::Setup,
     idle: idle::Idle,
@@ -190,7 +193,7 @@ impl Shell {
             used_at: 0,
             hinted: false,
             launcher: launcher::Launcher::new(),
-            rooms: rooms::Rooms::new(),
+            sheet: sheet::Sheet::new(),
             timer: timer::TimerSheet::new(),
             setup: setup::Setup::new(),
             idle: idle::Idle::new(),
@@ -212,8 +215,11 @@ impl Shell {
             View::Setup
         } else if self.launcher.is_open() {
             View::Launcher
-        } else if self.rooms.is_open() {
-            View::Speakers
+        } else if let Some(page) = self.sheet.page() {
+            match page {
+                Page::Speakers => View::Speakers,
+                Page::Songs => View::Songs,
+            }
         } else if self.timer.is_open() {
             View::Timer
         } else if self.idle.is_on() {
@@ -250,7 +256,7 @@ impl Shell {
         } else {
             self.launcher.vanish();
         }
-        self.rooms.close();
+        self.sheet.close();
         self.timer.close();
         if to == self.front || !self.services.modules.shown().has(to) {
             return;
@@ -294,7 +300,7 @@ impl Shell {
     fn clear_away(&mut self) {
         self.idle.vanish();
         self.launcher.vanish();
-        self.rooms.close();
+        self.sheet.close();
         self.timer.close();
         self.touch = None;
         self.press.to = 0.0;
@@ -332,9 +338,13 @@ impl Shell {
             Input::Move { x, y } => self.moved(x, y),
             Input::Up => self.up(),
         }
-        if core::mem::take(&mut self.services.system.choosing) {
-            self.clear_away();
-            self.setup.choose(false, &mut self.services);
+        match self.services.go.take() {
+            Some(Place::Networks) => {
+                self.clear_away();
+                self.setup.choose(false, &mut self.services);
+            }
+            Some(Place::Songs) => self.sheet.open(Page::Songs, &mut self.services),
+            None => {}
         }
     }
 
@@ -371,8 +381,8 @@ impl Shell {
                 t.turned = true;
             }
             self.launcher.turn(by, &mut self.services);
-        } else if self.rooms.is_open() {
-            self.rooms.turn(by, &mut self.services);
+        } else if self.sheet.page().is_some() {
+            self.sheet.turn(by, &mut self.services);
         } else if self.timer.is_open() && let Some(timer) = self.timer_app() {
             self.apps.get(timer).turn(by, &mut self.services);
         } else if self.idle.is_on() {
@@ -395,7 +405,7 @@ impl Shell {
             let sideways = dx.abs() > dy.abs();
             t.grip = if self.services.timer.ringing {
                 Grip::Loose
-            } else if self.rooms.is_open() {
+            } else if self.sheet.page().is_some() {
                 if sideways { Grip::Loose } else { Grip::Sheet }
             } else if self.timer.is_open() || !sideways && dy > 0 && self.launcher.is_gone() && can_time {
                 if sideways { Grip::Loose } else { Grip::Timer }
@@ -412,7 +422,7 @@ impl Shell {
                 Grip::Loose
             };
             match t.grip {
-                Grip::Sheet => self.rooms.grab(&self.services),
+                Grip::Sheet => self.sheet.grab(&self.services),
                 Grip::Timer => self.timer.grab(),
                 Grip::Home => {
                     self.launcher.grab(self.front, &self.services);
@@ -428,7 +438,7 @@ impl Shell {
             return;
         }
         match t.grip {
-            Grip::Sheet => self.rooms.pull(dy, &self.services),
+            Grip::Sheet => self.sheet.pull(dy, &self.services),
             Grip::Timer => self.timer.pull(dy),
             Grip::Launcher => self.launcher.drag(dx),
             Grip::App => {
@@ -477,7 +487,7 @@ impl Shell {
 
     fn let_go(&mut self, grip: Grip, vx: f32, vy: f32) {
         match grip {
-            Grip::Sheet => self.rooms.drop(vy, &self.services),
+            Grip::Sheet => self.sheet.drop(vy, &self.services),
             Grip::Timer => self.timer.drop(vy),
             Grip::Home => {
                 let was_open = self.launcher.grabbed_open();
@@ -498,16 +508,16 @@ impl Shell {
             if let Some(app) = self.launcher.tap(x, &mut self.services) {
                 self.open(app);
             }
-        } else if self.rooms.is_open() {
-            self.rooms.tap(x, y, &mut self.services);
+        } else if self.sheet.page().is_some() {
+            self.sheet.tap(x, y, &mut self.services);
         } else if self.timer.is_open() && let Some(timer) = self.timer_app() {
             let before = self.services.timer.left;
             self.apps.get(timer).tap(x, y, &mut self.services);
             self.timer.tapped(before, &self.services);
         } else if self.idle.is_on() {
             self.idle.wake();
-        } else if self.plays() && self.rooms.available(&self.services) && stage::on_pill(x, y) {
-            self.rooms.open(&self.services);
+        } else if self.plays() && self.services.has_rooms() && stage::on_pill(x, y) {
+            self.sheet.open(Page::Speakers, &mut self.services);
         } else if stage::on_bar(x, y) {
             self.launcher.hop(self.front, &self.services);
         } else {
@@ -589,7 +599,7 @@ impl Shell {
         let settling = share.step(dt);
         busy |= self.apps.get(self.front).tick(dt, &mut self.services) | settling;
         busy |= self.launcher.tick(dt, &self.services);
-        busy |= self.rooms.tick(dt, self.glass);
+        busy |= self.sheet.tick(dt, self.glass, &mut self.services);
         busy |= self.timer.tick(dt, self.glass);
         if (self.timer.is_visible() || self.idle.face() == idle::Face::Timer) && let Some(timer) = self.timer_app() {
             busy |= self.apps.get(timer).tick(dt, &mut self.services);
@@ -628,10 +638,10 @@ impl Shell {
         let left = self.touch.is_none() && since(self.used_at) > patience;
         if left {
             self.launcher.is_open().then(|| self.launcher.close());
-            self.rooms.is_open().then(|| self.rooms.close());
+            self.sheet.page().is_some().then(|| self.sheet.close());
             self.timer.is_open().then(|| self.timer.close());
         }
-        let covered = !self.launcher.is_gone() || self.rooms.is_visible() || self.timer.is_visible() || self.alarm.at > 0.0;
+        let covered = !self.launcher.is_gone() || self.sheet.is_visible() || self.timer.is_visible() || self.alarm.at > 0.0;
         // It has the timer up already.
         let timing = s.timer.left > 0 && self.front.manifest().id == "timer";
         let talking = matches!(s.assistant.talk, services::Talk::Listening | services::Talk::Thinking);
@@ -686,20 +696,20 @@ impl Shell {
             }
         }
 
-        self.rooms.draw(l, &self.services);
+        self.sheet.draw(l, &self.services);
         if let Some(timer) = self.timer_app() {
             let app = self.apps.get(timer);
             self.timer.draw(l, |l| app.draw(l, &self.services));
         }
         let can_time = self.timer_app().is_some();
         let timer = &self.services.timer;
-        let waits = self.alarm_waits() || self.rooms.waits() || self.timer.waits();
+        let waits = self.alarm_waits() || self.sheet.waits() || self.timer.waits();
         let soon = timer.running && timer.left < 300
             || self.launcher.is_gone()
                 && self.touch.is_some_and(|t| {
                     t.grip == Grip::Undecided
                         && (can_time && !self.timer.is_visible()
-                            || stage::on_pill(t.at.0, t.at.1) && !self.idle.is_on() && self.rooms.could_open(&self.services))
+                            || stage::on_pill(t.at.0, t.at.1) && !self.idle.is_on() && !self.sheet.is_visible() && self.services.has_rooms())
                 });
         if waits || soon {
             l.glass(LIGHT, waits);
@@ -730,7 +740,7 @@ impl Shell {
         let app = self.apps.get(self.front);
         app.draw(l, &self.services);
         if app.plays(&self.services) {
-            if self.rooms.available(&self.services) {
+            if self.services.has_rooms() {
                 let label = self.services.group_label(stage::PILL_TEXT);
                 stage::pill(l, assets::SPEAKER, label.as_str());
             }

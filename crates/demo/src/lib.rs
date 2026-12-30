@@ -3,7 +3,7 @@
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
 use shell::assets::{COVERS, LIKED_SONGS, STATIONS};
-use shell::services::{Account, Clock, Listed, Sky, Source, State, Weather};
+use shell::services::{Account, Clock, Listed, MAX_SONGS, Sky, Source, State, Weather};
 use shell::gfx::{Code, H, Image, W};
 use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell};
 
@@ -66,10 +66,16 @@ const MANY_LISTS: [Listed; 4] = [
     listed("Everything I have ever liked, in no order at all", "Playlist · Ida"),
 ];
 
-const SONGS: [(&str, &str, u32); 3] = [
+const SONGS: [(&str, &str, u32); 9] = [
     ("Paper Lanterns", "The Night Ferries", 214),
     ("Slow Tide", "Aurora Lane", 187),
     ("Every Window in the City Was Open", "Fjord & Sons", 243),
+    ("Low Sun", "Aurora Lane", 201),
+    ("Postcards", "Mira Holt", 176),
+    ("The Last Tram", "The Night Ferries", 262),
+    ("Salt on the Road", "Juniper Vale", 224),
+    ("Half Past Blue", "Mira Holt", 198),
+    ("Home by the Water", "Fjord & Sons", 305),
 ];
 
 enum Outcome {
@@ -307,9 +313,14 @@ impl Home {
             return;
         }
         let (title, by, length) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[self.song] };
-        let art = Some(COVERS[self.song]);
+        let art = Some(COVERS[self.song % COVERS.len()]);
         shell.event(Event::Track { source: Source::Spotify, title, by, art, length });
-        shell.event(Event::Around([2, 1].map(|by| Some(COVERS[(self.song + by) % COVERS.len()]))));
+        shell.event(Event::Around([SONGS.len() - 1, 1].map(|by| Some(COVERS[(self.song + by) % SONGS.len() % COVERS.len()]))));
+        shell.event(Event::Queue { at: self.song, of: self.queued() });
+    }
+
+    fn queued(&self) -> usize {
+        if self.data == Data::Crowded { 1472 } else { SONGS.len() }
     }
 
     fn perform(&mut self, a: Action, shell: &mut Shell, now: u32) {
@@ -318,6 +329,19 @@ impl Home {
             Action::Skip(by) => {
                 self.song = (self.song as i32 + by).rem_euclid(SONGS.len() as i32) as usize;
                 self.play_song(shell);
+            }
+            Action::PlaySong(i) => {
+                self.song = i % SONGS.len();
+                self.play_song(shell);
+            }
+            Action::Songs(first) => {
+                let mut songs = [listed("", ""); MAX_SONGS];
+                let n = songs.len().min(self.queued() - first);
+                for (i, song) in songs[..n].iter_mut().enumerate() {
+                    let (title, by, _) = if self.data == Data::Crowded { LONG_SONG } else { SONGS[(first + i) % SONGS.len()] };
+                    *song = Listed { title, about: by };
+                }
+                shell.event(Event::Songs { first, of: self.queued(), songs: &songs[..n] });
             }
             Action::Listen(true) => {
                 while TALKS[self.talk].needs.is_some_and(|m| !shell.services.modules.has(m)) {
@@ -337,7 +361,10 @@ impl Home {
                 self.thinking_since = None;
             }
             Action::Update => self.update_since = Some(now),
-            Action::PlayList(_) => self.loading_until = Some(now + 600),
+            Action::PlayList(_) => {
+                self.loading_until = Some(now + 600);
+                shell.event(Event::Queue { at: 0, of: self.queued() });
+            }
             Action::Ring(_) | Action::Hush | Action::Pause | Action::Resume | Action::Volume(_) | Action::Group(_) => {}
             Action::Room(i) => shell.event(Event::Rooms(&ROOMS, 1 << i)),
             Action::Look(on) => self.setup = on.then_some((now, LOOKING, 0)),

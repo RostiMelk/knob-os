@@ -379,6 +379,32 @@ fn liked_songs_and_albums_go_by_other_names() {
     }
 }
 
+#[test]
+fn the_songs_lined_up_can_be_looked_through_and_played() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    {
+        let k = &mut home.speakers.borrow_mut()[0];
+        (k.player, k.uri, k.about, k.queue) = ("PLAYING", "x-sonos-spotify:1?sid=9".into(), song("One", "Two"), (40, 3));
+    }
+    let mut t = Try::new(&home, &notes);
+    let queue = |news: &[News]| news.iter().rev().find_map(|n| if let News::Queue { at, of } = n { Some((*at, *of)) } else { None });
+    assert_eq!(queue(&t.wait(100)), Some((2, 40)));
+    t.perform(Action::Songs(30));
+    let news = t.wait(0);
+    let Some(News::Songs { first: 30, of: 40, songs }) = news.iter().find(|n| matches!(n, News::Songs { .. })) else { panic!() };
+    assert_eq!((songs.len(), songs[0].0.as_str(), songs[0].1.as_str()), (10, "Song & 30", "Band 30"));
+    t.asked();
+    t.perform(Action::PlaySong(30));
+    assert_eq!(t.asked(), ["Kitchen Seek 31", "Kitchen Play"]);
+    assert_eq!(queue(&t.wait(1_000)), Some((30, 40)));
+    // A phone takes over, and only that knows what comes next.
+    {
+        let k = &mut home.speakers.borrow_mut()[0];
+        (k.uri, k.queue) = (SPOTIFY.into(), (40, 0));
+    }
+    assert_eq!(queue(&t.wait(2_000)), Some((0, 0)));
+}
+
 fn list(kind: Kind, uri: &str) -> List {
     List { kind, title: "Songs & such".into(), uri: uri.into(), about: String::new(), cover: String::new() }
 }

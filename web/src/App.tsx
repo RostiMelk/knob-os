@@ -80,6 +80,7 @@ export function App() {
         return ["Turn to browse or adjust", "turn"];
       case "Tap":
         if (view === "launcher") return ["Tap to open the app", "tap"];
+        if (view === "songs") return ["Tap a song to play it", "tap"];
         if (view === "speakers") return ["Tap to add or remove a speaker", "tap"];
         if (view === "timer") return ["Tap to start or pause it", "tap"];
         if (view === "idle") return ["Tap to go back to the app", "tap"];
@@ -89,7 +90,7 @@ export function App() {
         return ["Hold for the assistant", "hold"];
       case "Swipe":
         if (view === "launcher") return ["Swipe to go back", "down"];
-        if (view === "speakers") return ["Swipe down to close", "down"];
+        if (view === "speakers" || view === "songs") return ["Swipe down to close", "down"];
         if (view === "timer") return ["Swipe up to put it away", "up"];
         if (chosen.has("timer") && swipes.current++ % 2) return ["Swipe down for a timer", "down"];
         return ["Swipe up to see all apps", "up"];

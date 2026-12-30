@@ -56,6 +56,9 @@ pub const CROSS: &str = "\u{e00a}";
 pub const WIFI_FAIR: &str = "\u{e00b}";
 pub const WIFI_WEAK: &str = "\u{e00c}";
 pub const LIST: &str = "\u{e00d}";
+pub const PERSON: &str = "\u{e00e}";
+pub const PREVIOUS: &str = "\u{e00f}";
+pub const NEXT: &str = "\u{e010}";
 
 pub const SUN: &str = "\u{e100}";
 pub const MOON: &str = "\u{e101}";

@@ -1,7 +1,7 @@
 use gfx::{List, W};
 
 use crate::app::App;
-use crate::services::{Action, Services};
+use crate::services::{Action, Place, Services};
 use crate::stage::{self, End, Row, Rows};
 use crate::text::Str;
 use crate::{Swipe, WHITE, assets};
@@ -75,7 +75,7 @@ impl App for AppMain {
         };
         self.page = match (self.page, row) {
             (Page::List, 0) => {
-                s.system.choosing = true;
+                s.go = Some(Place::Networks);
                 Page::List
             }
             (Page::List, 1) if s.system.progress.is_some() => Page::Update,

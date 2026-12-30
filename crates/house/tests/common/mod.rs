@@ -23,6 +23,8 @@ pub struct Speaker {
     pub player: &'static str,
     pub uri: String,
     pub about: String,
+    /// How many songs are in its queue, and which one is on.
+    pub queue: (usize, usize),
     pub volume: u8,
     pub takes_clips: bool,
     /// What its Spotify goes by.
@@ -47,6 +49,7 @@ pub fn speaker(id: &'static str, room: &'static str, lead: &'static str) -> Spea
         player: "STOPPED",
         uri: String::new(),
         about: "NOT_IMPLEMENTED".into(),
+        queue: (0, 0),
         volume: 20,
         takes_clips: true,
         spotify: "Svc3079",
@@ -104,7 +107,25 @@ impl Household {
             }
             "GetPositionInfo" => {
                 let (uri, about) = (xml::escape(&all[i].uri), xml::escape(&all[i].about));
-                return Some(format!("<TrackDuration>0:03:46</TrackDuration><TrackMetaData>{about}</TrackMetaData><TrackURI>{uri}</TrackURI>"));
+                return Some(format!("<Track>{}</Track><TrackDuration>0:03:46</TrackDuration><TrackMetaData>{about}</TrackMetaData><TrackURI>{uri}</TrackURI>", all[i].queue.1));
+            }
+            "GetMediaInfo" => {
+                let (all, at) = all[i].queue;
+                let uri = if at > 0 { "x-rincon-queue:K1#0" } else { "x-sonos-vli:K1:2,spotify:abc" };
+                return Some(format!("<NrTracks>{}</NrTracks><CurrentURI>{uri}</CurrentURI>", all.max(1)));
+            }
+            "Browse" => {
+                let (first, all) = (get("StartingIndex").parse::<usize>().unwrap(), all[i].queue.0);
+                let songs: Vec<_> = (first..all.min(first + get("RequestedCount").parse::<usize>().unwrap()))
+                    .map(|n| format!("<item id=\"Q:0/{n}\"><dc:title>Song &amp; {n}</dc:title><dc:creator>Band {n}</dc:creator></item>"))
+                    .collect();
+                let list = xml::escape(&format!("<DIDL-Lite>{}</DIDL-Lite>", songs.join("")));
+                return Some(format!("<Result>{list}</Result><NumberReturned>{}</NumberReturned><TotalMatches>{all}</TotalMatches>", songs.len()));
+            }
+            "Seek" => {
+                note(&get("Target"));
+                all[i].queue.1 = get("Target").parse().unwrap();
+                return Some(String::new());
             }
             "GetGroupVolume" => return Some(format!("<CurrentVolume>{}</CurrentVolume>", all[i].volume)),
             "BecomeCoordinatorOfStandaloneGroup" => {

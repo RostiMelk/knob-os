@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use shell::gfx::Image;
-use shell::services::{Account, Clock, Listed, MAX_LISTS, Source, State, Weather};
+use shell::services::{Account, Clock, Listed, MAX_LISTS, MAX_SONGS, Source, State, Weather};
 use shell::{Access, Action, Event, Haptic, MAX_NETWORKS, Network, Own, Progress, Shell};
 use shell::gfx::Code;
 
@@ -38,6 +38,9 @@ pub enum News {
     Playlists { who: String, lists: Vec<(String, String)> },
     Cover(u8, Image),
     Refused,
+    Queue { at: usize, of: usize },
+    /// Of each its title and who it's by.
+    Songs { first: usize, of: usize, songs: Vec<(String, String)> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +120,14 @@ impl Front {
     }
 }
 
+fn listed<const N: usize>(all: &[(String, String)]) -> ([Listed<'_>; N], usize) {
+    let mut some = [Listed { title: "", about: "" }; N];
+    for (to, (title, about)) in some.iter_mut().zip(all) {
+        *to = Listed { title, about };
+    }
+    (some, all.len().min(N))
+}
+
 fn deliver(shell: &mut Shell, news: News) {
     shell.event(match &news {
         News::Rooms(names, group) => {
@@ -150,12 +161,13 @@ fn deliver(shell: &mut Shell, news: News) {
             return shell.event(Event::Networks(&some[..n]));
         }
         News::Playlists { who, lists } => {
-            let mut some = [Listed { title: "", about: "" }; MAX_LISTS];
-            let n = lists.len().min(some.len());
-            for (to, (title, about)) in some.iter_mut().zip(lists) {
-                *to = Listed { title, about };
-            }
+            let (some, n) = listed::<MAX_LISTS>(lists);
             return shell.event(Event::Playlists { who, lists: &some[..n] });
+        }
+        News::Queue { at, of } => Event::Queue { at: *at, of: *of },
+        News::Songs { first, of, songs } => {
+            let (some, n) = listed::<MAX_SONGS>(songs);
+            return shell.event(Event::Songs { first: *first, of: *of, songs: &some[..n] });
         }
         News::SignIn(code) => Event::SignIn(code),
         News::Account(a) => Event::Account(*a),

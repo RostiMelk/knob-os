@@ -30,6 +30,10 @@ pub enum Action {
     /// By its place in `Event::Playlists`. If that can't be, send
     /// `Event::Refused`.
     PlayList(u8),
+    /// Send `Event::Songs` from this place in the queue on.
+    Songs(usize),
+    /// By its place in the queue.
+    PlaySong(usize),
     Listen(bool),
     /// Never mind: whatever was asked, or is being worked out, must not happen.
     Forget,
@@ -97,6 +101,12 @@ pub enum Event<'a> {
     Cover(u8, Image),
     /// The speakers don't do Spotify.
     Refused,
+    /// What the speakers play is number `at` of the `of` they have lined up.
+    /// With `of` 0 they only play what a phone sends.
+    Queue { at: usize, of: usize },
+    /// Some of those, `first` being the place of the first. As many as
+    /// `MAX_SONGS`, if there are.
+    Songs { first: usize, of: usize, songs: &'a [Listed<'a>] },
 }
 
 /// How far they are with signing in to Spotify.
@@ -118,6 +128,42 @@ pub struct Listed<'a> {
 }
 
 pub const MAX_LISTS: usize = 24;
+
+pub const MAX_SONGS: usize = 32;
+
+#[derive(Clone, Copy)]
+pub struct Song {
+    pub title: Str<64>,
+    pub by: Str<48>,
+}
+
+/// What the speakers have lined up. That can be thousands of songs, so it's
+/// only some of them at a time.
+pub struct Queue {
+    pub at: usize,
+    pub of: usize,
+    first: usize,
+    count: usize,
+    songs: [Song; MAX_SONGS],
+    /// Which ones are on their way.
+    asked: Option<usize>,
+}
+
+impl Queue {
+    const EMPTY: Queue = Queue {
+        at: 0,
+        of: 0,
+        first: 0,
+        count: 0,
+        songs: [Song { title: Str::new(), by: Str::new() }; MAX_SONGS],
+        asked: None,
+    };
+
+    /// If it's one of those that are here.
+    pub fn song(&self, i: usize) -> Option<&Song> {
+        self.songs[..self.count].get(i.checked_sub(self.first)?)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Playlist {
@@ -305,8 +351,13 @@ pub struct System {
     pub progress: Option<u8>,
     /// Things change place at once instead of moving there.
     pub calm: bool,
-    /// Someone wants to see the networks.
-    pub choosing: bool,
+}
+
+/// Something of the shell's that an app has a way to.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Place {
+    Networks,
+    Songs,
 }
 
 const QUEUE: usize = 16;
@@ -325,6 +376,9 @@ pub struct Services {
     pub clock: Option<Clock>,
     pub weather: Option<Weather>,
     pub music: Music,
+    pub queue: Queue,
+    /// Where the app in front wants to go.
+    pub go: Option<Place>,
     /// How far the finger has pushed in what's on screen, 0..=1.
     pub press: f32,
     now: u32,
@@ -355,7 +409,7 @@ impl Services {
             },
             timer: Timer { total: 0, left: 0, running: false, ringing: false, rang_at: 0, unheard: false, buzzed_at: 0 },
             assistant: Assistant { talk: Talk::Idle, level: 0, text: Str::new(), since: 0 },
-            system: System { wifi: Str::new(), bars: 0, update: Str::new(), progress: None, calm: false, choosing: false },
+            system: System { wifi: Str::new(), bars: 0, update: Str::new(), progress: None, calm: false },
             clock: None,
             weather: None,
             music: Music {
@@ -366,6 +420,8 @@ impl Services {
                 count: 0,
                 refused: false,
             },
+            queue: Queue::EMPTY,
+            go: None,
             press: 0.0,
             now: 0,
             actions: [None; QUEUE],
@@ -477,6 +533,19 @@ impl Services {
                     list.art = Some(art);
                 }
             }
+            Event::Queue { at, of } => {
+                if of != self.queue.of {
+                    self.queue.count = 0;
+                }
+                (self.queue.at, self.queue.of) = (at, of);
+            }
+            Event::Songs { first, of, songs } => {
+                let q = &mut self.queue;
+                (q.first, q.of, q.count, q.asked) = (first, of, songs.len().min(MAX_SONGS), None);
+                for (to, song) in q.songs.iter_mut().zip(songs) {
+                    *to = Song { title: Str::from(song.title), by: Str::from(song.about) };
+                }
+            }
             Event::Refused => {
                 self.music.refused = true;
                 p.state = State::Stopped;
@@ -567,7 +636,29 @@ impl Services {
         self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: "", art, length: 0 }, self.now);
         self.playback.state = State::Loading;
         self.music.refused = false;
+        self.queue.of = 0;
         self.act(Action::PlayList(i as u8));
+    }
+
+    /// Has the songs around one ready to be shown. `anew` if they could be
+    /// others by now.
+    pub fn show_songs(&mut self, around: usize, anew: bool) {
+        const NEAR: usize = 6;
+        let q = &mut self.queue;
+        let here = q.song(around.saturating_sub(NEAR)).is_some() && q.song((around + NEAR).min(q.of.max(1) - 1)).is_some();
+        let first = around.saturating_sub(MAX_SONGS / 2);
+        if anew || !here && q.asked.is_none_or(|asked| asked.abs_diff(first) > MAX_SONGS / 2 - NEAR) {
+            q.asked = Some(first);
+            self.act(Action::Songs(first));
+        }
+    }
+
+    pub fn play_song(&mut self, i: usize) {
+        let Some(&Song { title, by }) = self.queue.song(i) else { return };
+        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: by.as_str(), art: None, length: 0 }, self.now);
+        self.playback.state = State::Loading;
+        self.queue.at = i;
+        self.act(Action::PlaySong(i));
     }
 
     pub fn toggle(&mut self) {
@@ -584,6 +675,10 @@ impl Services {
             }
             State::Stopped => {}
         }
+    }
+
+    pub fn has_rooms(&self) -> bool {
+        self.playback.room_count > 0 && self.modules.offers(Ability::Streams)
     }
 
     /// `Kitchen + 2`, at most `width` px wide in the small font. A long name

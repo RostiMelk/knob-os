@@ -2,6 +2,7 @@
 
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use core::net::SocketAddrV4;
 
 use shell::assets::Station;
@@ -123,6 +124,12 @@ fn on_air(stream: &str) -> Option<(&str, &str)> {
         return Some((by, part("TITLE ").unwrap_or("")));
     }
     stream.split_once(" - ")
+}
+
+/// Title and artist of each, from the answer to `Browse`.
+pub fn songs(answer: &str) -> Vec<(String, String)> {
+    let all = field(answer, "Result");
+    all.split("<item ").skip(1).map(|song| (field(song, "dc:title"), field(song, "dc:creator"))).collect()
 }
 
 impl Now {

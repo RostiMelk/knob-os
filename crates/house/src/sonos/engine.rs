@@ -6,12 +6,12 @@ use core::net::{Ipv4Addr, SocketAddrV4};
 use embassy_time::Duration;
 use shell::assets::Station;
 use shell::gfx::Image;
-use shell::services::{MAX_ROOMS, Source, State};
+use shell::services::{MAX_ROOMS, MAX_SONGS, Source, State};
 use shell::Action;
 
 use super::household::{self, Member};
-use super::track::{Now, Player, station_uri};
-use super::{PORT, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
+use super::track::{Now, Player, songs, station_uri};
+use super::{CONTENT, PORT, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
 use crate::Memory;
 use crate::link::News;
 use crate::net::{Ask, Net, Trouble};
@@ -78,6 +78,8 @@ pub struct Sonos<'a, N, M> {
     /// How often in a row it got no answer.
     silent: u32,
     source: Source,
+    /// What was on when it last asked what's lined up.
+    lined_up: (String, u32),
     volume: u8,
     turned: Option<u64>,
     fade: Option<Fade>,
@@ -104,6 +106,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             next_look: 0,
             silent: 0,
             source: Source::Nothing,
+            lined_up: Default::default(),
             volume: 0,
             turned: None,
             fade: None,
@@ -190,6 +193,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 let way = if by > 0 { "Next" } else { "Previous" };
                 for _ in 0..by.unsigned_abs().min(5) {
                     _ = self.ask(&TRANSPORT, way, "").await;
+                }
+            }
+            Action::Songs(first) => return self.tell_songs(first).await,
+            Action::PlaySong(i) => {
+                let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
+                if self.ask(&TRANSPORT, "Seek", &place).await.is_ok() {
+                    self.play().await;
                 }
             }
             Action::Volume(v) => {
@@ -444,6 +454,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             return false;
         };
         self.silent = 0;
+        self.tell_queue(&position).await;
         if let Ok(answer) = self.ask(&VOLUME, "GetGroupVolume", "").await
             && self.turned.is_none_or(|t| now - t > GESTURE_MS)
             && let Ok(v) = field(&answer, "CurrentVolume").parse::<u8>()
@@ -479,6 +490,31 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         self.news.push(News::Track { source: track.source, title: track.title, by: track.by, art, length: track.length });
         self.news.push(News::State(state));
         matches!(state, State::Playing | State::Loading)
+    }
+
+    /// Tells how many songs are lined up. That only changes along with the song,
+    /// as far as anyone can see here.
+    async fn tell_queue(&mut self, position: &str) {
+        let place = field(position, "Track").parse::<u32>().unwrap_or(0);
+        let now = (field(position, "TrackURI"), place);
+        if self.lined_up == now {
+            return;
+        }
+        let Ok(media) = self.ask(&TRANSPORT, "GetMediaInfo", "").await else { return };
+        self.lined_up = now;
+        let queue = field(&media, "CurrentURI").starts_with("x-rincon-queue:");
+        let of = if queue { field(&media, "NrTracks").parse().unwrap_or(0) } else { 0 };
+        self.news.push(News::Queue { at: (place as usize).saturating_sub(1), of });
+    }
+
+    async fn tell_songs(&mut self, first: usize) {
+        let which = format!(
+            "<ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>dc:title,dc:creator</Filter>\
+             <StartingIndex>{first}</StartingIndex><RequestedCount>{MAX_SONGS}</RequestedCount><SortCriteria></SortCriteria>"
+        );
+        let Ok(answer) = self.ask(&CONTENT, "Browse", &which).await else { return };
+        let of = field(&answer, "TotalMatches").parse().unwrap_or(0);
+        self.news.push(News::Songs { first, of, songs: songs(&answer) });
     }
 
     /// Plays the timer's sound over whatever plays, on every speaker by
