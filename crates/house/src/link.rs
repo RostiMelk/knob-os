@@ -12,11 +12,12 @@ use embassy_sync::signal::Signal;
 use shell::gfx::{Code, Image};
 use shell::knob::Host;
 use shell::{
-    Access, Action, Departure, Event, Haptic, Listed, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_STOPS, MAX_PEOPLE, MAX_ROOMS, MAX_SONGS, Network, Order, Own, Playlist,
-    Preferences, Seek, Shell, Source, State,
+    Access, Action, Departure, Event, Haptic, Listed, MAX_EPISODES, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
+    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State,
 };
 
 use crate::departures::Leaves;
+use crate::spotify::{Episode, Show};
 
 /// An `Event` that owns what it says.
 #[derive(Clone)]
@@ -32,6 +33,8 @@ pub enum News {
     Songs { first: usize, of: usize, songs: Vec<Line> },
     Stops(Vec<String>),
     Leaving(u8, Option<Vec<Leaves>>),
+    Shows(Vec<Show>),
+    Episodes(u32, Option<Vec<Episode>>),
 }
 
 impl From<Event<'static>> for News {
@@ -68,6 +71,7 @@ static ORDERS: Mutex<CriticalSectionRawMutex, RefCell<VecDeque<Order>>> = Mutex:
 static ORDERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static ASKED: Signal<CriticalSectionRawMutex, u8> = Signal::new();
+static WONDERED: Signal<CriticalSectionRawMutex, u32> = Signal::new();
 static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
 
 /// Tells the interface. Waits only while it's far behind.
@@ -120,6 +124,11 @@ pub async fn asked() -> u8 {
     ASKED.wait().await
 }
 
+/// The podcast someone wants to see all of.
+pub async fn wondered() -> u32 {
+    WONDERED.wait().await
+}
+
 /// How they like it now.
 pub async fn preferred() -> Preferences {
     PREFERRED.wait().await
@@ -153,6 +162,7 @@ impl Host for Front {
                 // there's nothing better to do with it than drop it.
                 Action::Network(seek) => _ = SEEKS.try_send(seek),
                 Action::Leaving(stop) => ASKED.signal(stop),
+                Action::Episodes(show) => WONDERED.signal(show),
                 Action::Speakers(wish) if !self.hands_off => order(wish),
                 Action::Prefer(preferences) if !self.hands_off => PREFERRED.signal(preferences),
                 Action::Speakers(_) | Action::Prefer(_) => {}
@@ -177,6 +187,12 @@ fn listed(line: &Line) -> Listed<'_> {
     Listed { title: &line.title, about: &line.about }
 }
 
+fn episode(e: &Episode) -> shell::Episode<'_> {
+    shell::Episode { id: e.id(), title: &e.title, date: e.date, minutes: e.minutes }
+}
+
+const NO_EPISODE: shell::Episode = shell::Episode { id: 0, title: "", date: 0, minutes: 0 };
+
 fn deliver(shell: &mut Shell, news: News) {
     match &news {
         News::Plain(event) => shell.event(*event),
@@ -192,6 +208,16 @@ fn deliver(shell: &mut Shell, news: News) {
         News::Stops(names) => {
             let (some, n) = borrow::<_, _, MAX_STOPS>(names, "", |name| name.as_str());
             shell.event(Event::Stops(&some[..n]))
+        }
+        News::Shows(all) => {
+            let none = shell::Show { id: 0, title: "", latest: NO_EPISODE };
+            let (some, n) = borrow::<_, _, MAX_SHOWS>(all, none, |s| shell::Show { id: s.id(), title: &s.title, latest: episode(&s.latest) });
+            shell.event(Event::Shows(&some[..n]))
+        }
+        News::Episodes(show, None) => shell.event(Event::Episodes(*show, None)),
+        News::Episodes(show, Some(all)) => {
+            let (some, n) = borrow::<_, _, MAX_EPISODES>(all, NO_EPISODE, episode);
+            shell.event(Event::Episodes(*show, Some(&some[..n])))
         }
         News::Leaving(stop, None) => shell.event(Event::Leaving(*stop, None)),
         News::Leaving(stop, Some(all)) => {

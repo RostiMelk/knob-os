@@ -14,7 +14,7 @@ use gfx::font::{Drawn, pack};
 use resvg::{tiny_skia, usvg};
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 26] = [
+const ICONS: [(&str, &str); 28] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
@@ -41,6 +41,8 @@ const ICONS: [(&str, &str); 26] = [
     ("BELL_OFF", "bell-off"),
     ("PLUS", "plus"),
     ("PIN", "map-pin"),
+    ("BACKWARD", "backward"),
+    ("FORWARD", "forward"),
 ];
 
 /// And the ones that say what it's like outside.
@@ -189,15 +191,18 @@ fn main() {
     fs::write(root.join("crates/house/baked/head.html"), head).unwrap();
 
     // Album art arrives over the network on a real one, too. One under the other.
-    let mut covers: Vec<_> = fs::read_dir(root.join("assets/covers")).unwrap().map(|f| f.unwrap().path()).collect();
-    covers.sort();
-    let covers: Vec<_> = covers.iter().map(|path| Picture::load(path)).collect();
+    let pictures = |folder: &str| -> Vec<_> {
+        let mut all: Vec<_> = fs::read_dir(root.join(folder)).unwrap().map(|f| f.unwrap().path()).collect();
+        all.sort();
+        all.iter().map(|path| Picture::load(path)).collect()
+    };
+    let (covers, shows) = (pictures("assets/covers"), pictures("assets/shows"));
     let face = Picture::draw(&fs::read_to_string(root.join("assets/faces/ida.svg")).unwrap());
     for (name, size) in [("face", TILE), ("small_face", THUMB)] {
         fs::write(demo.join(format!("{name}.565")), face.shrink(size).to_565()).unwrap();
     }
-    for (name, size) in [("covers", TILE), ("thumbs", THUMB)] {
-        let px: Vec<u8> = covers.iter().flat_map(|c| c.shrink(size).to_565()).collect();
+    for (name, all, size) in [("covers", &covers, TILE), ("thumbs", &covers, THUMB), ("shows", &shows, TILE)] {
+        let px: Vec<u8> = all.iter().flat_map(|c| c.shrink(size).to_565()).collect();
         fs::write(demo.join(format!("{name}.565")), px).unwrap();
     }
 }

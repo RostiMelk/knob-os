@@ -47,7 +47,7 @@ pub fn time(answer: &[u8]) -> Option<i64> {
 pub fn clock(utc_ms: i64, zone: &Zone) -> (Clock, Date) {
     let here = utc_ms + zone.ahead(utc_ms.div_euclid(1000)) as i64 * 1000;
     let date = Date::of(here.div_euclid(DAY_MS));
-    let clock = Clock { since_midnight: here.rem_euclid(DAY_MS) as u32, weekday: date.weekday, day: date.day };
+    let clock = Clock { since_midnight: here.rem_euclid(DAY_MS) as u32, weekday: date.weekday, day: date.day, date: here.div_euclid(DAY_MS) as u32 };
     (clock, date)
 }
 

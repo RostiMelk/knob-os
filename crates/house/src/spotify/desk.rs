@@ -15,6 +15,7 @@ use embassy_time::{Duration, Instant};
 use shell::Account;
 
 use super::List;
+use super::podcasts::{Episode, Show};
 use super::api::{Failed, authorize, shared};
 use crate::form::field;
 use crate::pages::{Reply, Request, html, page};
@@ -89,6 +90,9 @@ pub(super) struct State {
     before: Vec<List>,
     started: Option<List>,
     link: Link,
+    pub shows: Vec<Show>,
+    /// Of the show someone looked at last.
+    pub episodes: Vec<Episode>,
 }
 
 pub struct Desk {
@@ -114,6 +118,8 @@ impl Desk {
             before: Vec::new(),
             started: None,
             link: Link::None,
+            shows: Vec::new(),
+            episodes: Vec::new(),
         };
         Desk { state: Mutex::new(RefCell::new(state)), bell: Signal::new() }
     }
@@ -159,8 +165,12 @@ impl Desk {
         self.with(|s| s.works.as_ref().filter(|(_, until)| Instant::now() < *until).map(|(works, _)| works.clone()))
     }
 
-    /// The playlist with that number, for the speakers to play.
+    /// The playlist or episode with that number, for the speakers to play.
     pub fn start(&self, id: u32) -> Option<Playable> {
+        let episode = self.with(|s| s.shows.iter().map(|s| &s.latest).chain(&s.episodes).find(|e| e.id() == id).map(Episode::playable));
+        if episode.is_some() {
+            return episode;
+        }
         let list = self.with(|s| {
             s.started = s.lists.iter().chain(&s.before).find(|l| l.id() == id).cloned();
             s.started.clone()

@@ -170,6 +170,7 @@ impl Now {
         let from = Origin::of(&uri);
         now.source = match from {
             Origin::Nothing => return now,
+            Origin::Spotify if uri.contains("spotify%3aepisode") || uri.contains("spotify:episode") => Source::Podcast,
             Origin::Spotify => Source::Spotify,
             _ => Source::Other,
         };

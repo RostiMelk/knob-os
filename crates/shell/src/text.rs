@@ -54,6 +54,23 @@ impl<const N: usize> Str<N> {
         self.number(v.unsigned_abs());
     }
 
+    /// How long before `today` that was, both in days since 1970.
+    pub fn ago(&mut self, date: u32, today: u32) {
+        const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        let days = today.saturating_sub(date);
+        let (n, unit) = match days {
+            0 => return self.push("Today"),
+            1 => return self.push("Yesterday"),
+            2..7 => return self.push(DAYS[(date as usize + 3) % 7]),
+            7..14 => return self.push("Last week"),
+            14..60 => (days / 7, " weeks ago"),
+            60..730 => (days / 30, " months ago"),
+            _ => (days / 365, " years ago"),
+        };
+        self.number(n);
+        self.push(unit);
+    }
+
     /// `09:05`, from the minute of the day.
     pub fn hours(&mut self, minute: u16) {
         if minute < 600 {

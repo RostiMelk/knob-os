@@ -78,7 +78,7 @@ pub struct Playback {
 impl Playback {
     /// There's something to see here: a TV that's on isn't.
     pub fn shows(&self) -> bool {
-        self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify)
+        self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify | Source::Podcast)
     }
 
     fn turn(&mut self, state: State, now: u32, stations: &[Station]) {
@@ -272,7 +272,15 @@ impl Services {
     }
 
     pub fn act(&mut self, a: impl Into<Action>) {
-        let a = a.into();
+        let mut a = a.into();
+        // Jumps add up.
+        for q in &mut self.actions {
+            if let (Some(Action::Speakers(Order::Jump(before))), Action::Speakers(Order::Jump(by))) = (*q, &mut a) {
+                *by += before;
+                *q = Some(a);
+                return;
+            }
+        }
         // Only the last of these matters, so a fast spin can't fill the queue.
         let slot = self.actions.iter().position(|q| match (q, a) {
             (Some(Action::Speakers(Order::Volume(_))), Action::Speakers(Order::Volume(_))) | (Some(Action::Prefer(_)), Action::Prefer(_)) => true,
@@ -296,6 +304,7 @@ impl Services {
         self.modules.showing(match self.playback.source {
             Source::Station(_) => Shows::Stations,
             Source::Spotify => Shows::Spotify,
+            Source::Podcast => Shows::Podcasts,
             Source::Nothing | Source::Other => return None,
         })
     }
@@ -308,8 +317,13 @@ impl Services {
 
     pub(crate) fn event(&mut self, e: Event) {
         let (now, stations) = (self.now, self.stations);
+        let podcasts = self.modules.showing(Shows::Podcasts).is_some();
         let p = &mut self.playback;
         match e {
+            // Without an app for them they're one more thing from Spotify.
+            Event::Track { source: Source::Podcast, title, by, art, state } if !podcasts => {
+                self.event(Event::Track { source: Source::Spotify, title, by, art, state });
+            }
             Event::Stations(all) => {
                 self.stations = all;
                 // Whatever is on could be in another place now.
@@ -402,6 +416,7 @@ impl Services {
             // These are for setup, and for the apps they're about.
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
             Event::StopsAt(_) | Event::Stops(_) | Event::Leaving(..) => {}
+            Event::Shows(_) | Event::ShowCover(..) | Event::Episodes(..) => {}
             Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) => {}
         }
     }

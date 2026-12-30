@@ -17,6 +17,7 @@ const ROWS: Screen[][] = [
   [
     { scene: "spotify-songs", at: 2000, says: "The songs lined up" },
     { scene: "alarm-rings", at: 5000, says: "An alarm" },
+    { scene: "podcasts", at: 1300, says: "A podcast with a new episode" },
     { scene: "departures", at: 400, says: "What leaves from a stop" },
     { scene: "spotify-lists", at: 1600, says: "Choosing a playlist" },
   ],

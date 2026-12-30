@@ -177,6 +177,19 @@ def departures():
     i.glass(ring,'ffffff','f4efe6',a=(1,1),shadow='3a2a18',shade=.5,drop=18)
     i.ink(cut(circle(520,560,104),circle(520,560,58)),'2b2622')
     return i
+def podcasts():
+    # A studio microphone, so close that it runs off the tile.
+    i=Icon('18d3b4','04727f')
+    i.over(blur(cover(circle(512,300,300)),160)*.35,hexc('d8fff2'))
+    # The yoke it hangs in.
+    yoke=cut(both(box(512,470,760,1000,380),Y*-1+430),box(512,470,640,900,320))
+    i.glass(union(yoke,box(512,1000,96,220,20)),'ffffff','ffffff',a=(.46,.30),shadow='02414a',shade=.3,drop=14)
+    body=box(512,360,460,840,230)
+    i.glass(body,'ffffff','dcf5ef',a=(1,.96),shadow='02414a',shade=.5,drop=24)
+    for y in range(132,520,78):
+        i.ink(both(line(360,y,664,y,34),body+44),'0b8f8f',.85)
+    i.glass(both(box(512,610,460,64,0),body),'ff8a4a','ff5a2a',a=(1,1),shade=.15,shadow='02414a',drop=6,rim=.4)
+    return i
 def assistant():
     # A voice, as light: where its colors overlap they add up.
     i=Icon('2b1d66','110a2c')
@@ -198,7 +211,7 @@ def settings():
     i.px=i.px*(1-m)+metal*m; i.glass(d,'ffffff',a=(0,0),frost=0,bend=0,shade=0,rim=.9)
     i.glass(line(512,236,512,336,46),'ff8a3a','ff5a00',a=(1,1),shade=.2,shadow='000000',drop=4,rim=.5)
     return i
-APPS=(radio,sonos,spotify,timer,alarm,departures,assistant,settings)
+APPS=(radio,sonos,spotify,podcasts,timer,alarm,departures,assistant,settings)
 
 if __name__=='__main__':
     args=sys.argv[1:]; into=None

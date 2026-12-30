@@ -107,7 +107,7 @@ impl Household {
             }
             "GetPositionInfo" => {
                 let (uri, about) = (xml::escape(&all[i].uri), xml::escape(&all[i].about));
-                return Some(format!("<Track>{}</Track><TrackDuration>0:03:46</TrackDuration><TrackMetaData>{about}</TrackMetaData><TrackURI>{uri}</TrackURI>", all[i].queue.1));
+                return Some(format!("<Track>{}</Track><TrackDuration>0:03:46</TrackDuration><RelTime>0:00:40</RelTime><TrackMetaData>{about}</TrackMetaData><TrackURI>{uri}</TrackURI>", all[i].queue.1));
             }
             "GetMediaInfo" => {
                 let (all, at) = all[i].queue;
@@ -124,7 +124,9 @@ impl Household {
             }
             "Seek" => {
                 note(&get("Target"));
-                all[i].queue.1 = get("Target").parse().unwrap();
+                if get("Unit") == "TRACK_NR" {
+                    all[i].queue.1 = get("Target").parse().unwrap();
+                }
                 return Some(String::new());
             }
             "GetGroupVolume" => return Some(format!("<CurrentVolume>{}</CurrentVolume>", all[i].volume)),
@@ -233,12 +235,14 @@ impl Memory for Notes {
 pub const PLAYLIST: u32 = 1;
 pub const ALBUM: u32 = 2;
 pub const LIKED_SONGS: u32 = 3;
+pub const EPISODE: u32 = 4;
 
 fn playlist(id: u32) -> Option<Playable> {
     let (kind, uri) = match id {
         PLAYLIST => (Kind::Playlist, "spotify:playlist:abc"),
         ALBUM => (Kind::Album, "spotify:album:x"),
         LIKED_SONGS => (Kind::Liked, LIKED),
+        EPISODE => (Kind::Episode, "spotify:episode:x"),
         _ => return None,
     };
     Some(Playable { kind, uri: uri.into(), title: "Songs & such".into() })

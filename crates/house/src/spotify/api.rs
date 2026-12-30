@@ -220,7 +220,7 @@ fn moment(text: &str) -> Option<i64> {
 
 /// The smallest that isn't smaller than it's drawn. They come from large to
 /// small, and not all of them say how large.
-fn cover(of: &str) -> String {
+pub(super) fn cover(of: &str) -> String {
     let covers = json::own(of, "images").map(|i| json::items(i).collect::<Vec<_>>()).unwrap_or_default();
     let large = |i: &&&str| json::number(i, "width").is_none_or(|w| w >= crate::art::SIZE as f64);
     covers.iter().rev().find(large).and_then(|i| json::text(i, "url")).unwrap_or_default()

@@ -65,7 +65,7 @@ impl Scenario {
 }
 
 use Input::{Down, Move, Turn, Up};
-use Module::{Alarm, Assistant, Departures, Radio, Settings, Sonos, Spotify, Timer};
+use Module::{Alarm, Assistant, Departures, Podcasts, Radio, Settings, Sonos, Spotify, Timer};
 
 const RIGHT: Input = Turn(1);
 const LEFT: Input = Turn(-1);
@@ -230,6 +230,21 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "crowded-songs", data: Data::Crowded, app: Spotify, ms: 2600, from: 500, shots: &[400, 1300, 2500],
         input: &[(600, down(136, 314)), (660, Up), (1500, SPIN), (1560, SPIN), (1620, SPIN), (1680, SPIN)],
+        ..BASE
+    },
+    // An older episode, on for a while, and then the shows over it.
+    Scenario {
+        name: "podcasts", app: Podcasts, ms: 6800, from: 300, shots: &[400, 1300, 2300, 2900, 4200, 5300, 6700],
+        input: &[(700, RIGHT), (900, RIGHT), (1500, down(180, 314)), (1560, Up), (2400, RIGHT), (2500, RIGHT), (3200, PRESS), (3260, Up), (4600, down(292, 162)), (4660, Up), (4900, down(292, 162)), (4960, Up), (5700, down(180, 314)), (5760, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "podcasts-crowded", data: Data::Crowded, app: Podcasts, ms: 1800, from: 300, shots: &[400, 1700],
+        input: &[(600, down(180, 314)), (660, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "podcasts-code", data: Data::Stranger, app: Podcasts, ms: 1000, from: 0, shots: &[900],
         ..BASE
     },
     Scenario {

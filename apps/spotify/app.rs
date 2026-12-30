@@ -1,9 +1,9 @@
-use gfx::{Align, Code, Image, List, Rect, W, rgb};
+use gfx::{Code, Image, List, W, rgb};
 
 use crate::WHITE;
 use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Module, Stays};
-use crate::assets::{self, ICONS_18, ICONS_26, TEXT_16};
+use crate::assets::{self, ICONS_26};
 use crate::host::{Account, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
 use crate::services::{Place, Services};
 use crate::stage::{self, Carousel, FAR, NEAR, Person, SMALL, Tile};
@@ -116,17 +116,17 @@ impl AppMain {
 
     /// Where to go from what's playing. Songs only if the speakers have them:
     /// what a phone plays on them, only the phone knows.
-    fn ways(&self, s: &Services) -> &'static [Way] {
+    fn ways(&self, s: &Services) -> &'static [stage::Way] {
         if !AppMain::has_song(s) {
             return &[];
         }
         let nobody = self.code.is_some() && matches!(self.account, Account::Nobody | Account::Failed | Account::Uninvited);
         match (s.queue.of > 1, self.count > 0, nobody) {
-            (true, true, _) => &[Way::Songs, Way::Lists],
-            (false, true, _) => &[Way::Lists],
-            (true, false, true) => &[Way::Songs, Way::SignIn],
-            (false, false, true) => &[Way::SignIn],
-            (true, false, false) => &[Way::Songs],
+            (true, true, _) => &[SONGS, LISTS],
+            (false, true, _) => &[LISTS],
+            (true, false, true) => &[SONGS, SIGN_IN],
+            (false, false, true) => &[SIGN_IN],
+            (true, false, false) => &[SONGS],
             (false, false, false) => &[],
         }
     }
@@ -307,14 +307,14 @@ impl App for AppMain {
         if core::mem::take(&mut self.adding) {
         } else if !self.choosing(s) {
             let ways = self.ways(s);
-            if let Some(way) = on_way(x, y, s, ways) {
+            if let Some(way) = stage::on_way(x, y, s, ways) {
                 match way {
-                    Way::Songs => s.go = Some(Place::Songs),
-                    Way::Lists => {
+                    SONGS => s.go = Some(Place::Songs),
+                    LISTS => {
                         self.choice.jump(0);
                         self.looking = Some(s.now());
                     }
-                    Way::SignIn => self.adding = true,
+                    _ => self.adding = true,
                 }
             } else if let Some(side) = stage::beside(x).filter(|_| AppMain::has_song(s)) {
                 self.row.by(side);
@@ -459,10 +459,10 @@ impl App for AppMain {
             if choosing {
                 return self.draw_choice(l, s);
             }
-            draw_ways(l, s, self.ways(s));
+            stage::ways(l, s, self.ways(s));
             return stage::playing(l, p);
         }
-        draw_ways(l, s, self.ways(s));
+        stage::ways(l, s, self.ways(s));
         if !AppMain::has_song(s) {
             stage::tile(l, s.press, stand_in);
             return stage::caption(l, "Nothing playing", "Start something on your phone");
@@ -482,86 +482,10 @@ impl App for AppMain {
 }
 
 const MID: i32 = W / 2;
-const WAYS_Y: i32 = 314;
 
-/// Something to open from under what plays.
-#[derive(Clone, Copy)]
-enum Way {
-    Songs,
-    Lists,
-    SignIn,
-}
-
-impl Way {
-    fn label(self) -> &'static str {
-        match self {
-            Way::Songs => "Songs",
-            Way::Lists => "Playlists",
-            Way::SignIn => "Sign in",
-        }
-    }
-
-    fn icon(self) -> &'static str {
-        match self {
-            Way::Songs => assets::MUSIC,
-            Way::Lists => assets::LIST,
-            Way::SignIn => assets::PERSON,
-        }
-    }
-
-    /// Its icon does while the timer needs room.
-    fn width(self, s: &Services) -> i32 {
-        if s.timer.left > 0 { 40 } else { TEXT_16.measure(self.label()) + 26 }
-    }
-}
-
-const BETWEEN: i32 = 8;
-const TIME_W: i32 = 48;
-
-fn ways_start(s: &Services, ways: &[Way]) -> i32 {
-    let time = if s.timer.left > 0 { TIME_W + BETWEEN } else { 0 };
-    MID - (ways.iter().map(|w| w.width(s) + BETWEEN).sum::<i32>() - BETWEEN - time) / 2
-}
-
-fn draw_ways(l: &mut List, s: &Services, ways: &[Way]) {
-    if ways.is_empty() {
-        stage::countdown(l, s);
-        return;
-    }
-    let mut x = ways_start(s, ways);
-    if s.timer.left > 0 {
-        l.offset = (x - BETWEEN - TIME_W / 2 - MID, WAYS_Y - stage::DETAIL_Y);
-        stage::countdown(l, s);
-        l.offset = (0, 0);
-    }
-    for way in ways {
-        let w = way.width(s);
-        stage::veil(l, Rect::sized(x, WAYS_Y - 15, w, 30), 15, 3);
-        if s.timer.left > 0 {
-            stage::icon(l, x + w / 2, WAYS_Y, ICONS_18, way.icon(), WHITE, stage::SOFT);
-        } else {
-            l.text_at(x + w / 2, WAYS_Y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, way.label(), WHITE, stage::SOFT);
-        }
-        x += w + BETWEEN;
-    }
-}
-
-/// Which of them a finger is on.
-fn on_way(x: i32, y: i32, s: &Services, ways: &[Way]) -> Option<Way> {
-    let mut left = ways_start(s, ways) - BETWEEN / 2;
-    // Fingers are wider than what they aim for, and there's nothing beside.
-    let (first, last) = (left - 20, ways.len().checked_sub(1)?);
-    if y <= stage::LINE_Y + 6 || x < first {
-        return None;
-    }
-    for (i, way) in ways.iter().enumerate() {
-        left += way.width(s) + BETWEEN;
-        if x < left + if i == last { 20 } else { 0 } {
-            return Some(*way);
-        }
-    }
-    None
-}
+const SONGS: stage::Way = stage::Way { icon: assets::MUSIC, label: "Songs" };
+const LISTS: stage::Way = stage::Way { icon: assets::LIST, label: "Playlists" };
+const SIGN_IN: stage::Way = stage::Way { icon: assets::PERSON, label: "Sign in" };
 
 /// Beside what plays, `shown` of 1: a tap there goes to another song.
 fn draw_skips(l: &mut List, shown: f32) {

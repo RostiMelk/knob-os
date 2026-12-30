@@ -10,16 +10,18 @@
 
 mod api;
 mod desk;
+mod podcasts;
 
 pub use api::{Failed, challenge, load, parse, shared};
 pub use desk::{Desk, RETURN};
+pub use podcasts::{Episode, Show, episodes, followed, fresh};
 
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use embassy_futures::join::join_array;
+use embassy_futures::join::{join, join_array};
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use shell::assets::LIKED_SONGS;
@@ -56,12 +58,16 @@ pub struct List {
 impl List {
     /// Short for where it is.
     pub fn id(&self) -> u32 {
-        self.uri.bytes().fold(0x811c_9dc5, |hash, b| (hash ^ b as u32).wrapping_mul(0x0100_0193))
+        number(&self.uri)
     }
 
     fn playable(&self) -> Playable {
         Playable { kind: self.kind, uri: self.uri.clone(), title: self.title.clone() }
     }
+}
+
+fn number(uri: &str) -> u32 {
+    uri.bytes().fold(0x811c_9dc5, |hash, b| (hash ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -100,6 +106,8 @@ pub struct Spotify<'a, N, M> {
     people: Vec<Person>,
     /// The latest first.
     played: Vec<Played>,
+    /// The podcasts anyone follows.
+    shows: Vec<Show>,
 }
 
 impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
@@ -114,7 +122,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
             .collect();
         let app = memory.get(Key::SpotifyApp).or(option_env!("SPOTIFY_APP").filter(|id| !id.is_empty()).map(String::from));
         desk.with(|d| (d.app, d.signed_in) = (app.map_or(App::None, App::Known), !people.is_empty()));
-        let mut spotify = Spotify { net, memory, desk, random, people, played };
+        let mut spotify = Spotify { net, memory, desk, random, people, played, shows: Vec::new() };
         spotify.renew();
         spotify
     }
@@ -188,6 +196,10 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         &self.people
     }
 
+    pub fn shows(&self) -> &[Show] {
+        &self.shows
+    }
+
     /// What everyone played lately, the latest first. Until that's a few for
     /// each of them, also what else they have.
     pub async fn lists(&mut self) -> Result<Vec<List>, Failed> {
@@ -199,6 +211,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     async fn gather(&mut self) -> Result<Vec<List>, Failed> {
         // By whose they are.
         let mut own = Vec::<(String, List)>::new();
+        self.shows.clear();
         let mut later = false;
         let mut i = 0;
         while let Some(person) = self.people.get(i).cloned() {
@@ -285,6 +298,11 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
             && let Some(p) = self.people.iter_mut().find(|p| p.id == person.id)
         {
             (p.name, p.picture) = (name, picture);
+        }
+        for show in podcasts::follows(self.net, &tokens.works).await.unwrap_or_default() {
+            if !self.shows.iter().any(|s| s.uri == show.uri) {
+                self.shows.push(show);
+            }
         }
         let answer = ask(self.net, &tokens.works, &format!("/me/playlists?limit={MAX_LISTS}")).await.map_err(|_| Failed::Later)?;
         let own = parse(answer.text());
@@ -394,11 +412,15 @@ fn about(kind: Kind, uri: &str, whose: Option<&str>) -> String {
     }
 }
 
-/// Signs people in and keeps their playlists up to date, for as long as the
+/// Signs people in and keeps what they have up to date, for as long as the
 /// knob is on.
 pub async fn run<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -> u32) -> ! {
+    join(keep(net, memory, desk, random), podcasts::answer(net, desk)).await.0
+}
+
+async fn keep<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -> u32) -> ! {
     let mut spotify = Spotify::new(net, memory, desk, random);
-    let (mut shelf, mut faces) = (Shelf::default(), Sleeves::default());
+    let (mut shelf, mut faces, mut shows) = (Shelf::default(), Sleeves::default(), Shelf::default());
     let mut look_at = Instant::now();
     let mut told = Account::Unknown;
     let mut at = None;
@@ -415,6 +437,7 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn(
         }
         if !spotify.people.is_empty() && Instant::now() >= look_at {
             look_at = Instant::now() + look(&mut spotify, &mut shelf, &mut faces).await;
+            Box::pin(podcasts::look(net, desk, &mut shows, &spotify.shows)).await;
         }
         let account = desk.account();
         if told != account {

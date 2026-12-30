@@ -78,6 +78,7 @@ pub enum Ability {
 pub enum Shows {
     Stations,
     Spotify,
+    Podcasts,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]

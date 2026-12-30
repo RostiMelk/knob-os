@@ -163,6 +163,67 @@ pub fn pill_at(l: &mut List, y: i32, icon: &str, label: &str) {
     l.text_at(x + 23, y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, label.as_str(), WHITE, SOFT);
 }
 
+const WAYS_Y: i32 = 314;
+const BETWEEN: i32 = 8;
+const TIME_W: i32 = 48;
+
+/// Something to open from under a tile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Way {
+    pub icon: &'static str,
+    pub label: &'static str,
+}
+
+impl Way {
+    /// Its icon does while the timer needs room.
+    fn width(&self, s: &Services) -> i32 {
+        if s.timer.left > 0 { 40 } else { TEXT_16.measure(self.label) + 26 }
+    }
+}
+
+fn ways_start(s: &Services, ways: &[Way]) -> i32 {
+    let time = if s.timer.left > 0 { TIME_W + BETWEEN } else { 0 };
+    MID - (ways.iter().map(|w| w.width(s) + BETWEEN).sum::<i32>() - BETWEEN - time) / 2
+}
+
+/// At the bottom, next to what's left on the timer.
+pub fn ways(l: &mut List, s: &Services, ways: &[Way]) {
+    if ways.is_empty() {
+        countdown(l, s);
+        return;
+    }
+    let mut x = ways_start(s, ways);
+    if s.timer.left > 0 {
+        l.offset = (x - BETWEEN - TIME_W / 2 - MID, WAYS_Y - DETAIL_Y);
+        countdown(l, s);
+        l.offset = (0, 0);
+    }
+    for way in ways {
+        let w = way.width(s);
+        veil(l, Rect::sized(x, WAYS_Y - 15, w, 30), 15, 3);
+        if s.timer.left > 0 {
+            icon(l, x + w / 2, WAYS_Y, ICONS_18, way.icon, WHITE, SOFT);
+        } else {
+            l.text_at(x + w / 2, WAYS_Y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, way.label, WHITE, SOFT);
+        }
+        x += w + BETWEEN;
+    }
+}
+
+/// Which of them a finger is on.
+pub fn on_way(x: i32, y: i32, s: &Services, ways: &[Way]) -> Option<Way> {
+    let mut left = ways_start(s, ways) - BETWEEN / 2;
+    // Fingers are wider than what they aim for, and there's nothing beside.
+    let (first, last) = (left - 20, ways.len().checked_sub(1)?);
+    if y <= LINE_Y + 6 || x < first {
+        return None;
+    }
+    ways.iter().enumerate().find_map(|(i, way)| {
+        left += way.width(s) + BETWEEN;
+        (x < left + if i == last { 20 } else { 0 }).then_some(*way)
+    })
+}
+
 /// The icon for a battery with so many percent left.
 pub fn battery(left: u8) -> &'static str {
     match left {
@@ -400,7 +461,7 @@ pub fn playing(l: &mut List, p: &Playback) {
         State::Stopped => "Tap to choose",
         State::Loading => "Loading…",
         State::Paused => "Paused",
-        State::Playing if p.by.is_empty() => if p.source == Source::Spotify { "Playing" } else { "Live" },
+        State::Playing if p.by.is_empty() => if matches!(p.source, Source::Station(_)) { "Live" } else { "Playing" },
         State::Playing => p.by.as_str(),
     };
     caption(l, p.title.as_str(), about);
@@ -470,6 +531,8 @@ pub enum End<'a> {
     Chosen(bool),
     /// Who it's by, below, and whether it's the one that's on.
     Song { by: &'a str, cover: Option<Image>, on: bool },
+    /// A line about it, below, and whether it's the one that's on.
+    Episode { about: Str<48>, on: bool },
     /// The line in its colors, in front, and when it leaves.
     Leaves { line: &'a str, color: u16, ink: u16, next: Str<48> },
 }
@@ -599,7 +662,7 @@ impl Rows {
 const SONG_W: i32 = 268;
 
 fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Option<Image>, on: bool) {
-    let (left, right) = (MID - SONG_W / 2, MID + SONG_W / 2);
+    let left = MID - SONG_W / 2;
     veil(l, Rect::sized(left, y - 26, SONG_W, 52), 18, (lit * 7.0) as u32);
     let mid = left + 5 + THUMB / 2;
     match cover {
@@ -609,7 +672,12 @@ fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Option
             icon(l, mid, y, ICONS_18, assets::MUSIC, WHITE, FAINT);
         }
     }
-    let x = left + THUMB + 17;
+    two_lines(l, left + THUMB + 17, y, lit, title, by, on);
+}
+
+/// Up to the end of a row as wide as a song's.
+fn two_lines(l: &mut List, x: i32, y: i32, lit: f32, title: &str, by: &str, on: bool) {
+    let right = MID + SONG_W / 2;
     let room = right - x - if on { 42 } else { 14 };
     l.text_at(x, y - 11 - TEXT_18.line_height() / 2, Align::Left, TEXT_18, fit(&TEXT_18, title, room).as_str(), WHITE, lerp(SOFT as f32, 32.0, lit) as u32);
     l.text_at(x, y + 11 - TEXT_16.line_height() / 2, Align::Left, TEXT_16, fit(&TEXT_16, by, room).as_str(), WHITE, QUIET);
@@ -646,6 +714,11 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
     if let End::Leaves { line, color, ink, next } = r.end {
         return leaves_row(l, y, lit, r.name, (line, color, ink), next.as_str());
     }
+    if let End::Episode { about, on } = r.end {
+        let left = MID - SONG_W / 2;
+        veil(l, Rect::sized(left, y - 26, SONG_W, 52), 18, lerp(3.0, 7.0, lit) as u32);
+        return two_lines(l, left + 18, y, lit, r.name, about.as_str(), on);
+    }
     if let End::Song { by, cover, on } = r.end {
         return song_row(l, y, lit, r.name, by, cover, on);
     }
@@ -669,7 +742,7 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
                 icon(l, right - 25, y, ICONS_26, assets::RING, WHITE, FAINT);
             }
         }
-        End::Song { .. } | End::Leaves { .. } => {}
+        End::Song { .. } | End::Episode { .. } | End::Leaves { .. } => {}
         End::Value(v) => {
             // The longer one gives way, down to half the row.
             let room = right - 20 - x - 12;

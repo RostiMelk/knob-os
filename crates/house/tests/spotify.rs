@@ -10,7 +10,7 @@ use embassy_time::Duration;
 use house::net::{Answer, Ask, Net, Trouble};
 use house::pages::{Reply, Request};
 use house::sonos::{Kind, LIKED};
-use house::spotify::{Desk, Failed, List, Spotify, challenge, parse, shared};
+use house::spotify::{Desk, Show, fresh, Failed, List, Spotify, challenge, parse, shared};
 use house::{Key, Memory};
 
 const US: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 200);
@@ -39,6 +39,28 @@ fn lists(of: &str) -> String {
     };
     let shared = one(2, "spotify:playlist:shared");
     format!(r#"{{"href":"x","items":[{},{shared}],"total":2}}"#, one(1, &format!("spotify:playlist:{of}")))
+}
+
+/// Both follow `b`.
+fn shows(of: &str) -> String {
+    let one = |id: &str| {
+        format!(r#"{{"added_at":"2026-01-01T00:00:00Z","show":{{"description":"\"name\":\"no\"","id":"{id}","images":[{{"url":"http://i/{id}","width":300}}],"name":"Show {id}","uri":"spotify:show:{id}"}}}}"#)
+    };
+    let all = if of == "Ida" { ["a", "b", "silent"].map(one).join(",") } else { ["b", "c"].map(one).join(",") };
+    format!(r#"{{"items":[{all}],"total":3}}"#)
+}
+
+fn on(show: &str) -> String {
+    let one = |name: &str, date: &str, here: bool| {
+        format!(r#"{{"description":"x","duration_ms":1686230,"images":[{{"url":"no"}}],"is_playable":{here},"name":"{name}","release_date":"{date}","uri":"spotify:episode:{name}"}}"#)
+    };
+    let all = match show {
+        "a" => vec![one("a2", "2026-12-28", true), one("a1", "2026-12-01", true)],
+        "b" => vec![one("b3", "2026-12-31", false), one("b2", "2026-12-30", true)],
+        "c" => vec![one("c1", "2026-12", true)],
+        _ => vec![],
+    };
+    format!(r#"{{"items":[{}]}}"#, all.join(","))
 }
 
 impl Net for Web {
@@ -84,6 +106,8 @@ impl Net for Web {
                 assert!(p.ends_with("ids=one,two,three"));
                 said(200, format!(r#"{{"tracks":[{one},null,{}]}}"#, one.replace("i/", "j/")))
             }
+            "/me/shows?limit=50" => said(200, shows(who)),
+            p if p.starts_with("/shows/") => said(200, on(p.split('/').nth(2).unwrap())),
             "/me" => said(200, format!(r#"{{"display_name":"{who} Berg","images":[{{"height":300,"url":"http://i/{who}/300","width":300}},{{"height":64,"url":"http://i/{who}/64","width":64}}],"external_urls":{{"id":"no"}},"id":"id-{who}"}}"#)),
             _ => said(200, lists(who)),
         }
@@ -344,4 +368,19 @@ fn a_playlist_without_a_cover_or_with_a_strange_name_is_fine() {
 fn whoever_makes_an_app_at_spotify_is_told_the_right_address() {
     let manifest = std::fs::read_to_string("../../apps/spotify/app.toml").unwrap();
     assert!(manifest.contains(&format!("`{}`", house::spotify::RETURN)), "it's in `steps`");
+}
+
+#[test]
+fn the_podcast_with_the_newest_episode_comes_first() {
+    let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
+    let mut spotify = signing_in(&net, &notes, &desk);
+    block_on(spotify.welcome("Ida")).unwrap();
+    block_on(spotify.welcome("Jonas")).unwrap();
+    block_on(spotify.lists()).unwrap();
+    let shows = block_on(fresh(&net, &desk, spotify.shows()));
+    let about = |s: &Show| (s.title.clone(), s.cover.clone(), s.latest.title.clone(), s.latest.date, s.latest.minutes);
+    let day = |month, day| house::zone::days(2026, month, day) as u32;
+    let wanted = [("b", "b2", day(12, 30)), ("a", "a2", day(12, 28)), ("c", "c1", day(12, 1))];
+    let wanted = wanted.map(|(show, latest, date)| (format!("Show {show}"), format!("http://i/{show}"), latest.into(), date, 28));
+    assert_eq!(shows.iter().map(about).collect::<Vec<_>>(), wanted);
 }

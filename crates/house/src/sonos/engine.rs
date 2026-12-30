@@ -272,6 +272,15 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                     _ = self.ask(&TRANSPORT, way, "").await;
                 }
             }
+            Order::Jump(by) => {
+                let Ok(position) = self.ask(&TRANSPORT, "GetPositionInfo", "").await else { return };
+                let Some(at) = seconds(&field(&position, "RelTime")) else { return };
+                // Past the end it would be refused.
+                let end = seconds(&field(&position, "TrackDuration")).filter(|end| *end > 0).map_or(i32::MAX, |end| end - 2);
+                let to = (at + by).min(end).max(0);
+                let place = format!("<Unit>REL_TIME</Unit><Target>{}:{:02}:{:02}</Target>", to / 3600, to / 60 % 60, to % 60);
+                _ = self.ask(&TRANSPORT, "Seek", &place).await;
+            }
             Order::Songs(around) => return self.tell_songs(around).await,
             Order::PlaySong(i) => {
                 let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
@@ -390,7 +399,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             return false;
         }
         let Ok(position) = call(self.net, lead.at, &TRANSPORT, "GetPositionInfo", "", SOON).await else { return false };
-        matches!(Now::parse(&position, lead.at, self.stations).source, Source::Station(_) | Source::Spotify)
+        matches!(Now::parse(&position, lead.at, self.stations).source, Source::Station(_) | Source::Spotify | Source::Podcast)
     }
 
     /// Who runs the group a room is in.
@@ -753,25 +762,34 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
 /// How the Sonos app itself asks for something of Spotify's.
 fn queued(list: &Playable, service: &str) -> String {
     let (kind, class) = match list.kind {
-        Kind::Liked => ("100e206c", "playlistContainer"),
-        Kind::Playlist => ("1006206c", "playlistContainer"),
-        Kind::Album => ("1004206c", "album.musicAlbum"),
+        Kind::Liked => ("100e206c", "container.playlistContainer"),
+        Kind::Playlist => ("1006206c", "container.playlistContainer"),
+        Kind::Album => ("1004206c", "container.album.musicAlbum"),
+        Kind::Episode => ("00032020", "item.audioItem.musicTrack"),
     };
-    let id = format!("{kind}{}", list.uri.replace(':', "%3a"));
+    let uri = list.uri.replace(':', "%3a");
+    let id = format!("{kind}{uri}");
+    // One by itself goes by its own name.
+    let what = if list.kind == Kind::Episode { uri } else { format!("x-rincon-cpcontainer:{id}") };
     let about = format!(
         "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" \
          xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">\
          <item id=\"{id}\" parentID=\"-1\" restricted=\"true\"><dc:title>{}</dc:title>\
-         <upnp:class>object.container.{class}</upnp:class>\
+         <upnp:class>object.{class}</upnp:class>\
          <desc id=\"cdudn\" nameSpace=\"urn:schemas-rinconnetworks-com:metadata-1-0/\">SA_RINCON{service}_X_#Svc{service}-0-Token</desc>\
          </item></DIDL-Lite>",
         escape(&list.title)
     );
     format!(
-        "<EnqueuedURI>x-rincon-cpcontainer:{id}</EnqueuedURI><EnqueuedURIMetaData>{}</EnqueuedURIMetaData>\
+        "<EnqueuedURI>{what}</EnqueuedURI><EnqueuedURIMetaData>{}</EnqueuedURIMetaData>\
          <DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>",
         escape(&about)
     )
+}
+
+/// `1:02:03`
+fn seconds(text: &str) -> Option<i32> {
+    text.split(':').try_fold(0, |sum, part| Some(sum * 60 + part.parse::<i32>().ok()?))
 }
 
 fn clips(at: SocketAddrV4, player: &str) -> String {

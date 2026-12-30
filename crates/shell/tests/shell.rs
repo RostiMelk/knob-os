@@ -4,8 +4,8 @@ use shell::gfx::list::{Cmd, Shape};
 use shell::gfx::{Align, Code, Image, List, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Departure, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
-    Progress, Seek, Shell, Sky, Source, State, Station, View, Weather, first_song,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Episode, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
+    Progress, Seek, Shell, Show, Sky, Source, State, Station, View, Weather, first_song,
 };
 
 fn hash(words: &str) -> u32 {
@@ -160,7 +160,7 @@ fn removing_the_app_in_front_leaves_it() {
 #[test]
 fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
     let after = |app, dy, ms| {
-        let mut h = Hand::new("radio,sonos,spotify,timer,alarm,departures,assistant");
+        let mut h = Hand::new("radio,sonos,spotify,podcasts,timer,alarm,departures,assistant");
         h.shell.open(app);
         h.wait(300);
         h.drag(0, dy, ms);
@@ -735,7 +735,7 @@ fn an_alarm_over_an_open_sheet_leaves_it_something_to_stand_on() {
 }
 
 const SONG: Event = Event::Track { source: Source::Spotify, title: "A", by: "B", art: None, state: State::Playing };
-const LUNCH: Clock = Clock { since_midnight: 12 * 3_600_000, weekday: 2, day: 30 };
+const LUNCH: Clock = Clock { since_midnight: 12 * 3_600_000, weekday: 2, day: 30, date: 20_817 };
 
 fn sunny() -> Weather {
     Weather {
@@ -1262,7 +1262,7 @@ fn a_new_timer_answers_the_one_that_rings() {
 #[test]
 fn an_update_stays_in_sight() {
     let mut h = Hand::new("radio,sonos");
-    h.shell.event(Event::Time(Clock { since_midnight: 0, weekday: 0, day: 1 }));
+    h.shell.event(Event::Time(Clock { since_midnight: 0, weekday: 0, day: 1, date: 20_452 }));
     h.shell.event(Event::UpdateReady("9.9.9"));
     h.shell.open(Module::Settings);
     h.wait(500);
@@ -1442,7 +1442,7 @@ const SEVEN: u16 = 7 * 60;
 
 /// So many seconds past seven.
 fn past_seven(weekday: u8, seconds: i32) -> Clock {
-    Clock { since_midnight: ((7 * 3600 + seconds) * 1000) as u32, weekday, day: 1 }
+    Clock { since_midnight: ((7 * 3600 + seconds) * 1000) as u32, weekday, day: 1, date: 20_452 }
 }
 
 /// A knob with an alarm at seven, a second before that.
@@ -1495,7 +1495,7 @@ fn midnight_on_sunday_is_no_place_to_lose_an_alarm() {
     let mut h = Hand::new("alarm");
     let alarms = [Some(Alarm { minute: 0, days: Days::WEEKDAYS, on: true }), None, None, None];
     h.shell.event(Event::Preferences(Preferences { alarms, ..Preferences::DEFAULT }));
-    h.shell.event(Event::Time(Clock { since_midnight: 86_399_500, weekday: 6, day: 1 }));
+    h.shell.event(Event::Time(Clock { since_midnight: 86_399_500, weekday: 6, day: 1, date: 20_452 }));
     h.wait(1000);
     assert!(rings(&h));
 }
@@ -1707,4 +1707,104 @@ fn a_stop_added_with_a_phone_is_there_at_once() {
     h.shell.event(Event::Stops(&[]));
     h.wait(100);
     assert!(says(&mut h, "Scan to add a stop"));
+}
+
+const fn episode(id: u32, title: &'static str, ago: u32) -> Episode<'static> {
+    Episode { id, title, date: LUNCH.date - ago, minutes: 90 }
+}
+
+const BIRDS: Show = Show { id: 1, title: "Birds", latest: episode(11, "Owls", 0) };
+const BOATS: Show = Show { id: 2, title: "Boats", latest: episode(21, "Knots", 8) };
+
+fn podcasts() -> Hand {
+    let mut h = Hand::new("radio,sonos,spotify,podcasts");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::Account(Account::Someone));
+    h.shell.event(Event::Shows(&[BIRDS, BOATS]));
+    h.shell.open(Module::Podcasts);
+    h.wait(500);
+    h
+}
+
+fn actions(h: &mut Hand) -> Vec<Action> {
+    std::iter::from_fn(|| h.shell.services.take_action()).filter(|a| !matches!(a, Action::Haptic(_) | Action::Prefer(_))).collect()
+}
+
+#[test]
+fn a_tap_plays_the_latest_episode_and_another_pauses_it() {
+    let mut h = podcasts();
+    h.find("Today · 1 h 30 min");
+    h.shell.input(Input::Turn(1));
+    h.wait(500);
+    h.find("Last week · 1 h 30 min");
+    actions(&mut h);
+    h.tap();
+    assert_eq!(actions(&mut h), [Order::PlayList(21).into()]);
+    h.find("Knots");
+    h.shell.event(Event::Track { source: Source::Podcast, title: "Knots", by: "Boats", art: None, state: State::Playing });
+    assert_eq!(h.shell.view(), View::App);
+    h.tap();
+    assert_eq!(actions(&mut h), [Order::Pause.into()]);
+}
+
+#[test]
+fn beside_what_plays_it_jumps_and_says_how_far() {
+    let mut h = podcasts();
+    h.shell.event(Event::Track { source: Source::Podcast, title: "Knots", by: "Boats", art: None, state: State::Playing });
+    h.wait(800);
+    actions(&mut h);
+    for _ in 0..2 {
+        h.tap_at(292, 162);
+    }
+    h.find("60");
+    h.find("15");
+    h.wait(2000);
+    h.find("30");
+    h.tap_at(68, 162);
+    let far: i32 = actions(&mut h).iter().map(|a| if let Action::Speakers(Order::Jump(by)) = a { *by } else { panic!("{a:?}") }).sum();
+    assert_eq!(far, 45);
+}
+
+#[test]
+fn an_older_episode_is_in_the_list() {
+    let mut h = podcasts();
+    actions(&mut h);
+    h.tap_on("Episodes");
+    assert_eq!(actions(&mut h), [Action::Episodes(1)]);
+    // The latest is there while the others are on their way.
+    h.find("Owls");
+    // What comes too late, about another, isn't shown.
+    h.shell.event(Event::Episodes(2, Some(&[BOATS.latest])));
+    h.find("Owls");
+    h.shell.event(Event::Episodes(1, Some(&[BIRDS.latest, episode(12, "Gulls", 3), episode(13, "Terns", 400)])));
+    h.wait(100);
+    h.find("Sunday · 1 h 30 min");
+    h.find("13 months ago · 1 h 30 min");
+    h.tap_on("Gulls");
+    assert_eq!(actions(&mut h), [Order::PlayList(12).into()]);
+}
+
+#[test]
+fn new_episodes_leave_someone_where_they_were() {
+    let mut h = podcasts();
+    h.shell.input(Input::Turn(1));
+    h.wait(500);
+    h.shell.event(Event::Shows(&[Show { latest: episode(22, "Sails", 0), ..BOATS }, BIRDS]));
+    h.wait(100);
+    h.find("Boats");
+    h.find("Today · 1 h 30 min");
+    h.tap_on("Episodes");
+    // They stopped following it.
+    h.shell.event(Event::Shows(&[BIRDS]));
+    h.wait(100);
+    h.find("Birds");
+}
+
+#[test]
+fn a_podcast_is_one_more_thing_from_spotify_without_an_app_for_them() {
+    for (apps, front) in [("spotify,sonos", Module::Spotify), ("spotify,sonos,podcasts", Module::Podcasts)] {
+        let mut h = Hand::new(apps);
+        h.shell.event(Event::Track { source: Source::Podcast, title: "Knots", by: "Boats", art: None, state: State::Playing });
+        assert_eq!(h.shell.services.music_app(), Some(front));
+    }
 }

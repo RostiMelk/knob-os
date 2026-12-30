@@ -1,7 +1,7 @@
 #[allow(dead_code)]
 mod common;
 
-use common::{ALBUM, Household, LIKED_SONGS, Notes, PLAYLIST, Try, speaker};
+use common::{ALBUM, Household, EPISODE, LIKED_SONGS, Notes, PLAYLIST, Try, speaker};
 use embassy_futures::block_on;
 use house::link::{Front, News, outdated};
 use house::sonos::{self, Now, station_uri};
@@ -330,6 +330,7 @@ fn names_where_sound_comes_from() {
         assert_eq!(now(uri, "NOT_IMPLEMENTED").title, from, "{uri}");
     }
     assert!(now("x-sonos-htastream:R:spdif", "").known);
+    assert_eq!(now("x-sonos-spotify:spotify%3aepisode%3a1?sid=9&flags=0&sn=7", "").source, Source::Podcast);
     assert!(!now(SPOTIFY, "NOT_IMPLEMENTED").known);
 }
 
@@ -378,14 +379,31 @@ fn a_playlist_takes_the_place_of_what_was_queued() {
 
 /// As the Sonos app has them among its favorites.
 #[test]
-fn liked_songs_and_albums_go_by_other_names() {
+fn what_is_no_playlist_goes_by_other_names() {
     let (home, notes) = (Household::usual(), in_kitchen());
     let mut t = Try::new(&home, &notes);
     t.wait(100);
-    for (list, wanted) in [(LIKED_SONGS, "100e206cyour_songs"), (ALBUM, "1004206cspotify%3aalbum%3ax")] {
+    let wanted = [
+        (LIKED_SONGS, "x-rincon-cpcontainer:100e206cyour_songs"),
+        (ALBUM, "x-rincon-cpcontainer:1004206cspotify%3aalbum%3ax"),
+        (EPISODE, "spotify%3aepisode%3ax"),
+    ];
+    for (list, wanted) in wanted {
         home.asked.borrow_mut().clear();
         t.perform(Order::PlayList(list));
-        assert_eq!(home.asked.borrow()[0], format!("Kitchen AddURIToQueue x-rincon-cpcontainer:{wanted}"));
+        assert_eq!(home.asked.borrow()[0], format!("Kitchen AddURIToQueue {wanted}"));
+    }
+}
+
+#[test]
+fn a_podcast_goes_on_and_back_but_not_past_its_ends() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(100);
+    t.asked();
+    for (by, to) in [(30, "0:01:10"), (-15, "0:00:25"), (-60, "0:00:00"), (600, "0:03:44")] {
+        t.perform(Order::Jump(by));
+        assert_eq!(t.asked(), [format!("Kitchen Seek {to}")]);
     }
 }
 

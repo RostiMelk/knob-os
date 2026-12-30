@@ -7,8 +7,8 @@ use shell::knob::Host;
 use shell::gfx::{Code, H, Image, W, pixels};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Departure, Event, Listed, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
-    Sky, Source, State, THUMB, TILE, Weather, first_song,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Episode, Event, Listed, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
+    Show, Sky, Source, State, THUMB, TILE, Weather, first_song,
 };
 
 /// What the home has in it. The odd ones are where layouts break.
@@ -155,6 +155,7 @@ static DAY: &[u16] = pixels!("../baked/sky_day.565");
 static NIGHT: &[u16] = pixels!("../baked/sky_night.565");
 static COVERS: &[u16] = pixels!("../baked/covers.565");
 static THUMBS: &[u16] = pixels!("../baked/thumbs.565");
+static SHOW_COVERS: &[u16] = pixels!("../baked/shows.565");
 static FACE: &[u16] = pixels!("../baked/face.565");
 static SMALL_FACE: &[u16] = pixels!("../baked/small_face.565");
 
@@ -216,7 +217,40 @@ const MANY_ALARMS: alarms::Set =
     [alarm(5, 55, Days::WEEKDAYS, true), alarm(6, 40, Days::WEEKDAYS, true), alarm(10, 0, Days::WEEKENDS, true), alarm(22, 50, Days::DAILY, true)];
 
 const fn time(hour: u32, minute: u32, second: u32, weekday: u8, day: u8) -> Clock {
-    Clock { since_midnight: ((hour * 60 + minute) * 60 + second) * 1000, weekday, day }
+    Clock { since_midnight: ((hour * 60 + minute) * 60 + second) * 1000, weekday, day, date: TODAY }
+}
+
+/// Some Wednesday.
+const TODAY: u32 = 20_452;
+
+/// In the order of `assets/shows`.
+const SHOWS: [Show; 5] = [
+    show(100, "99% Invisible", "The Quiet Storm", 0, 38),
+    show(200, "Radiolab", "The Ceremony", 1, 54),
+    show(300, "Planet Money", "How the price of eggs gets made", 2, 27),
+    show(400, "Darknet Diaries", "The Pizza Problem", 8, 71),
+    show(500, "Heavyweight", "Another Buzz", 43, 46),
+];
+const LONG_SHOWS: [Show; 2] = [
+    show(600, "Everything you never wanted to know about concrete, weekly", "Episode 1204: A very long conversation about curing times, part two of nine", 0, 214),
+    show(700, "x", "?", 900, 0),
+];
+
+const fn show(id: u32, title: &'static str, latest: &'static str, ago: u32, minutes: u16) -> Show<'static> {
+    Show { id, title, latest: Episode { id: id + 1, title: latest, date: TODAY - ago, minutes } }
+}
+
+const OLDER: [&str; 7] =
+    ["What the birds knew", "Lost and found, and lost again", "The man who counted everything", "A door in the forest", "Small talk", "Seven minutes late", "How it started"];
+
+fn episodes(shell: &mut Shell, id: u32) {
+    let Some(show) = SHOWS.iter().chain(&LONG_SHOWS).find(|s| s.id == id) else { return };
+    let mut all = [show.latest; OLDER.len() + 1];
+    for (i, e) in all.iter_mut().enumerate().skip(1) {
+        let i = i as u32;
+        *e = Episode { id: id + 1 + i, title: OLDER[(i as usize - 1 + id as usize / 100) % OLDER.len()], date: e.date - i * 7, minutes: 31 + (i * 17 % 29) as u16 };
+    }
+    shell.event(Event::Episodes(id, Some(&all)));
 }
 
 const WORD_MS: u32 = 260;
@@ -343,6 +377,7 @@ impl Home {
             Action::Assistant(ask) => self.talk(ask, shell, now),
             Action::Update => self.update_since = Some(now),
             Action::Leaving(stop) => leaving(shell, stop),
+            Action::Episodes(show) => episodes(shell, show),
             Action::Prefer(_) | Action::Haptic(_) => {}
         }
     }
@@ -365,7 +400,7 @@ impl Home {
             }
             Order::Songs(around) => self.tell_songs(around, shell),
             Order::Room(i) => shell.event(Event::Rooms(&ROOMS, 1 << i)),
-            Order::Ring | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
+            Order::Jump(_) | Order::Ring | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
         }
     }
 
@@ -504,6 +539,14 @@ impl Host for Home {
                 Data::Crowded => self.share(shell, &["Ida", "Maximilian Alexander the Third"], &MANY_LISTS),
                 Data::Stranger => shell.event(Event::Account(Account::Nobody)),
                 _ => {}
+            }
+            match self.data {
+                Data::Normal => shell.event(Event::Shows(&SHOWS)),
+                Data::Crowded => shell.event(Event::Shows(&LONG_SHOWS)),
+                _ => {}
+            }
+            for (show, px) in SHOWS.iter().zip(SHOW_COVERS.chunks_exact((TILE * TILE) as usize)) {
+                shell.event(Event::ShowCover(show.id, Image::new(TILE as u16, TILE as u16, px)));
             }
             shell.event(Event::Volume(if self.data == Data::Crowded { 100 } else { 24 }));
         }

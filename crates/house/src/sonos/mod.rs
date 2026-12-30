@@ -35,6 +35,8 @@ pub enum Kind {
     Liked,
     Playlist,
     Album,
+    /// Of a podcast.
+    Episode,
 }
 
 /// The `uri` of those.

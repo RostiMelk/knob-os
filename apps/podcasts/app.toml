@@ -1,0 +1,7 @@
+name = "Podcasts"
+tagline = "What’s new"
+about = "The podcasts you follow on Spotify, newest episode first. Sign in with your phone."
+order = 32
+shows = "podcasts"
+needs = ["speakers"]
+permissions = ["network"]

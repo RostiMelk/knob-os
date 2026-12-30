@@ -17,6 +17,9 @@ pub enum Action {
     /// Someone looks at what leaves from this stop, by its place in
     /// `Event::Stops`. Say it in `Event::Leaving`.
     Leaving(u8),
+    /// Someone wants to see all of this show, by its number in `Event::Shows`.
+    /// Say it in `Event::Episodes`.
+    Episodes(u32),
     /// Remember these.
     Prefer(Preferences),
     /// Install the newer version.
@@ -27,8 +30,8 @@ pub enum Action {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Order {
     PlayStation(usize),
-    /// By its number in `Event::Playlists`. If the speakers turn it down, send
-    /// `Event::Refused`.
+    /// By its number in `Event::Playlists`, or an episode's. If the speakers turn
+    /// it down, send `Event::Refused`.
     PlayList(u32),
     /// By its place in the queue.
     PlaySong(usize),
@@ -38,6 +41,8 @@ pub enum Order {
     Pause,
     Resume,
     Skip(i32),
+    /// So many seconds further in what's on, or back.
+    Jump(i32),
     Volume(u8),
     /// Bit per room.
     Group(u8),
@@ -152,6 +157,13 @@ pub enum Event<'a> {
     Face(u8, Cover),
     /// Of the playlist in that place.
     Cover(u8, Image),
+    /// The podcasts they follow, the one with the newest episode first.
+    Shows(&'a [Show<'a>]),
+    /// Of the show with that number.
+    ShowCover(u32, Image),
+    /// All there is of that show, the newest first, or nothing if nobody could
+    /// say.
+    Episodes(u32, Option<&'a [Episode<'a>]>),
     /// The speakers don't do Spotify.
     Refused,
     /// What the speakers play is number `at` of the `of` they have lined up.
@@ -195,6 +207,26 @@ pub struct Playlist<'a> {
     /// A bit for each of the people who play it, the first one's being 1.
     pub whose: u8,
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct Show<'a> {
+    /// Stays with it wherever it goes.
+    pub id: u32,
+    pub title: &'a str,
+    pub latest: Episode<'a>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Episode<'a> {
+    pub id: u32,
+    pub title: &'a str,
+    /// When it came out, as `Clock::date` has it.
+    pub date: u32,
+    pub minutes: u16,
+}
+
+pub const MAX_SHOWS: usize = 24;
+pub const MAX_EPISODES: usize = 24;
 
 pub const MAX_STOPS: usize = 4;
 pub const MAX_LEAVING: usize = 32;
@@ -290,7 +322,9 @@ impl State {
 pub enum Source {
     Nothing,
     Station(usize),
+    /// Music.
     Spotify,
+    Podcast,
     /// Something else is using the speaker: TV, AirPlay, another app.
     Other,
 }
@@ -302,6 +336,8 @@ pub struct Clock {
     /// 0 is Monday.
     pub weekday: u8,
     pub day: u8,
+    /// Days since 1970.
+    pub date: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

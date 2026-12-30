@@ -109,6 +109,7 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - An alarm needs the time, which comes from the network. After a power cut it's back once Wi-Fi is. One that came due while the knob was off doesn't ring late.
 - A timer or an alarm nobody answers sounds for ten minutes.
 - Departures asks [Entur](https://developer.entur.org) only while someone looks at it. A phone chooses the stops, on a page the knob serves at `/stops`; the phone searches for them itself.
+- Podcasts shows the podcasts everyone who signed in follows on Spotify, the one with the newest episode first. An episode starts from the beginning: where someone was in it needs a permission that would make them sign in again.
 
 ## Setting up a knob from the browser
 
