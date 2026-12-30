@@ -130,13 +130,16 @@ impl App for AppMain {
                 }
             }
             Page::Light => self.page = Page::List,
-            Page::Offer if stage::RIGHT.holds(x, y) => {
-                s.system.progress = Some(0);
-                s.act(Action::Update);
-                self.page = Page::Update;
-            }
-            Page::Offer if stage::LEFT.holds(x, y) => self.page = Page::List,
-            Page::Offer | Page::Update => {}
+            Page::Offer => match stage::on_button(x, y, &stage::ANSWERS) {
+                Some(stage::RIGHT) => {
+                    s.system.progress = Some(0);
+                    s.act(Action::Update);
+                    self.page = Page::Update;
+                }
+                Some(_) => self.page = Page::List,
+                None => {}
+            },
+            Page::Update => {}
         }
     }
 

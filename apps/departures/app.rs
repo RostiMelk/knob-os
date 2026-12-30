@@ -188,17 +188,17 @@ impl App for AppMain {
         true
     }
 
-    fn tap(&mut self, _x: i32, y: i32, s: &mut Services) {
+    fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
         match self.page {
-            Page::List if y < 76 => {
-                self.places.jump(self.stop);
-                self.page = Page::Stops;
-            }
             Page::List => {
                 let count = self.lines(s).count();
-                let line = self.rows.tap(y, count).and_then(|i| self.lines(s).nth(i).copied());
-                if let Some(line) = line {
-                    (self.line, self.page) = (line, Page::One);
+                match self.rows.tap(y, count).and_then(|i| self.lines(s).nth(i).copied()) {
+                    Some(line) => (self.line, self.page) = (line, Page::One),
+                    None if stage::on_pill(x, y) => {
+                        self.places.jump(self.stop);
+                        self.page = Page::Stops;
+                    }
+                    None => {}
                 }
             }
             Page::Stops => match self.places.tap(y, self.count + 1) {

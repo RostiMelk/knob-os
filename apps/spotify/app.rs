@@ -316,13 +316,13 @@ impl App for AppMain {
                     }
                     _ => self.adding = true,
                 }
-            } else if let Some(side) = stage::beside(x).filter(|_| AppMain::has_song(s)) {
+            } else if let Some(side) = stage::beside(x, y).filter(|_| AppMain::has_song(s)) {
                 self.row.by(side);
                 self.skipped(side, s);
             } else {
                 s.toggle();
             }
-        } else if let Some(side) = stage::beside(x) {
+        } else if let Some(side) = stage::beside(x, y) {
             self.turn(side, s);
         } else {
             match self.chosen(s) {

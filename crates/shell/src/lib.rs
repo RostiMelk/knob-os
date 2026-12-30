@@ -474,7 +474,7 @@ impl Shell {
             Grip::Home if turned => self.open(self.launcher.selected(&self.services)),
             Grip::Undecided if self.services.ring.is_some() => {
                 self.stopped_at = Some(self.now);
-                if stage::LEFT.holds(x, y) {
+                if stage::on_button(x, y, &stage::ANSWERS) == Some(stage::LEFT) {
                     self.services.snooze();
                 } else {
                     self.services.hush();
@@ -517,7 +517,7 @@ impl Shell {
     fn tap(&mut self, x: i32, y: i32) {
         let bar = self.apps.get(self.front).bar_at(&self.services);
         if self.launcher.is_open() {
-            if let Some(app) = self.launcher.tap(x, &mut self.services) {
+            if let Some(app) = self.launcher.tap(x, y, &mut self.services) {
                 self.open(app);
             }
         } else if self.sheet.page().is_some() {

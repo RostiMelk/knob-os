@@ -1865,3 +1865,35 @@ fn a_sound_started_elsewhere_comes_to_the_front() {
     assert_eq!(h.shell.front(), Module::Sleep);
     h.find("Fireplace");
 }
+
+#[test]
+fn a_tap_a_little_off_a_pill_still_opens_what_it_says() {
+    for (dx, dy) in [(0, -20), (0, 23), (-48, 0), (48, 0)] {
+        let mut h = Hand::new("radio,sonos,sleep");
+        h.shell.open(Module::Sleep);
+        h.wait(500);
+        let (x, y) = h.find("1 hour");
+        h.tap_at(x + dx, y + dy);
+        assert!(says(&mut h, "2 hours"), "{dx} {dy} off");
+    }
+}
+
+#[test]
+fn a_tap_on_the_end_of_a_title_does_not_skip_the_song() {
+    let mut h = lined_up();
+    h.actions();
+    h.tap_at(50, 252);
+    assert_eq!(h.actions(), [Action::Speakers(Order::Pause)]);
+}
+
+#[test]
+fn snooze_is_hit_from_well_outside_of_it_but_not_from_the_middle() {
+    for (x, y, snoozes) in [(62, 246, true), (128, 286, true), (128, 206, true), (170, 246, true), (180, 246, false), (128, 172, false)] {
+        let mut h = Hand::new("radio,sonos,timer");
+        h.shell.event(Event::SetTimer(1));
+        h.wait(3000);
+        h.find("Snooze");
+        h.quick_tap_at(x, y);
+        assert_eq!(h.shell.services.timer.left > 0, snoozes, "at {x}, {y}");
+    }
+}

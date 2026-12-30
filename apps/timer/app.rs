@@ -54,7 +54,7 @@ impl App for AppMain {
             let minutes = self.minutes(s);
             s.prefer(Preferences { minutes: minutes as u8, ..s.preferences });
             s.start_timer(minutes as u32 * MINUTE);
-        } else if !s.timer.running && stage::LEFT.holds(x, y) {
+        } else if !s.timer.running && stage::on_button(x, y, &stage::ANSWERS) == Some(stage::LEFT) {
             s.timer.dismiss();
         } else {
             s.timer.running ^= true;

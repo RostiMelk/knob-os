@@ -79,7 +79,7 @@ impl App for AppMain {
         } else if stage::on_way(x, y, s, &[LENGTHS[self.length].1]).is_some() {
             self.length = (self.length + 1) % LENGTHS.len();
             s.act(Haptic::Tick);
-        } else if let Some(side) = stage::beside(x) {
+        } else if let Some(side) = stage::beside(x, y) {
             self.turn(side, s);
         } else if s.silent().is_none() {
             self.play(Sound::ALL[self.center()], s);

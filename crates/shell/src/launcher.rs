@@ -152,8 +152,8 @@ impl Launcher {
     }
 
     /// The app to open. A tap on a neighbor brings that to the middle first.
-    pub fn tap(&mut self, x: i32, s: &mut Services) -> Option<Module> {
-        match stage::beside(x) {
+    pub fn tap(&mut self, x: i32, y: i32, s: &mut Services) -> Option<Module> {
+        match stage::beside(x, y) {
             Some(side) => {
                 self.turn(side, s);
                 None

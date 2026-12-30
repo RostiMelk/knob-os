@@ -244,17 +244,15 @@ impl App for AppMain {
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
         self.touch(s);
         if self.page == Page::Episodes {
-            if y < 86 {
-                return self.back(s);
-            }
-            let episode = self.rows.tap(y, self.listed().len()).map(|i| self.listed()[i]);
-            if let Some(episode) = episode.filter(|_| s.silent().is_none()) {
-                self.play(episode, s);
+            match self.rows.tap(y, self.listed().len()).map(|i| self.listed()[i]) {
+                Some(episode) if s.silent().is_none() => self.play(episode, s),
+                None if stage::on_pill(x, y) => self.back(s),
+                _ => {}
             }
         } else if !self.choosing(s) {
             if stage::on_way(x, y, s, &[SHOWS]).is_some() && self.count > 0 {
                 self.looking = Some(s.now());
-            } else if let Some(side) = stage::beside(x) {
+            } else if let Some(side) = stage::beside(x, y) {
                 let by = if side < 0 { -15 } else { 30 };
                 let so_far = if s.now().wrapping_sub(self.jumped.1) < JUMPED_MS { self.jumped.0 } else { 0 };
                 self.jumped = (so_far + by, s.now());
@@ -266,7 +264,7 @@ impl App for AppMain {
         } else if self.count == 0 {
         } else if stage::on_way(x, y, s, &[EPISODES]).is_some() {
             self.list(s);
-        } else if let Some(side) = stage::beside(x) {
+        } else if let Some(side) = stage::beside(x, y) {
             self.turn(side, s);
         } else if s.silent().is_none() {
             self.of = self.chosen();

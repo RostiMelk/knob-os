@@ -62,10 +62,10 @@ impl App for AppMain {
         true
     }
 
-    fn tap(&mut self, x: i32, _y: i32, s: &mut Services) {
+    fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
         if AppMain::listening(s) {
             s.toggle();
-        } else if let Some(side) = stage::beside(x) {
+        } else if let Some(side) = stage::beside(x, y) {
             self.turn(side, s);
         } else if s.silent().is_some() {
         } else if AppMain::station(s) == Some(self.center(s)) {

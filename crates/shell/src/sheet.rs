@@ -87,10 +87,12 @@ impl Sheet {
     }
 
     pub fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
-        if stage::BACK.holds(x, y) {
-            return self.drawer.close();
-        }
-        let Some(row) = self.rows.tap(y, self.page.count(s)) else { return };
+        let Some(row) = self.rows.tap(y, self.page.count(s)) else {
+            if stage::BACK.holds(x, y) {
+                self.drawer.close();
+            }
+            return;
+        };
         match self.page {
             Page::Speakers => {
                 let group = s.playback.group ^ 1 << row;

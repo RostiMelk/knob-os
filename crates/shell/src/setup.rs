@@ -51,10 +51,10 @@ const ROUND_MS: u32 = 2000;
 const CODE_Y: i32 = 158;
 const BALL_R: f32 = 64.0;
 
-const SKIP: stage::Button = stage::Button { x: W / 2, y: 303, w: 92 };
+const SKIP: stage::Button = stage::Button::new(W / 2, 303, 92).alone();
 /// Under the code.
-const LEAVE: stage::Button = stage::Button { x: W / 2 - 51, y: 286, w: 92 };
-const OTHER_WAY: stage::Button = stage::Button { x: W / 2 + 51, y: 286, w: 92 };
+const LEAVE: stage::Button = stage::Button::new(W / 2 - 51, 286, 92);
+const OTHER_WAY: stage::Button = stage::Button::new(W / 2 + 51, 286, 92);
 
 pub struct Setup {
     page: Option<Page>,
@@ -242,9 +242,14 @@ impl Setup {
                 self.practice(Gesture::Turn, s);
             }
             Page::Try(_) if SKIP.holds(x, y) => self.end(),
-            Page::Choose if !self.first && stage::BACK.holds(x, y) => self.back(s),
             Page::Choose => {
-                let Some(i) = self.rows.tap(y, self.row_count(s)) else { return };
+                let Some(i) = self.rows.tap(y, self.row_count(s)) else {
+                    if !self.first && stage::BACK.holds(x, y) {
+                        s.act(Haptic::Click);
+                        self.back(s);
+                    }
+                    return;
+                };
                 let known = self.all[..self.count].get(i);
                 let (name, access) = known.map_or((Str::new(), Access::Locked), |n| (n.0, n.2));
                 if access == Access::Here {
@@ -254,9 +259,11 @@ impl Setup {
                 s.act(Seek::Join(known.map(|_| i as u8)));
                 self.go(if access == Access::Locked { Page::Starting } else { Page::Told(Progress::Joining) });
             }
-            Page::Scan | Page::ByHand if LEAVE.holds(x, y) => self.back(s),
-            Page::Scan if OTHER_WAY.holds(x, y) => self.go(Page::ByHand),
-            Page::ByHand if OTHER_WAY.holds(x, y) => self.go(Page::Scan),
+            Page::Scan | Page::ByHand => match stage::on_button(x, y, &[LEAVE, OTHER_WAY]) {
+                Some(LEAVE) => self.back(s),
+                Some(_) => self.go(if page == Page::Scan { Page::ByHand } else { Page::Scan }),
+                None => return,
+            },
             Page::Told(Progress::Phone | Progress::Refused) if stage::BACK.holds(x, y) => self.back(s),
             _ => return,
         }

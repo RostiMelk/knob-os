@@ -45,6 +45,19 @@ const THIN: u16 = rgb(0xffdaff);
 /// Behind everything when nothing plays.
 pub const PLAIN: u16 = rgb(0x101010);
 
+/// Fingers are wider than what they aim for: how far outside of something they
+/// still count, about 3 mm.
+const REACH: i32 = 24;
+
+/// Which of these a finger at `x` and `y` meant: the nearest, if it's within
+/// that one's reach.
+fn aimed<T>(x: i32, y: i32, all: impl Iterator<Item = (Rect, i32, T)>) -> Option<T> {
+    all.map(|(r, reach, it)| ((r.x0 - x).max(x - r.x1).max(r.y0 - y).max(y - r.y1).max(0), reach, it))
+        .filter(|(away, reach, _)| away <= reach)
+        .min_by_key(|(away, ..)| *away)
+        .map(|(.., it)| it)
+}
+
 /// How strong white text is, of 32.
 pub const SOFT: u32 = 26;
 pub const QUIET: u32 = 20;
@@ -166,6 +179,8 @@ pub fn pill_at(l: &mut List, y: i32, icon: &str, label: &str) {
 const WAYS_Y: i32 = 314;
 const BETWEEN: i32 = 8;
 const TIME_W: i32 = 48;
+/// Less than usual, for the line above is part of the tile.
+const WAY_REACH: i32 = 16;
 
 /// Something to open from under a tile.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -181,47 +196,42 @@ impl Way {
     }
 }
 
-fn ways_start(s: &Services, ways: &[Way]) -> i32 {
+/// Where each of them is.
+fn placed(s: &Services, ways: &[Way]) -> impl Iterator<Item = (Rect, Way)> {
     let time = if s.timer.left > 0 { TIME_W + BETWEEN } else { 0 };
-    MID - (ways.iter().map(|w| w.width(s) + BETWEEN).sum::<i32>() - BETWEEN - time) / 2
+    let mut x = MID - (ways.iter().map(|w| w.width(s) + BETWEEN).sum::<i32>() - BETWEEN - time) / 2;
+    ways.iter().map(move |way| {
+        let rect = Rect::sized(x, WAYS_Y - 15, way.width(s), 30);
+        x += rect.w() + BETWEEN;
+        (rect, *way)
+    })
 }
 
 /// At the bottom, next to what's left on the timer.
 pub fn ways(l: &mut List, s: &Services, ways: &[Way]) {
-    if ways.is_empty() {
+    let Some((first, _)) = placed(s, ways).next() else {
         countdown(l, s);
         return;
-    }
-    let mut x = ways_start(s, ways);
+    };
     if s.timer.left > 0 {
-        l.offset = (x - BETWEEN - TIME_W / 2 - MID, WAYS_Y - DETAIL_Y);
+        l.offset = (first.x0 - BETWEEN - TIME_W / 2 - MID, WAYS_Y - DETAIL_Y);
         countdown(l, s);
         l.offset = (0, 0);
     }
-    for way in ways {
-        let w = way.width(s);
-        veil(l, Rect::sized(x, WAYS_Y - 15, w, 30), 15, 3);
+    for (rect, way) in placed(s, ways) {
+        veil(l, rect, 15, 3);
+        let x = rect.x0 + rect.w() / 2;
         if s.timer.left > 0 {
-            icon(l, x + w / 2, WAYS_Y, ICONS_18, way.icon, WHITE, SOFT);
+            icon(l, x, WAYS_Y, ICONS_18, way.icon, WHITE, SOFT);
         } else {
-            l.text_at(x + w / 2, WAYS_Y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, way.label, WHITE, SOFT);
+            l.text_at(x, WAYS_Y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, way.label, WHITE, SOFT);
         }
-        x += w + BETWEEN;
     }
 }
 
 /// Which of them a finger is on.
 pub fn on_way(x: i32, y: i32, s: &Services, ways: &[Way]) -> Option<Way> {
-    let mut left = ways_start(s, ways) - BETWEEN / 2;
-    // Fingers are wider than what they aim for, and there's nothing beside.
-    let (first, last) = (left - 20, ways.len().checked_sub(1)?);
-    if y <= LINE_Y + 6 || x < first {
-        return None;
-    }
-    ways.iter().enumerate().find_map(|(i, way)| {
-        left += way.width(s) + BETWEEN;
-        (x < left + if i == last { 20 } else { 0 }).then_some(*way)
-    })
+    aimed(x, y, placed(s, ways).map(|(rect, way)| (rect, WAY_REACH, way)))
 }
 
 /// The icon for a battery with so many percent left.
@@ -245,9 +255,10 @@ pub fn bar(l: &mut List, r: i32, shown: f32) {
     }
 }
 
-/// `r` is where it was drawn.
+/// `r` is where it was drawn. It's there to swipe, so what's above it gets
+/// more of the room.
 pub fn on_bar(x: i32, y: i32, r: i32) -> bool {
-    (x - MID).abs() < 70 && y > MID + r - 26
+    (x - MID).abs() < 70 && y > MID + r - 12
 }
 
 pub fn on_pill(x: i32, y: i32) -> bool {
@@ -327,10 +338,11 @@ impl Carousel {
     }
 }
 
-/// Which way a tap at `x` was from the tile in the middle, if it wasn't on it.
-pub fn beside(x: i32) -> Option<i32> {
+/// Which way a tap was from the tile in the middle, if it was next to it. What's
+/// written below belongs to the one in the middle, however long it is.
+pub fn beside(x: i32, y: i32) -> Option<i32> {
     let side = x - MID;
-    (side.abs() > TILE / 2 + 8).then_some(side.signum())
+    (side.abs() > TILE / 2 + 8 && (y - TILE_Y).abs() <= TILE / 2 + REACH).then_some(side.signum())
 }
 
 /// What a tile shows.
@@ -476,16 +488,27 @@ pub fn dots(l: &mut List, count: usize, at: usize) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Button {
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
+    x: i32,
+    y: i32,
+    w: i32,
+    /// How far outside of it a finger still counts.
+    reach: i32,
 }
 
 impl Button {
+    pub const fn new(x: i32, y: i32, w: i32) -> Button {
+        Button { x, y, w, reach: REACH }
+    }
+
+    /// With nothing else around, it can be hit from further away.
+    pub const fn alone(self) -> Button {
+        Button { reach: REACH * 2, ..self }
+    }
+
     pub fn holds(&self, x: i32, y: i32) -> bool {
-        // Fingers are wider than what they aim for.
-        (x - self.x).abs() <= self.w / 2 + 4 && (y - self.y).abs() <= 28
+        on_button(x, y, &[*self]).is_some()
     }
 
     fn rect(&self) -> Rect {
@@ -509,12 +532,19 @@ impl Button {
     }
 }
 
-/// Two answers to one question, the likely one on the right.
-pub const LEFT: Button = Button { x: MID - 52, y: 246, w: 92 };
-pub const RIGHT: Button = Button { x: MID + 52, y: 246, w: 92 };
+/// Which of those on screen a finger is on.
+pub fn on_button(x: i32, y: i32, all: &[Button]) -> Option<Button> {
+    aimed(x, y, all.iter().map(|b| (b.rect(), b.reach, *b)))
+}
 
-/// Where every sheet and page closes.
-pub const BACK: Button = Button { x: MID, y: 303, w: 96 };
+/// Two answers to one question, the likely one on the right.
+pub const LEFT: Button = Button::new(MID - 52, 246, 92);
+pub const RIGHT: Button = Button::new(MID + 52, 246, 92);
+/// The likely one first: it gets the taps right between them.
+pub const ANSWERS: [Button; 2] = [RIGHT, LEFT];
+
+/// Where every sheet and page closes. Below a list, the list goes first.
+pub const BACK: Button = Button::new(MID, 303, 96).alone();
 
 pub fn back(l: &mut List) {
     BACK.draw(l, assets::BACK, "Back", None);

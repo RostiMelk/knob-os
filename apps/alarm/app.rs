@@ -171,24 +171,25 @@ impl App for AppMain {
             },
             Page::One(i) => {
                 let Some(Some(alarm)) = set.get(i).copied() else { return self.back() };
-                if stage::RIGHT.holds(x, y) {
-                    let mut set = set;
-                    set[i] = Some(Alarm { on: !alarm.on, ..alarm });
-                    keep(set, s);
-                } else if stage::LEFT.holds(x, y) {
-                    self.page = Page::Set(Draft::new(Some(i), alarm));
+                match stage::on_button(x, y, &stage::ANSWERS) {
+                    Some(stage::RIGHT) => {
+                        let mut set = set;
+                        set[i] = Some(Alarm { on: !alarm.on, ..alarm });
+                        keep(set, s);
+                    }
+                    Some(_) => self.page = Page::Set(Draft::new(Some(i), alarm)),
+                    None => {}
                 }
             }
             Page::Set(d @ Draft { part: Part::Hour, .. }) => self.page = Page::Set(Draft { part: Part::Minute, ..d }),
             Page::Set(d @ Draft { part: Part::Minute, .. }) => self.page = Page::Set(Draft { part: Part::Days, ..d }),
             Page::Set(d) => self.save(d, s),
             Page::Snoozed => {
-                if stage::RIGHT.holds(x, y) {
+                let Some(answer) = stage::on_button(x, y, &stage::ANSWERS) else { return };
+                if answer == stage::RIGHT {
                     s.alarms.stop();
-                    self.page = Page::List;
-                } else if stage::LEFT.holds(x, y) {
-                    self.page = Page::List;
                 }
+                self.page = Page::List;
             }
         }
     }
