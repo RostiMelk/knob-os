@@ -13,6 +13,7 @@ use super::household::{self, Member};
 use super::track::{Now, Player, songs, station_uri};
 use super::{CONTENT, PORT, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
 use crate::Memory;
+use crate::covers::Leafed;
 use crate::link::News;
 use crate::net::{Ask, Net, Trouble};
 use crate::spotify::{Kind, List};
@@ -47,14 +48,6 @@ struct Fade {
     from: u8,
     since: u64,
     next: u64,
-}
-
-/// The addresses of the covers of songs someone looks through.
-pub struct Leafed {
-    /// Places in the queue: of the first one, and of what they look at.
-    pub first: usize,
-    pub around: usize,
-    pub covers: Vec<String>,
 }
 
 /// A sound that plays over the music, on one speaker.
@@ -518,21 +511,33 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         self.lined_up = now;
         let queue = field(&media, "CurrentURI").starts_with("x-rincon-queue:");
         let of = if queue { field(&media, "NrTracks").parse().unwrap_or(0) } else { 0 };
-        self.news.push(News::Queue { at: (place as usize).saturating_sub(1), of });
+        let at = (place as usize).saturating_sub(1);
+        self.news.push(News::Queue { at, of });
+        // Nobody asked, but someone could go to the next one any moment.
+        if of > 0 {
+            self.look_through(at).await;
+        }
     }
 
     async fn tell_songs(&mut self, around: usize) {
+        if let Some(songs) = self.look_through(around).await {
+            self.news.push(songs);
+        }
+    }
+
+    /// The songs around one. Their covers follow by themselves.
+    async fn look_through(&mut self, around: usize) -> Option<News> {
         let first = first_song(around);
         let which = format!(
             "<ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>dc:title,dc:creator,upnp:albumArtURI</Filter>\
              <StartingIndex>{first}</StartingIndex><RequestedCount>{MAX_SONGS}</RequestedCount><SortCriteria></SortCriteria>"
         );
-        let Ok(answer) = self.ask(&CONTENT, "Browse", &which).await else { return };
+        let answer = self.ask(&CONTENT, "Browse", &which).await.ok()?;
         let of = field(&answer, "TotalMatches").parse().unwrap_or(0);
-        let Some(at) = self.lead.as_ref().map(|l| l.at) else { return };
+        let at = self.lead.as_ref()?.at;
         let (names, covers) = songs(&answer, at).into_iter().map(|(title, by, cover)| ((title, by), cover)).unzip();
-        self.news.push(News::Songs { first, of, songs: names });
         self.covers = Some(Leafed { first, around, covers });
+        Some(News::Songs { first, of, songs: names })
     }
 
     /// Plays the timer's sound over whatever plays, on every speaker by

@@ -6,7 +6,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use shell::gfx::Image;
-use shell::services::Cover;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -15,43 +14,13 @@ use zune_jpeg::zune_core::options::DecoderOptions;
 /// As wide and high as a cover is drawn.
 pub const SIZE: usize = shell::TILE as usize;
 const THUMB: usize = shell::THUMB as usize;
-/// The one shown, the two next to it, and those they're replacing.
-const KEPT: usize = 6;
 
-/// Pixels the interface may be reading. A place is only used again once
-/// several covers have come after it.
-pub struct Album {
-    places: [Option<&'static mut [u16]>; KEPT],
-    names: [String; KEPT],
-    next: usize,
-}
-
-impl Default for Album {
-    fn default() -> Self {
-        Album { places: [const { None }; KEPT], names: [const { String::new() }; KEPT], next: 0 }
-    }
-}
-
-impl Album {
-    fn image(&self, i: usize) -> Option<Image> {
-        Some(image(self.places[i].as_deref()?, SIZE))
-    }
-
-    pub fn find(&self, name: &str) -> Option<Image> {
-        self.image(self.names.iter().position(|n| n == name)?)
-    }
-
-    /// Keeps the cover in a JPEG, cut to a square.
-    pub fn add(&mut self, name: &str, jpeg: &[u8]) -> Option<Image> {
-        let i = self.next;
-        let px = self.places[i].get_or_insert_with(|| Box::leak(vec![0; SIZE * SIZE].into_boxed_slice()));
-        // Half drawn is still not the old one.
-        self.names[i].clear();
-        shrink(jpeg, px)?;
-        self.names[i] = name.into();
-        self.next = (i + 1) % KEPT;
-        self.image(i)
-    }
+/// How large a cover is wanted.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Size {
+    Large,
+    /// As in a list.
+    Small,
 }
 
 /// The covers of everything there is to choose from.
@@ -78,36 +47,86 @@ impl Shelf {
     }
 }
 
-/// Covers of songs someone looks through, large and small.
+/// Covers of songs. More than are ever on the screen, so what's drawn over is
+/// long gone from it.
 #[derive(Default)]
-pub struct Sleeves(Vec<Sleeve>);
+pub struct Sleeves {
+    all: Vec<Sleeve>,
+    /// Those that play, and played before: they can be on the screen for hours.
+    kept: [String; 2],
+    clock: u32,
+}
+
+const SLEEVES: usize = 96;
 
 struct Sleeve {
     name: String,
-    large: &'static mut [u16],
-    small: &'static mut [u16],
+    used: u32,
+    small: Pixels,
+    large: Pixels,
+}
+
+#[derive(Default)]
+struct Pixels {
+    px: Option<&'static mut [u16]>,
+    filled: bool,
+}
+
+impl Pixels {
+    fn draw(&mut self, picture: &Picture, side: usize) {
+        let px = self.px.get_or_insert_with(|| Box::leak(vec![0; side * side].into_boxed_slice()));
+        picture.shrink(side, px);
+        self.filled = true;
+    }
 }
 
 impl Sleeves {
-    pub fn find(&self, name: &str) -> Option<Cover> {
-        let s = self.0.iter().find(|s| s.name == name)?;
-        Some(Cover { large: image(s.large, SIZE), small: image(s.small, THUMB) })
+    pub fn keep(&mut self, name: &str) {
+        if self.kept[0] != name {
+            self.kept.swap(0, 1);
+            self.kept[0] = name.into();
+        }
     }
 
-    /// Keeps the cover in a JPEG, in place of one that isn't `wanted`.
-    pub fn put(&mut self, name: &str, jpeg: &[u8], wanted: &[String]) -> Option<Cover> {
-        let i = self.0.iter().position(|s| !wanted.contains(&s.name)).unwrap_or_else(|| {
-            let some = |side: usize| Box::leak(vec![0; side * side].into_boxed_slice());
-            self.0.push(Sleeve { name: String::new(), large: some(SIZE), small: some(THUMB) });
-            self.0.len() - 1
-        });
-        let s = &mut self.0[i];
-        s.name.clear();
+    pub fn find(&mut self, name: &str, size: Size) -> Option<Image> {
+        let s = self.all.iter_mut().find(|s| s.name == name)?;
+        let (pixels, side) = match size {
+            Size::Large => (&s.large, SIZE),
+            Size::Small => (&s.small, THUMB),
+        };
+        let px = pixels.px.as_deref().filter(|_| pixels.filled)?;
+        self.clock += 1;
+        s.used = self.clock;
+        Some(image(px, side))
+    }
+
+    /// Keeps the cover in a JPEG, in as many sizes as it's good for.
+    pub fn put(&mut self, name: &str, jpeg: &[u8]) -> Option<()> {
         let picture = decode(jpeg)?;
-        picture.shrink(SIZE, s.large);
-        picture.shrink(THUMB, s.small);
-        s.name.push_str(name);
-        self.find(name)
+        let i = self.all.iter().position(|s| s.name == name).unwrap_or_else(|| {
+            let old = (self.all.iter().enumerate()).filter(|(_, s)| !self.kept.contains(&s.name)).min_by_key(|(_, s)| s.used);
+            let i = match old {
+                Some((i, _)) if self.all.len() >= SLEEVES => i,
+                _ => {
+                    self.all.push(Sleeve { name: String::new(), used: 0, small: Pixels::default(), large: Pixels::default() });
+                    self.all.len() - 1
+                }
+            };
+            let s = &mut self.all[i];
+            s.name = name.into();
+            (s.small.filled, s.large.filled) = (false, false);
+            i
+        });
+        let s = &mut self.all[i];
+        self.clock += 1;
+        s.used = self.clock;
+        if !s.small.filled {
+            s.small.draw(&picture, THUMB);
+        }
+        if !s.large.filled && picture.w.min(picture.h) >= SIZE {
+            s.large.draw(&picture, SIZE);
+        }
+        Some(())
     }
 }
 
@@ -169,10 +188,20 @@ impl Picture {
 }
 
 /// Where to get the same picture with less to download and decode, and
-/// without a secret handshake for something that isn't secret.
-pub fn lighter(url: &str) -> String {
-    match url.strip_prefix("https://i.scdn.co/image/ab67616d0000b273") {
-        Some(id) => alloc::format!("http://i.scdn.co/image/ab67616d00001e02{id}"),
-        None => url.into(),
+/// without a secret handshake for something that isn't secret: that takes five
+/// times as long as the picture.
+pub fn lighter(url: &str, size: Size) -> String {
+    // What Spotify calls an album's cover starts with how large it is.
+    const ALBUM: &str = "/image/ab67616d0000";
+    let Some((host, path)) = url.strip_prefix("https://").or(url.strip_prefix("http://")).and_then(|u| u.split_at_checked(u.find('/')?)) else {
+        return url.into();
+    };
+    if !(host.ends_with(".scdn.co") || host.ends_with(".spotifycdn.com")) {
+        return url.into();
+    }
+    let side = if size == Size::Small { "4851" } else { "1e02" };
+    match path.strip_prefix(ALBUM).and_then(|rest| rest.get(4..)) {
+        Some(id) => alloc::format!("http://{host}{ALBUM}{side}{id}"),
+        None => alloc::format!("http://{host}{path}"),
     }
 }

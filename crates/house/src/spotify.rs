@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::net::Ipv4Addr;
 
+use embassy_futures::join::join_array;
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -26,7 +27,7 @@ use shell::assets::LIKED_SONGS;
 use shell::services::{Account, MAX_LISTS};
 
 use crate::HEAD;
-use crate::art::Shelf;
+use crate::art::{Shelf, Size, lighter};
 use crate::json;
 use crate::link::{News, tell};
 use crate::net::{Answer, Ask, Net, Trouble};
@@ -55,7 +56,9 @@ const MAY: &str = "playlist-read-private%20playlist-read-collaborative%20user-re
 const TOKEN: &str = "https://accounts.spotify.com/api/token";
 const API: &str = "https://api.spotify.com/v1";
 
-const LOOK_AGAIN: Duration = Duration::from_secs(3600);
+/// What Spotify gives someone to ask with works for an hour.
+const WORKS: Duration = Duration::from_secs(3600);
+const LOOK_AGAIN: Duration = Duration::from_secs(55 * 60);
 const TRY_AGAIN: Duration = Duration::from_secs(60);
 
 /// The app a household has at Spotify, which everyone signs in with.
@@ -85,10 +88,12 @@ struct Desk {
     guest: Guest,
     /// Someone has signed in with this app, so it's the right one.
     proven: bool,
+    /// To ask with, and until when.
+    works: Option<(String, Instant)>,
 }
 
 const EMPTY: Desk =
-    Desk { app: App::None, secret: String::new(), lists: Vec::new(), guest: Guest::None, proven: false };
+    Desk { app: App::None, secret: String::new(), lists: Vec::new(), guest: Guest::None, proven: false, works: None };
 static DESK: Mutex<CriticalSectionRawMutex, RefCell<Desk>> =
     Mutex::new(RefCell::new(EMPTY));
 static CAME: Channel<CriticalSectionRawMutex, Came, 2> = Channel::new();
@@ -373,14 +378,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     }
 
     async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Failed> {
-        let answer = self.net.fetch(ask).await.map_err(|_: Trouble| Failed::Later)?;
-        match answer.status {
-            200..300 => Ok(answer),
-            // Any other complaint isn't about them, and could be over soon.
-            400 if json::text(answer.text(), "error").as_deref() == Some("invalid_grant") => Err(Failed::Gone),
-            403 => Err(Failed::Uninvited),
-            _ => Err(Failed::Later),
-        }
+        checked(self.net.fetch(ask).await)
     }
 
     async fn tokens(&self, with: &str) -> Result<Tokens, Failed> {
@@ -391,9 +389,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     }
 
     async fn get(&self, token: &str, path: &str) -> Result<Answer, Failed> {
-        let key = format!("Bearer {token}");
-        let url = format!("{API}{path}");
-        self.fetch(&Ask { headers: &[("Authorization", &key)], limit: 512 * 1024, wait: WAIT, ..Ask::get(&url) }).await
+        checked(ask(self.net, token, path).await)
     }
 
     /// Lets someone in, by what Spotify gave them for us.
@@ -501,6 +497,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         if let Some(keeps) = tokens.keeps {
             person.keeps = keeps;
         }
+        desk(|d| d.works = Some((tokens.works.clone(), Instant::now() + WORKS)));
         let answer = self.get(&tokens.works, &format!("/me/playlists?limit={MAX_LISTS}")).await.map_err(|_| Failed::Later)?;
         let own = parse(answer.text(), &person.name);
         // Those who signed in before the knob asked for this have to again.
@@ -510,7 +507,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
                 (list.title, list.cover) = (l.title.clone(), l.cover.clone());
             } else if list.kind == Kind::Playlist
                 // Spotify's own get a new cover now and then.
-                && let Some(new) = self.look_up(&list.uri).await
+                && let Some(new) = look_up(self.net, &list.uri).await
             {
                 (list.title, list.cover) = new;
             }
@@ -562,14 +559,64 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         played.truncate(MAX_LISTS);
     }
 
-    /// What anyone gets to know of a playlist, also of those Spotify keeps from
-    /// apps.
-    async fn look_up(&self, uri: &str) -> Option<(String, String)> {
-        let url = format!("https://open.spotify.com/oembed?url={uri}");
-        let answer = self.net.fetch(&Ask { wait: WAIT, ..Ask::get(&url) }).await.ok().filter(Answer::ok)?;
-        let title = json::text(answer.text(), "title")?;
-        Some((title, json::text(answer.text(), "thumbnail_url").unwrap_or_default()))
+}
+
+async fn ask(net: &impl Net, token: &str, path: &str) -> Result<Answer, Trouble> {
+    let key = format!("Bearer {token}");
+    let url = format!("{API}{path}");
+    net.fetch(&Ask { headers: &[("Authorization", &key)], limit: 512 * 1024, wait: WAIT, ..Ask::get(&url) }).await
+}
+
+fn checked(answer: Result<Answer, Trouble>) -> Result<Answer, Failed> {
+    let answer = answer.map_err(|_| Failed::Later)?;
+    match answer.status {
+        200..300 => Ok(answer),
+        // Any other complaint isn't about them, and could be over soon.
+        400 if json::text(answer.text(), "error").as_deref() == Some("invalid_grant") => Err(Failed::Gone),
+        403 => Err(Failed::Uninvited),
+        _ => Err(Failed::Later),
     }
+}
+
+/// Title and picture, as anyone gets to know them, also of playlists Spotify
+/// keeps from apps.
+async fn look_up(net: &impl Net, uri: &str) -> Option<(String, String)> {
+    let url = format!("https://open.spotify.com/oembed?url={uri}");
+    let answer = net.fetch(&Ask { wait: WAIT, ..Ask::get(&url) }).await.ok().filter(Answer::ok)?;
+    let title = json::text(answer.text(), "title")?;
+    Some((title, json::text(answer.text(), "thumbnail_url").unwrap_or_default()))
+}
+
+fn works() -> Option<String> {
+    desk(|d| d.works.as_ref().filter(|(_, until)| Instant::now() < *until).map(|(works, _)| works.clone()))
+}
+
+pub fn signed_in() -> bool {
+    works().is_some()
+}
+
+/// Of tracks, by their ids, where their pictures are. One question for all of
+/// them if someone is signed in, otherwise one for each.
+pub async fn pictures(net: &impl Net, tracks: &[&str]) -> Vec<(String, String)> {
+    let mut all = Vec::new();
+    let mut found = |track: &str, picture: String| {
+        if !picture.is_empty() {
+            all.push((track.into(), picture));
+        }
+    };
+    if let Some(works) = works()
+        && let Ok(answer) = checked(ask(net, &works, &format!("/tracks?market=from_token&ids={}", tracks.join(","))).await)
+    {
+        // In the order they were asked for, also those with another id here.
+        for (track, about) in tracks.iter().zip(json::own(answer.text(), "tracks").map(json::items).into_iter().flatten()) {
+            found(track, json::own(about, "album").map(cover).unwrap_or_default());
+        }
+        return all;
+    }
+    for track in tracks {
+        found(track, look_up(net, &format!("spotify:track:{track}")).await.unwrap_or_default().1);
+    }
+    all
 }
 
 /// For something that works.
@@ -714,21 +761,25 @@ async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Sh
         tell(News::Account(Account::Someone)).await;
     }
     let wanted: Vec<_> = lists.iter().map(|l| l.cover.as_str()).collect();
+    let mut missing = Vec::new();
     for (i, l) in lists.iter().enumerate() {
-        let image = match l.kind {
-            Kind::Liked => Some(LIKED_SONGS),
-            _ if l.cover.is_empty() => None,
-            _ => match shelf.find(&l.cover) {
-                Some(image) => Some(image),
-                None => {
-                    let ask = Ask { limit: 1024 * 1024, wait: WAIT, ..Ask::get(&l.cover) };
-                    let answer = spotify.net.fetch(&ask).await.ok().filter(Answer::ok);
-                    answer.and_then(|a| shelf.put(&l.cover, &a.body, &wanted))
-                }
-            },
-        };
-        if let Some(image) = image {
-            tell(News::Cover(i as u8, image)).await;
+        let here = if l.kind == Kind::Liked { Some(LIKED_SONGS) } else { shelf.find(&l.cover) };
+        match here {
+            Some(image) => tell(News::Cover(i as u8, image)).await,
+            None if l.cover.is_empty() => {}
+            None => missing.push((i, l.cover.as_str())),
+        }
+    }
+    for some in missing.chunks(3) {
+        let answers = join_array([0, 1, 2].map(async |i| {
+            let light = lighter(some.get(i)?.1, Size::Large);
+            spotify.net.fetch(&Ask { limit: 1024 * 1024, wait: WAIT, ..Ask::get(&light) }).await.ok().filter(Answer::ok)
+        }))
+        .await;
+        for ((i, name), answer) in some.iter().zip(answers) {
+            if let Some(image) = answer.and_then(|a| shelf.put(name, &a.body, &wanted)) {
+                tell(News::Cover(*i as u8, image)).await;
+            }
         }
     }
     LOOK_AGAIN

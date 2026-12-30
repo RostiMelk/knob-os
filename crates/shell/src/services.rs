@@ -133,11 +133,12 @@ pub const MAX_LISTS: usize = 24;
 
 pub const MAX_SONGS: usize = 24;
 
-/// As large as a tile, and as small as in a list.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Cover {
-    pub large: Image,
+    /// As in a list.
     pub small: Image,
+    /// As a tile, once it's here.
+    pub large: Option<Image>,
 }
 
 #[derive(Clone, Copy)]
@@ -682,7 +683,7 @@ impl Services {
 
     pub fn play_song(&mut self, i: usize) {
         let Some(&Song { title, by, cover }) = self.queue.song(i) else { return };
-        let art = cover.map(|c| c.large);
+        let art = cover.and_then(|c| c.large);
         self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: by.as_str(), art, length: 0 }, self.now);
         self.playback.state = State::Loading;
         self.queue.at = i;

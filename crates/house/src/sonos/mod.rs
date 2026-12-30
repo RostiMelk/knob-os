@@ -5,26 +5,25 @@ mod engine;
 mod household;
 mod track;
 
-use engine::Leafed;
 pub use engine::Sonos;
 pub use household::{Member, parse as household};
 pub use track::{Now, Player, songs, station_uri};
 
 use alloc::format;
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::net::{Ipv4Addr, SocketAddrV4};
+use core::pin::{Pin, pin};
 
-use embassy_futures::join::{join_array, join3};
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::join::join3;
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use shell::Action;
 use shell::assets::Station;
 
-use crate::art::{Album, Sleeves, lighter};
-use crate::link::{News, asked, tell};
+use crate::covers::Covers;
+use crate::link::{asked, tell};
 use crate::net::{Ask, Net, Trouble};
 use crate::{Memory, spotify, xml};
 
@@ -121,79 +120,47 @@ pub async fn run<N: Net, M: Memory>(
         }
     };
     // Beside the rest, so a slow picture holds nothing up.
-    let pictures = async {
-        let mut album = Album::default();
-        // One that can't be shown isn't worth another try each second.
-        let mut hopeless = String::new();
+    let covers = Covers::new(net);
+    let playing = async {
+        let mut url = wanted.wait().await;
         loop {
-            let url = wanted.wait().await;
-            if url == hopeless {
-                continue;
-            }
-            let mut picture = album.find(&url);
-            if picture.is_none() {
-                let light = lighter(&url);
-                let ask = Ask { limit: 1024 * 1024, ..Ask::get(&light) };
-                match net.fetch(&ask).await {
-                    Ok(answer) if answer.ok() => picture = album.add(&url, &answer.body),
-                    _ => {}
+            let picture = unless(pin!(covers.playing(&url)), &url, &wanted).await;
+            let shown = match picture {
+                Ok(Some(picture)) => {
+                    got.signal((url.clone(), picture));
+                    true
                 }
+                Ok(None) => false,
+                Err(next) => {
+                    url = next;
+                    continue;
+                }
+            };
+            let mut next = wanted.wait().await;
+            // One that can't be shown isn't worth another try each second.
+            while !shown && next == url {
+                next = wanted.wait().await;
             }
-            match picture {
-                Some(picture) => got.signal((url, picture)),
-                None => hopeless = url,
-            }
+            url = next;
         }
     };
-    let sleeves = async {
-        let mut all = Sleeves::default();
+    let lined_up = async {
         loop {
             let songs = leafed.wait().await;
-            show(net, &mut all, &songs, || leafed.signaled()).await;
+            covers.show(&songs, || leafed.signaled()).await;
         }
     };
-    join3(speakers, pictures, sleeves).await;
+    join3(speakers, playing, lined_up).await;
 }
 
-/// Tells the covers of songs, the nearest first. That's a few seconds' work,
-/// unless someone has `moved_on`.
-async fn show(net: &impl Net, all: &mut Sleeves, songs: &Leafed, moved_on: impl Fn() -> bool) {
-    let Leafed { first, around, covers: urls } = songs;
-    let mut order: Vec<usize> = (0..urls.len()).collect();
-    order.sort_by_key(|i| (first + i).abs_diff(*around));
-    let mut left: Vec<&String> = Vec::new();
-    for i in order {
-        if !urls[i].is_empty() && !left.contains(&&urls[i]) {
-            left.push(&urls[i]);
-        }
-    }
-    let tell_all = async |url: &String, cover| {
-        for (i, _) in urls.iter().enumerate().filter(|(_, u)| *u == url) {
-            tell(News::SongCover(first + i, cover)).await;
-        }
-    };
-    let mut missing = Vec::new();
-    for url in left {
-        match all.find(url) {
-            Some(cover) => tell_all(url, cover).await,
-            None => missing.push(url),
-        }
-    }
-    // A speaker takes most of the time to find them, so it's asked for a few
-    // at once.
-    for some in missing.chunks(3) {
-        if moved_on() {
-            return;
-        }
-        let answers = join_array([0, 1, 2].map(async |i| {
-            let light = lighter(some.get(i)?);
-            net.fetch(&Ask { limit: 1024 * 1024, ..Ask::get(&light) }).await.ok().filter(|a| a.ok())
-        }))
-        .await;
-        for (url, answer) in some.iter().zip(answers) {
-            if let Some(cover) = answer.and_then(|a| all.put(url, &a.body, urls)) {
-                tell_all(url, cover).await;
-            }
+/// What comes of `work` for `url`, or what's `wanted` instead by now.
+async fn unless<T>(mut work: Pin<&mut impl Future<Output = T>>, url: &str, wanted: &Signal<NoopRawMutex, String>) -> Result<T, String> {
+    loop {
+        match select(work.as_mut(), wanted.wait()).await {
+            Either::First(done) => return Ok(done),
+            // It's asked for each second until it's there.
+            Either::Second(same) if same == url => {}
+            Either::Second(next) => return Err(next),
         }
     }
 }

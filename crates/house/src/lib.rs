@@ -6,6 +6,7 @@ extern crate alloc;
 
 pub mod art;
 pub mod chime;
+pub mod covers;
 pub mod http;
 pub mod json;
 pub mod link;

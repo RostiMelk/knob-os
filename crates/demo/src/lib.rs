@@ -165,11 +165,11 @@ fn cover(i: usize) -> Option<Cover> {
         let each = side as usize * side as usize * 2;
         Some(Image::new(side, side, all.0.chunks_exact(each).nth(i % SONGS.len())?))
     };
-    Some(Cover { large: picture(ART.0, 120)?, small: picture(ART.1, THUMB as u16)? })
+    Some(Cover { small: picture(ART.1, THUMB as u16)?, large: picture(ART.0, 120) })
 }
 
 fn art(i: usize) -> Option<Image> {
-    cover(i).map(|c| c.large)
+    cover(i)?.large
 }
 
 const MILD: Weather = Weather {

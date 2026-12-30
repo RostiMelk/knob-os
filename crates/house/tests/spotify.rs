@@ -81,6 +81,12 @@ impl Net for Web {
                 )).collect();
                 said(200, format!(r#"{{"items":[{}]}}"#, items.join(",")))
             }
+            p if p.starts_with("/tracks?") => {
+                // Another id for the same song here, and one nobody knows.
+                let one = r#"{"album":{"artists":[{"id":"no"}],"images":[{"url":"http://i/640","width":640},{"url":"http://i/300","width":300}]},"id":"other"}"#;
+                assert!(p.ends_with("ids=one,two,three"));
+                said(200, format!(r#"{{"tracks":[{one},null,{}]}}"#, one.replace("i/", "j/")))
+            }
             "/me" => said(200, format!(r#"{{"display_name":"{who} Berg","external_urls":{{"id":"no"}},"id":"id-{who}"}}"#)),
             _ => said(200, lists(who)),
         }
@@ -162,6 +168,19 @@ fn a_phone_hears_how_it_went() {
 fn signing_in<'a>(net: &'a Web, notes: &'a Notes) -> Spotify<'a, Web, &'a Notes> {
     notes.set("spotify_app", APP);
     Spotify::new(net, notes, || 7)
+}
+
+#[test]
+fn one_question_finds_the_covers_of_many_songs() {
+    let _alone = alone();
+    let (net, notes) = (Web::default(), Notes::default());
+    let mut spotify = signing_in(&net, &notes);
+    block_on(spotify.welcome("Ida")).unwrap();
+    block_on(spotify.lists()).unwrap();
+    let before = net.asked.borrow().len();
+    let found = block_on(spotify::pictures(&net, &["one", "two", "three"]));
+    assert_eq!(found, [("one", "http://i/300"), ("three", "http://j/300")].map(|(a, b)| (a.into(), b.into())));
+    assert_eq!(net.asked.borrow().len(), before + 1);
 }
 
 #[test]

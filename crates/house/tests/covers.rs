@@ -1,0 +1,84 @@
+use std::cell::RefCell;
+use std::net::{Ipv4Addr, SocketAddrV4};
+
+use embassy_futures::block_on;
+use embassy_time::Duration;
+use house::covers::{Covers, Leafed};
+use house::link::Front;
+use house::net::{Answer, Ask, Net, Trouble};
+use shell::services::Listed;
+use shell::{Event, Modules, Shell};
+
+const PICTURE: &[u8] = include_bytes!("two-colors.jpg");
+
+/// Knows the covers of tracks that start with `a` and `b`, one for each letter.
+#[derive(Default)]
+struct Web(RefCell<Vec<String>>);
+
+impl Net for Web {
+    async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
+        self.0.borrow_mut().push(ask.url.into());
+        let said = |body: Vec<u8>| Ok(Answer { status: 200, body });
+        match ask.url.split_once("spotify:track:") {
+            Some((_, track)) if track.starts_with(['a', 'b']) => {
+                let picture = format!("https://i.scdn.co/image/ab67616d00001e02{}", &track[..1]);
+                said(format!(r#"{{"title":"Song","thumbnail_url":"{picture}"}}"#).into())
+            }
+            Some(_) => Ok(Answer { status: 404, body: vec![] }),
+            None => said(PICTURE.into()),
+        }
+    }
+
+    async fn shout(&self, _: SocketAddrV4, _: &[u8], _: Duration) -> Option<Vec<u8>> {
+        None
+    }
+
+    async fn find(&self, _: &str) -> Option<Ipv4Addr> {
+        None
+    }
+
+    fn address(&self) -> Option<Ipv4Addr> {
+        None
+    }
+}
+
+impl Web {
+    fn pictures(&self) -> Vec<String> {
+        self.0.take().into_iter().filter(|url| !url.contains("oembed")).collect()
+    }
+}
+
+fn speaker(track: &str) -> String {
+    format!("http://10.0.0.1:1400/getaa?s=1&u=x-sonos-spotify%3aspotify%253atrack%253a{track}%3fsid%3d9")
+}
+
+#[test]
+fn the_speaker_is_only_asked_for_what_spotify_does_not_know() {
+    let web = Web::default();
+    let covers = Covers::new(&web);
+    assert!(block_on(covers.playing(&speaker("a1"))).is_some());
+    assert_eq!(web.pictures(), ["http://i.scdn.co/image/ab67616d00001e02a"]);
+    // Another song of the same album.
+    assert!(block_on(covers.playing(&speaker("a2"))).is_some());
+    assert!(web.pictures().is_empty());
+    assert!(block_on(covers.playing(&speaker("x1"))).is_some());
+    assert_eq!(web.pictures(), [speaker("x1")]);
+}
+
+#[test]
+fn a_list_gets_small_ones_first_and_large_ones_nearby() {
+    let web = Web::default();
+    let covers = Covers::new(&web);
+    let songs = Leafed { first: 0, around: 0, covers: ["a1", "a2", "b1"].map(speaker).into() };
+    block_on(covers.show(&songs, || false));
+    let of = |size, album| format!("http://i.scdn.co/image/ab67616d0000{size}{album}");
+    // The picture that stands in for a small one here is good for both sizes.
+    assert_eq!(web.pictures(), [of("4851", "a"), of("4851", "b")]);
+    let mut shell = Shell::new(Modules::ALL);
+    let named = |title| Listed { title, about: "" };
+    shell.event(Event::Songs { first: 0, of: 3, songs: &["One", "Two", "Three"].map(named) });
+    Front::new().tick(&mut shell);
+    for i in 0..3 {
+        assert!(shell.services.queue.song(i).unwrap().cover.is_some_and(|c| c.large.is_some()));
+    }
+}
