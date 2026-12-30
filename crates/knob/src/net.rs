@@ -1,5 +1,6 @@
 //! Wi-Fi, and everything that needs it.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -71,19 +72,22 @@ async fn packets(mut runner: Runner<'static, Interface>) {
     runner.run().await
 }
 
+// These keep a lot while they wait. Boxed, that isn't on the chip, where every
+// byte of it would be one less for the stack.
+
 #[embassy_executor::task]
 async fn speakers(web: Web, store: &'static Store) {
-    house::sonos::run(&web, store, &STATIONS, chime_at).await
+    Box::pin(house::sonos::run(&web, store, &STATIONS, chime_at)).await
 }
 
 #[embassy_executor::task]
 async fn outside(web: Web, store: &'static Store) {
-    house::outside::run(&web, store).await
+    Box::pin(house::outside::run(&web, store)).await
 }
 
 #[embassy_executor::task]
 async fn playlists(web: Web, store: &'static Store) {
-    house::spotify::run(&web, store, || Rng::new().random()).await
+    Box::pin(house::spotify::run(&web, store, || Rng::new().random())).await
 }
 
 pub fn bars(rssi: i32) -> u8 {

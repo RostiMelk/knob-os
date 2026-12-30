@@ -391,8 +391,8 @@ fn the_songs_lined_up_can_be_looked_through_and_played() {
     assert_eq!(queue(&t.wait(100)), Some((2, 40)));
     t.perform(Action::Songs(30));
     let news = t.wait(0);
-    let Some(News::Songs { first: 14, of: 40, songs }) = news.iter().find(|n| matches!(n, News::Songs { .. })) else { panic!() };
-    assert_eq!((songs.len(), songs[16].0.as_str(), songs[16].1.as_str()), (26, "Song & 30", "Band 30"));
+    let Some(News::Songs { first: 18, of: 40, songs }) = news.iter().find(|n| matches!(n, News::Songs { .. })) else { panic!() };
+    assert_eq!((songs.len(), songs[12].0.as_str(), songs[12].1.as_str()), (22, "Song & 30", "Band 30"));
     t.asked();
     t.perform(Action::PlaySong(30));
     assert_eq!(t.asked(), ["Kitchen Seek 31", "Kitchen Play"]);

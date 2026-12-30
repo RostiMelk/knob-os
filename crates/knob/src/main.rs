@@ -35,7 +35,8 @@ fn main() -> ! {
     println!("knob-os {}", env!("CARGO_PKG_VERSION"));
     // What asks for just any memory gets it from the first, outside the chip.
     // The rest is for Wi-Fi, whose buffers can't be there. What this doesn't
-    // take is this core's stack, and decoding a cover needs 35 KB of that.
+    // take is this core's stack, and decoding a cover needs most of that:
+    // `build-knob.sh` checks that it has enough.
     esp_alloc::psram_allocator!(p.PSRAM, esp_hal::psram);
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
     esp_alloc::heap_allocator!(size: 8 * 1024);

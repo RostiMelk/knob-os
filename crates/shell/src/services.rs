@@ -131,7 +131,7 @@ pub struct Listed<'a> {
 
 pub const MAX_LISTS: usize = 24;
 
-pub const MAX_SONGS: usize = 32;
+pub const MAX_SONGS: usize = 24;
 
 /// As large as a tile, and as small as in a list.
 #[derive(Clone, Copy, PartialEq)]
@@ -142,8 +142,8 @@ pub struct Cover {
 
 #[derive(Clone, Copy)]
 pub struct Song {
-    pub title: Str<64>,
-    pub by: Str<48>,
+    pub title: Str<48>,
+    pub by: Str<40>,
     pub cover: Option<Cover>,
 }
 
