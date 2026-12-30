@@ -1,25 +1,25 @@
 //! Trying things from a computer, one command a line:
 //!
 //! ```text
-//! m, 1, 2      play all scenarios, or half of them, and measure
-//! i KIND A B   what a hand does: see `image::Knob::input`. From then on nothing
-//!              reaches the speakers, until the knob starts over.
-//! p            a picture of the screen
-//! r            start over
-//! f            how much memory is free
+//! turn 3         what a hand does: also `down 180 180`, `move 180 60` and `up`.
+//!                From then on nothing reaches the speakers, until the knob
+//!                starts over.
+//! picture        of the screen
+//! memory         how much of it is free
+//! restart
 //! ```
 
 use esp_hal::Blocking;
 use esp_hal::uart::UartRx;
 use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
 use gfx::Rect;
+use shell::Input;
 
 pub enum Command {
-    Measure { from: usize, every: usize },
-    Input(u32, i32, i32),
+    Input(Input),
     Picture,
+    Memory,
     Restart,
-    Free,
 }
 
 pub struct Cable {
@@ -31,7 +31,9 @@ pub struct Cable {
 }
 
 impl Cable {
-    pub fn new(usb: UsbSerialJtag<'static, Blocking>, other: UartRx<'static, Blocking>) -> Cable {
+    pub fn new(p: crate::Cable<'static>) -> Cable {
+        let usb = UsbSerialJtag::new(p.usb, p.plus, p.minus, Default::default()).unwrap();
+        let other = UartRx::new(p.uart, Default::default()).unwrap().with_rx(p.receive);
         Cable { usb, other, line: [0; 32], n: 0 }
     }
 
@@ -70,17 +72,16 @@ impl Cable {
 
 fn parse(line: &str) -> Option<Command> {
     let mut words = line.split(' ');
-    Some(match words.next()? {
-        "m" => Command::Measure { from: 0, every: 1 },
-        "1" => Command::Measure { from: 0, every: 2 },
-        "2" => Command::Measure { from: 1, every: 2 },
-        "p" => Command::Picture,
-        "r" => Command::Restart,
-        "f" => Command::Free,
-        "i" => {
-            let mut number = || words.next()?.parse::<i32>().ok();
-            Command::Input(number()? as u32, number()?, number()?)
-        }
+    let what = words.next()?;
+    let mut number = || words.next()?.parse::<i32>().ok();
+    Some(match what {
+        "turn" => Command::Input(Input::Turn(number()?)),
+        "down" => Command::Input(Input::Down { x: number()?, y: number()? }),
+        "move" => Command::Input(Input::Move { x: number()?, y: number()? }),
+        "up" => Command::Input(Input::Up),
+        "picture" => Command::Picture,
+        "memory" => Command::Memory,
+        "restart" => Command::Restart,
         _ => return None,
     })
 }

@@ -2,11 +2,14 @@
 
 #![no_std]
 #![no_main]
+#![cfg_attr(feature = "measure", allow(dead_code))]
 
 extern crate alloc;
 
 mod cable;
 mod hand;
+#[cfg(feature = "measure")]
+mod measure;
 mod net;
 mod panel;
 mod panel_init;
@@ -28,6 +31,48 @@ use esp_println::println;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
+esp_hal::assign_resources! {
+    /// How the board is wired.
+    pub Parts<'d> {
+        light: Light<'d> {
+            pwm: LEDC,
+            pin: GPIO47,
+        },
+        screen: Screen<'d> {
+            spi: SPI2,
+            dma: DMA_CH0,
+            clock: GPIO13,
+            select: GPIO14,
+            data0: GPIO15,
+            data1: GPIO16,
+            data2: GPIO17,
+            data3: GPIO18,
+            reset: GPIO21,
+        },
+        ring: Ring<'d> {
+            right: GPIO8,
+            left: GPIO7,
+        },
+        skin: Skin<'d> {
+            i2c: I2C0,
+            data: GPIO11,
+            clock: GPIO12,
+            signal: GPIO9,
+            reset: GPIO10,
+        },
+        cable: Cable<'d> {
+            usb: USB_DEVICE,
+            plus: GPIO20,
+            minus: GPIO19,
+            uart: UART0,
+            receive: GPIO44,
+        },
+        timers: Timers<'d> {
+            group: TIMG0,
+        },
+    }
+}
+
 static mut UI_STACK: Stack<{ 24 * 1024 }> = Stack::new();
 
 #[esp_hal::main]
@@ -45,32 +90,7 @@ fn main() -> ! {
 
     let (store, modules) = store::Store::open(p.FLASH);
 
-    let parts = ui::Parts {
-        DMA_CH0: p.DMA_CH0,
-        GPIO10: p.GPIO10,
-        GPIO11: p.GPIO11,
-        GPIO12: p.GPIO12,
-        GPIO13: p.GPIO13,
-        GPIO14: p.GPIO14,
-        GPIO15: p.GPIO15,
-        GPIO16: p.GPIO16,
-        GPIO17: p.GPIO17,
-        GPIO18: p.GPIO18,
-        GPIO19: p.GPIO19,
-        GPIO20: p.GPIO20,
-        GPIO21: p.GPIO21,
-        GPIO44: p.GPIO44,
-        GPIO47: p.GPIO47,
-        GPIO7: p.GPIO7,
-        GPIO8: p.GPIO8,
-        GPIO9: p.GPIO9,
-        I2C0: p.I2C0,
-        LEDC: p.LEDC,
-        SPI2: p.SPI2,
-        TIMG0: p.TIMG0,
-        UART0: p.UART0,
-        USB_DEVICE: p.USB_DEVICE,
-    };
+    let parts = split_resources!(p);
     let mut second = CpuControl::new(p.CPU_CTRL);
     // SAFETY: nothing else refers to it.
     let stack = unsafe { &mut *&raw mut UI_STACK };
@@ -78,6 +98,12 @@ fn main() -> ! {
     // Dropping it would stop the core.
     core::mem::forget(running);
 
+    // It would be too much for the flash, with the pretend home in it.
+    if cfg!(feature = "measure") {
+        loop {
+            core::hint::spin_loop();
+        }
+    }
     esp_rtos::start(SystemTimer::new(p.SYSTIMER).alarm0);
     net::run(p.WIFI, store, power::Gauge::new(p.ADC1, p.GPIO1))
 }

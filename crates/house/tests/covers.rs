@@ -6,6 +6,7 @@ use embassy_time::Duration;
 use house::art::Size;
 use house::covers::Covers;
 use house::link::Front;
+use shell::knob::Host;
 use house::net::{Answer, Ask, Net, Trouble};
 use house::sonos::Leafed;
 use house::spotify::{Desk, load};
@@ -81,7 +82,7 @@ fn a_list_gets_small_ones_first_and_large_ones_nearby() {
     let mut shell = Shell::new(Modules::ALL);
     let named = |title| Listed { title, about: "" };
     shell.event(Event::Songs { first: 0, of: 3, songs: &["One", "Two", "Three"].map(named) });
-    Front::new().tick(&mut shell);
+    Front::new().tick(&mut shell, 0);
     for i in 0..3 {
         assert!(shell.services.queue.song(i).unwrap().cover.is_some_and(|c| c.large.is_some()));
     }

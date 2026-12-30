@@ -7,9 +7,9 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use critical_section::Mutex;
 use esp_hal::Blocking;
 use esp_hal::delay::Delay;
-use esp_hal::gpio::{Input, Output};
-use esp_hal::i2c::master::I2c;
-use esp_hal::time::Duration;
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
+use esp_hal::i2c::master::{Config, I2c, SoftwareTimeout};
+use esp_hal::time::{Duration, Rate};
 use esp_hal::timer::PeriodicTimer;
 use esp_hal::{handler, ram};
 use shell::Haptic;
@@ -62,13 +62,17 @@ fn look() {
     });
 }
 
-pub fn watch_ring(mut timer: PeriodicTimer<'static, Blocking>, right: Input<'static>, left: Input<'static>) {
+pub fn watch_ring(p: crate::Ring<'static>, mut timer: PeriodicTimer<'static, Blocking>) {
     timer.set_interrupt_handler(look);
     timer.start(Duration::from_millis(3)).unwrap();
     timer.listen();
     let way = |pin: Input<'static>| Way { last: pin.is_high(), pin, same: 0, rested: false };
-    let ring = Ring { timer, ways: [way(right), way(left)] };
+    let ring = Ring { timer, ways: [way(Input::new(p.right, pulled())), way(Input::new(p.left, pulled()))] };
     critical_section::with(|cs| RING.borrow_ref_mut(cs).replace(ring));
+}
+
+fn pulled() -> InputConfig {
+    InputConfig::default().with_pull(Pull::Up)
 }
 
 /// Clicks since last time, clockwise positive.
@@ -89,9 +93,15 @@ pub struct Skin {
 }
 
 impl Skin {
-    pub fn new(bus: I2c<'static, Blocking>, signal: Input<'static>, mut reset: Output<'static>) -> Skin {
+    pub fn new(p: crate::Skin<'static>) -> Skin {
+        // The longest takes a third of this. Without a limit, a stuck wire
+        // would stop everything.
+        let limit = SoftwareTimeout::Transaction(Duration::from_millis(1));
+        let bus = I2c::new(p.i2c, Config::default().with_frequency(Rate::from_khz(400)).with_software_timeout(limit));
+        let bus = bus.unwrap().with_sda(p.data).with_scl(p.clock);
+        let signal = Input::new(p.signal, pulled());
+        let mut reset = Output::new(p.reset, Level::Low, OutputConfig::default());
         let delay = Delay::new();
-        reset.set_low();
         delay.delay_millis(10);
         reset.set_high();
         delay.delay_millis(60);
@@ -104,7 +114,6 @@ impl Skin {
         s
     }
 
-    /// Where the finger is, if there is one.
     pub fn touch(&mut self) -> Option<(i32, i32)> {
         // It pulls the line low when it has news, and is polled while touched.
         if !self.down && self.signal.is_high() {
@@ -114,6 +123,7 @@ impl Skin {
         // It doesn't answer when it has nothing to say.
         let read = self.bus.write_read(TOUCH, &[0x02], &mut d);
         self.down = read.is_ok() && d[0] & 0x0f != 0;
+        // The glass is the other way up than the screen: see `panel`.
         let at = |high: u8, low: u8| 359 - ((high as i32 & 0x0f) << 8 | low as i32).min(359);
         self.down.then(|| (at(d[1], d[2]), at(d[3], d[4])))
     }

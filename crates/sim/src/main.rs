@@ -22,13 +22,12 @@ use chip::Chip;
 use gfx::{H, Rect, W};
 use image::Knob;
 use image::scenarios::{SCENARIOS, STEP_MS, Scenario};
+use image::timing::{BUDGET_US, HEAD, Times};
 use shell::{Input, Module, View};
 
 /// What `shots` drew, by scenario.
 static SHEET: Mutex<Vec<(&str, Vec<Screen>)>> = Mutex::new(vec![]);
 
-/// 60 frames a second.
-const BUDGET_US: f64 = 16_667.0;
 
 /// What the panel shows, in the panel's byte order.
 #[derive(Clone)]
@@ -172,37 +171,26 @@ fn check(s: &Scenario) -> Result<String, String> {
 
 fn perf(s: &Scenario) -> Result<String, String> {
     let mut chip = Chip::start(s)?;
-    let mut frames = vec![];
+    let mut times = Times::<1100>::new();
     let mut slow = String::new();
     play(s, |now, input| {
         input.iter().for_each(|i| chip.input(*i));
         let f = chip.frame(s.clock(now), None);
         // The first frame paints the whole screen from cold caches.
         if now >= s.from {
-            if f.us > BUDGET_US {
-                let (view, front) = (View::ALL[chip.call("knob_view", &[]) as usize], Module::ALL[chip.call("knob_front", &[]) as usize]);
+            times.add(f.us as f32, f.cpu_us as f32, f.pixels);
+            if f.us as f32 > BUDGET_US {
+                let view = View::ALL[chip.call("knob_view", &[]) as usize];
+                let front = Module::ALL[chip.call("knob_front", &[]) as usize];
                 slow += &format!(
                     "\n    at {now}: {:.1} ms, {:.1} of it cpu, {view:?}, {front:?}", f.us / 1000.0, f.cpu_us / 1000.0
                 );
             }
-            frames.push(f);
         }
     });
-    let drawn: Vec<_> = frames.iter().filter(|f| f.pixels > 0).collect();
-    let mut us: Vec<f64> = drawn.iter().map(|f| f.us).collect();
-    us.sort_by(f64::total_cmp);
-    let at = |q: f64| us.get(((us.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0.0);
-    let mean = |f: &dyn Fn(&chip::Frame) -> f64| {
-        drawn.iter().map(|x| f(x)).sum::<f64>() / drawn.len().max(1) as f64
-    };
-    let late = us.iter().filter(|t| **t > BUDGET_US).count();
-    let line = format!(
-        "{:<18} {:>4} {:>7.1} {:>7.1} {:>7.1} {:>8.1} {:>8.1} {:>7.0}% {:>8.0} {:>5}",
-        s.name, drawn.len(), at(0.5) / 1000.0, at(0.95) / 1000.0, at(1.0) / 1000.0,
-        mean(&|f| f.cpu_us) / 1000.0, mean(&|f| f.wire_us) / 1000.0,
-        mean(&|f| f.pixels as f64) / (W * H) as f64 * 100.0, 1e6 / at(0.5).max(1.0), late,
-    );
-    if at(1.0) > BUDGET_US { Err(line + &slow) } else { Ok(line) }
+    let mut line = String::new();
+    times.row(s.name, &mut line).unwrap();
+    if times.late() > 0 { Err(line + &slow) } else { Ok(line) }
 }
 
 fn trace(s: &Scenario) -> Result<String, String> {
@@ -265,7 +253,7 @@ fn main() {
         std::fs::create_dir_all("target/shots").unwrap();
     }
     if mode == "perf" {
-        println!("ms per frame       {:>5} {:>7} {:>7} {:>7} {:>8} {:>8} {:>8} {:>8} {:>5}", "n", "median", "p95", "worst", "cpu", "wire", "screen", "max fps", "late");
+        println!("{HEAD}");
     }
     let storms: Vec<Scenario> = match args.get(1).and_then(|a| a.strip_prefix("storm")) {
         Some("") => (0..48).map(storm::storm).collect(),

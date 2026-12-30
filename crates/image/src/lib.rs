@@ -4,6 +4,7 @@
 //! chip and the browser. Call from one task only, and `knob_start` first.
 
 pub mod scenarios;
+pub mod timing;
 
 use core::cell::UnsafeCell;
 

@@ -7,6 +7,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use shell::gfx::{Code, Image};
+use shell::knob::Host;
 use shell::{
     Access, Action, Event, Haptic, Listed, MAX_LISTS, MAX_NETWORKS, MAX_ROOMS, MAX_SONGS, Network, Order, Own, Preferences, Seek, Shell,
     Source, State,
@@ -90,8 +91,10 @@ impl Front {
         Front { haptic: None, hands_off: false }
     }
 
-    /// Call before every `Shell::tick`. Says whether there was news.
-    pub fn tick(&mut self, shell: &mut Shell) -> bool {
+}
+
+impl Host for Front {
+    fn tick(&mut self, shell: &mut Shell, _: u32) -> bool {
         let mut any = false;
         while let Ok(news) = NEWS.try_receive() {
             any = true;

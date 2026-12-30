@@ -21,18 +21,20 @@ embedded-io-async = "0.7"
 esp-nvs = "0.6"
 esp-radio = { version = "1.0.0-rc.0", features = ["esp32s3", "wifi", "unstable"] }
 esp-rtos = { version = "0.5", features = ["esp32s3", "embassy", "esp-radio", "esp-alloc"] }
-demo = { path = "../demo" }
+demo = { path = "../demo", optional = true }
 gfx = { path = "../gfx" }
 house = { path = "../house" }
 mbedtls-rs = "0.4"
-image = { path = "../image", default-features = false }
+image = { path = "../image", default-features = false, optional = true }
 shell = { path = "../shell" }
 static_cell = "2"
 
+[features]
+# Plays the scenarios and times them, instead of being a knob.
+measure = ["dep:demo", "dep:image"]
+
 [profile.release]
 debug = "line-tables-only"
-lto = "fat"
-codegen-units = 1
 
 # It's built by another compiler, for another chip.
 [workspace]

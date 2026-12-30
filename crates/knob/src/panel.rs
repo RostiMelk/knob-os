@@ -7,11 +7,12 @@ use esp_hal::Blocking;
 use esp_hal::delay::Delay;
 use esp_hal::dma::DmaTxBuf;
 use esp_hal::dma::aligned::DmaAlignedMut;
-use esp_hal::gpio::Output;
-use esp_hal::spi::master::{Address, Command, DataMode, SpiDma, SpiDmaTransfer};
-use esp_hal::time::{Duration, Instant};
+use esp_hal::gpio::{Level, Output, OutputConfig};
+use esp_hal::spi::master::{Address, Command, Config, DataMode, Spi, SpiDma, SpiDmaTransfer};
+use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::PeriodicTimer;
 use esp_hal::{handler, ram};
+use gfx::engine::TILE_PX;
 use gfx::{H, Rect};
 
 use crate::panel_init::SETUP;
@@ -35,6 +36,13 @@ const LONG: u8 = 42;
 /// With 0x37 in register 0xc2, which is what the panel came with. Any shorter, and it
 /// doesn't get to the end of each line: the left edge stays black.
 const LINE_NS: u64 = 43_000;
+const _: () = {
+    let mut i = 0;
+    while SETUP[i].0 != 0xc2 {
+        i += 1;
+    }
+    assert!(SETUP[i].1[0] == 0x37, "then a line takes another time");
+};
 /// The earliest and latest that the first line comes after our frame starts:
 /// its rest, and as far as the two can be out of step.
 const REST_US: (u64, u64) = (700, 2_800);
@@ -60,7 +68,7 @@ pub struct Panel {
     state: State,
     /// Around the buffer that isn't on its way.
     spare: Option<DmaTxBuf>,
-    /// What it was last told to rest for.
+    /// How many lines, right now.
     resting: u8,
 }
 
@@ -97,9 +105,9 @@ impl Behind {
     }
 
     /// Sends the tile that was just drawn, and returns while it's on its way.
-    /// Tiles have to alternate between the two buffers, `which` says where
-    /// this one is. They go from the bottom up, like the refresh.
-    pub fn send(&mut self, which: usize, r: Rect) {
+    /// Tiles have to alternate between the two buffers. They go from the bottom
+    /// up, like the refresh.
+    pub fn send(&mut self, px: &[u16], r: Rect) {
         self.finish();
         // Until the panel has shown the old picture in all of `r`. Then there's
         // a whole refresh of time to put the new one there.
@@ -108,7 +116,7 @@ impl Behind {
         while now_us() < self.refresh + REST_US.1 + passed(H - r.y0) {}
         self.held_us += (now_us() - start) as u32;
         self.torn |= now_us() > self.refresh + FRAME_US + REST_US.0 + passed(H - r.y1);
-        with(|p| p.send(which, r));
+        with(|p| p.send(px, r));
     }
 
     /// Until the last tile is on the panel.
@@ -121,16 +129,34 @@ impl Behind {
 }
 
 impl Panel {
-    /// `buffers` are the renderer's own.
-    pub fn start(bus: Bus, mut reset: Output<'static>, buffers: [DmaTxBuf; 2], mut timer: PeriodicTimer<'static, Blocking>) {
+    /// # Safety
+    /// The two are the renderer's own buffers, and it draws into the same
+    /// memory. It may only do that while they're not being sent.
+    pub unsafe fn start(p: crate::Screen<'static>, tiles: [&'static [u16]; 2], mut timer: PeriodicTimer<'static, Blocking>) {
+        let bus = Spi::new(p.spi, Config::default().with_frequency(Rate::from_mhz(50)))
+            .unwrap()
+            .with_sck(p.clock)
+            .with_cs(p.select)
+            .with_sio0(p.data0)
+            .with_sio1(p.data1)
+            .with_sio2(p.data2)
+            .with_sio3(p.data3)
+            .with_dma(p.dma)
+            // Commands are copied here; tiles go straight from the renderer.
+            .with_buffers(esp_hal::dma_rx_buffer!(64).unwrap(), esp_hal::dma_tx_buffer!(64).unwrap());
+        let mut reset = Output::new(p.reset, Level::Low, OutputConfig::default());
         let delay = Delay::new();
-        reset.set_low();
         delay.delay_millis(20);
         reset.set_high();
         delay.delay_millis(120);
         // It never changes again.
         core::mem::forget(reset);
-        let [first, second] = buffers;
+        let wrap = |px: &'static [u16], descriptors| {
+            let bytes = unsafe { core::slice::from_raw_parts_mut(px.as_ptr().cast_mut().cast::<u8>(), px.len() * 2) };
+            DmaTxBuf::new(descriptors, unsafe { DmaAlignedMut::new_unchecked(bytes) }).unwrap()
+        };
+        let first = wrap(tiles[0], esp_hal::dma_descriptors_impl!(TILE_PX * 2, 4092));
+        let second = wrap(tiles[1], esp_hal::dma_descriptors_impl!(TILE_PX * 2, 4092));
         let mut p = Panel { state: State::Idle(bus, first), spare: Some(second), resting: 0 };
         p.command(SOFT_RESET, &[0]);
         delay.delay_millis(120);
@@ -198,7 +224,7 @@ impl Panel {
         };
     }
 
-    fn send(&mut self, which: usize, r: Rect) {
+    fn send(&mut self, px: &[u16], r: Rect) {
         self.wait();
         self.keep_time();
         let range = |a: i32, b: i32| [(a >> 8) as u8, a as u8, ((b - 1) >> 8) as u8, (b - 1) as u8];
@@ -206,7 +232,7 @@ impl Panel {
         self.command(ROWS, &range(r.y0, r.y1));
         let State::Idle(bus, idle) = core::mem::replace(&mut self.state, State::Moving) else { return };
         let other = self.spare.take().unwrap();
-        let (mut buffer, spare) = if is(&idle, which) { (idle, other) } else { (other, idle) };
+        let (mut buffer, spare) = if idle.as_slice().as_ptr() == px.as_ptr().cast() { (idle, other) } else { (other, idle) };
         self.spare = Some(spare);
         let bytes = r.area() as usize * 2;
         buffer.set_length(bytes);
@@ -220,25 +246,4 @@ impl Panel {
             }
         };
     }
-}
-
-/// Which of the renderer's buffers this one wraps.
-fn is(buffer: &DmaTxBuf, which: usize) -> bool {
-    buffer.as_slice().as_ptr() == crate::ui::tile(which).as_ptr().cast()
-}
-
-/// Wraps one of the renderer's buffers for sending.
-///
-/// # Safety
-/// The renderer draws into the same memory, so it may only do that while this
-/// isn't being sent.
-pub unsafe fn wrap(which: usize) -> DmaTxBuf {
-    let px = crate::ui::tile(which);
-    let bytes = unsafe { core::slice::from_raw_parts_mut(px.as_ptr().cast_mut().cast::<u8>(), px.len() * 2) };
-    let descriptors = if which == 0 {
-        esp_hal::dma_descriptors_impl!(gfx::engine::TILE_PX * 2, 4092)
-    } else {
-        esp_hal::dma_descriptors_impl!(gfx::engine::TILE_PX * 2, 4092)
-    };
-    DmaTxBuf::new(descriptors, unsafe { DmaAlignedMut::new_unchecked(bytes) }).unwrap()
 }
