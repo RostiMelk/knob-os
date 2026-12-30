@@ -113,6 +113,17 @@ impl Idle {
         self.hours = Hours::new();
     }
 
+    /// Someone wants to see it now. It comes in as something else leaves.
+    pub fn show(&mut self, s: &Services) {
+        let Some(time) = s.time() else { return };
+        self.vanish();
+        self.face = if s.timer.running { Face::Timer } else { Face::Clock };
+        (self.left, self.since, self.side, self.time) = (0.0, 0, 0, time);
+        let now = colors(s.preferences.watch, (time / 60_000) as u16, s.weather.and_then(|w| w.sun));
+        (self.palette.0, self.palette.1) = (now, now);
+        self.hours = Hours::new();
+    }
+
     pub fn wake(&mut self) {
         self.go(Face::App, 0);
     }

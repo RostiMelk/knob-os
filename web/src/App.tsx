@@ -109,7 +109,7 @@ export function App() {
         if (!chosen.has(HOLDS.id)) return [`Hold for the ${HOLDS.name.toLowerCase()}, once it's installed`];
         return [`Hold for the ${HOLDS.name.toLowerCase()}`, "hold"];
       case "Swipe":
-        if (view === "launcher") return ["Swipe to go back", "down"];
+        if (view === "launcher") return swipes.current++ % 2 ? ["Swipe down to go back", "down"] : ["Swipe up for the clock", "up"];
         if (view === "speakers" || view === "songs") return ["Swipe down to close", "down"];
         if (view === "timer") return ["Swipe up to put it away", "up"];
         if (chosen.has(PULLS.id) && swipes.current++ % 2) return [`Swipe down for the ${PULLS.name.toLowerCase()}`, "down"];

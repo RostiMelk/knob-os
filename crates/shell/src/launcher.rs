@@ -17,6 +17,8 @@ const SMALL: f32 = 0.7;
 const PULL: f32 = (H - TILE) as f32 / 2.0;
 /// How large a stroke of the bar makes the app hop, in `away`s per second.
 const HOP: f32 = 5.0;
+/// How far up the row goes to make way for the clock, in px.
+const LIFT: f32 = 110.0;
 
 /// Every app in a row, turned past like stations. The one in front isn't
 /// covered by it: it shrinks until it's its own icon, with a finger or without.
@@ -25,6 +27,8 @@ pub struct Launcher {
     away: Spring,
     /// How far a finger has pulled it sideways, in px.
     aside: Spring,
+    /// How far it's gone up, 1 when there's nothing left to see of it.
+    lift: Spring,
     /// `away` when a finger took hold of it.
     grabbed: f32,
     row: Carousel,
@@ -50,11 +54,16 @@ pub struct Card {
 
 impl Launcher {
     pub const fn new() -> Launcher {
-        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), grabbed: 0.0, row: Carousel::new() }
+        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), lift: Spring::new(0.0, 26.0), grabbed: 0.0, row: Carousel::new() }
     }
 
     pub fn is_open(&self) -> bool {
-        self.away.to > 0.5
+        self.away.to > 0.5 && self.lift.to < 0.5
+    }
+
+    /// 0 where it belongs, 1 all the way up.
+    pub fn lift(&self) -> f32 {
+        self.lift.at.clamp(0.0, 1.0)
     }
 
     /// The app fills the screen, and stays there.
@@ -84,6 +93,7 @@ impl Launcher {
     pub fn vanish(&mut self) {
         self.away.jump(0.0);
         self.aside.jump(0.0);
+        self.lift.jump(0.0);
     }
 
     /// A finger takes hold of the app, wherever it's got to.
@@ -99,19 +109,29 @@ impl Launcher {
 
     /// It follows, `dx` and `dy` px from where it was grabbed.
     pub fn pull(&mut self, dx: i32, dy: i32) {
-        let to = self.grabbed - dy as f32 / PULL;
+        let up = self.grabbed_open() && dy < 0;
+        self.lift.jump(if up { (-dy as f32 / LIFT * 0.6).min(0.9) } else { 0.0 });
+        let to = if up { 1.0 } else { self.grabbed - dy as f32 / PULL };
         self.away.jump(if to > 1.0 { 1.0 + stretch(to - 1.0, 0.25) } else { to.max(0.0) });
         self.aside.jump(dx as f32 * self.away());
     }
 
     /// The finger let go at `speed` px per second, down positive. A flick
-    /// decides by itself, else it's how far it has come.
-    pub fn let_go(&mut self, speed: f32) {
+    /// decides by itself, else it's how far it has come. Says whether it went up
+    /// and away, which it only does if there's something `below`.
+    pub fn let_go(&mut self, speed: f32, below: bool) -> bool {
+        if self.lift.at > 0.0 {
+            let goes = below && if speed.abs() > FLICK { speed < 0.0 } else { self.lift.at > 0.35 };
+            self.lift.to = goes as i32 as f32;
+            self.lift.speed = -speed / LIFT;
+            return goes;
+        }
         let open = if speed.abs() > FLICK { speed < 0.0 } else { self.away.at > 0.4 };
         self.away.to = open as i32 as f32;
         self.away.speed = -speed / PULL;
         self.away.rate = 22.0;
         self.aside.to = 0.0;
+        false
     }
 
     /// The app gives a little and falls back: there's something behind it.
@@ -163,7 +183,10 @@ impl Launcher {
     }
 
     pub fn tick(&mut self, by: Step, s: &Services) -> bool {
-        let busy = self.away.step(by) | self.aside.step(by) | (!self.is_gone() && self.row.step(by));
+        let busy = self.away.step(by) | self.aside.step(by) | self.lift.step(by) | (!self.is_gone() && self.row.step(by));
+        if self.lift.to == 1.0 && self.lift.at > 0.95 {
+            self.vanish();
+        }
         if !busy && self.is_open() && !self.row.held() {
             // Unwind whole laps while nothing moves.
             self.row.jump(self.row.points_at().rem_euclid(s.modules.shown().count() as i32));
@@ -213,9 +236,11 @@ impl Launcher {
         };
         // The press that opened it isn't meant for the app in the middle.
         let press = if t == 1.0 { s.press } else { 0.0 };
-        l.alpha = (others * 32.0) as u8;
+        let there = 1.0 - self.lift();
+        l.offset.1 = (-LIFT * self.lift()) as i32;
+        l.alpha = (others * there * 32.0) as u8;
         stage::tiles(l, self.row.at.at, lerp(FAR, GAP, others), SMALL, press, icon);
-        l.alpha = (part(t, 0.7, 1.0) * 32.0) as u8;
+        l.alpha = (part(t, 0.7, 1.0) * there * 32.0) as u8;
         let p = &s.playback;
         match (p.state, s.system.wifi.as_str()) {
             (state, _) if state.is_on() => stage::pill(l, assets::MUSIC, p.title.as_str()),
@@ -226,5 +251,6 @@ impl Launcher {
         stage::caption(l, app.name, if status.is_empty() { app.tagline } else { status });
         stage::dots(l, count as usize, self.row.points_at().rem_euclid(count) as usize);
         l.alpha = 32;
+        l.offset.1 = 0;
     }
 }

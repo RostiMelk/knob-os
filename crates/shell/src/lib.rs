@@ -165,6 +165,8 @@ pub struct Shell {
     timer: timer::TimerSheet,
     setup: setup::Setup,
     idle: idle::Idle,
+    /// Someone asked for that, so what plays doesn't take it away.
+    wanted: bool,
     light: Spring,
     /// What rings, over everything.
     alarm: Drawer,
@@ -199,6 +201,7 @@ impl Shell {
             timer: timer::TimerSheet::new(),
             setup: setup::Setup::new(),
             idle: idle::Idle::new(),
+            wanted: false,
             light: Spring::new(Preferences::DEFAULT.light as f32, 5.0),
             alarm: Drawer::from_bottom(),
             rang: Rings::Timer,
@@ -503,8 +506,11 @@ impl Shell {
             Grip::Timer => self.timer.drawer.drop(vy),
             Grip::Home => {
                 let was_open = self.launcher.grabbed_open();
-                self.launcher.let_go(vy);
-                if self.launcher.is_open() && !was_open {
+                if self.launcher.let_go(vy, self.services.clock.is_some()) {
+                    self.idle.show(&self.services);
+                    (self.wanted, self.called) = (true, false);
+                    self.services.act(Haptic::Bump);
+                } else if self.launcher.is_open() && !was_open {
                     self.apps.get(self.front).leave(&mut self.services);
                     self.services.act(Haptic::Bump);
                 }
@@ -641,6 +647,9 @@ impl Shell {
             }
             return;
         };
+        if self.wanted && resting && !self.called {
+            return;
+        }
         if app == self.front && !resting {
             self.called = false;
             return;
@@ -673,7 +682,8 @@ impl Shell {
             self.timer.close();
         }
         let covered = !self.launcher.is_gone() || self.sheet.drawer.is_visible() || self.timer.drawer.is_visible() || self.alarm.is_visible();
-        let may = s.clock.is_some() && !s.playback.shows() && stays != Stays::On && !self.setup.is_on();
+        self.wanted &= self.idle.is_on();
+        let may = s.clock.is_some() && !self.setup.is_on() && (self.wanted || !s.playback.shows() && stays != Stays::On);
         let quiet = if s.playback.state == State::Paused { PAUSED_MS } else { IDLE_MS };
         let rests = may && (self.idle.is_on() || left && !covered && !s.ring.is_some() && self.now.wrapping_sub(s.playback.quiet_since) > quiet);
         let covered = covered || self.hand.is_some();
@@ -708,7 +718,7 @@ impl Shell {
             self.draw_app(l, self.rise.at);
         } else {
             // Darker, so that the app stands out from it.
-            l.fill(Rect::SCREEN, mix(color, BLACK, 16), 32);
+            l.fill(Rect::SCREEN, mix(color, BLACK, 16 - (self.launcher.lift() * 16.0) as u32), 32);
             let selected = self.launcher.selected(&self.services);
             let status = self.apps.get(selected).status(&self.services);
             self.launcher.draw(l, &self.services, self.front, status.as_str());

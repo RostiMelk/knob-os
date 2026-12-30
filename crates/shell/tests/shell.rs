@@ -857,6 +857,56 @@ fn everything_is_still_a_swipe_away_from_the_clock() {
 }
 
 #[test]
+fn a_swipe_up_from_all_apps_shows_the_clock_and_a_nudge_does_not() {
+    let after = |time: bool, dy, ms| {
+        let mut h = Hand::new("radio,sonos,spotify,timer");
+        if time {
+            h.shell.event(Event::Time(LUNCH));
+        }
+        h.all_apps();
+        h.drag(0, dy, ms);
+        h.shell.view()
+    };
+    assert_eq!(after(true, -120, 200), View::Idle);
+    assert_eq!(after(true, -40, 600), View::Launcher, "a nudge");
+    assert_eq!(after(false, -120, 200), View::Launcher, "it doesn't know the time");
+
+    let mut h = left_alone();
+    h.all_apps();
+    h.drag(0, -120, 200);
+    assert_eq!(h.shell.view(), View::Idle, "and back again");
+}
+
+#[test]
+fn a_clock_someone_asked_for_stays_over_music_until_a_tap() {
+    let mut h = Hand::new("radio,sonos,spotify");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(SONG);
+    h.shell.event(Event::State(State::Playing));
+    h.wait(1000);
+    let playing = h.shell.front();
+    h.all_apps();
+    h.drag(0, -120, 200);
+    h.wait(60_000);
+    assert_eq!(h.shell.view(), View::Idle);
+    h.actions();
+    h.tap();
+    assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::App, playing, vec![]));
+}
+
+#[test]
+fn something_new_that_starts_takes_over_from_a_clock_someone_asked_for() {
+    let mut h = Hand::new("radio,sonos,spotify");
+    h.shell.event(Event::Time(LUNCH));
+    h.all_apps();
+    h.drag(0, -120, 200);
+    h.shell.event(SONG);
+    h.shell.event(Event::State(State::Playing));
+    h.wait(1000);
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Spotify));
+}
+
+#[test]
 fn the_light_goes_down_when_nobody_looks_and_up_for_a_finger_or_a_timer() {
     let mut h = left_alone();
     h.wait(5000);

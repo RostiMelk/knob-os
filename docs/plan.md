@@ -188,6 +188,7 @@ The screen doesn't wait for any of it: the network gets the other core.
 The person this is for likes how the LVGL radio works day to day, so that's what a knob does when left alone:
 
 - **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after 20 seconds without a touch, or a minute if something is paused. A running timer shows instead.
+- **A swipe up from all apps** shows the clock right away. It then stays, even over music that's playing, until a tap or until something new starts.
 - **The weather moves.** Two layers of clouds drift at their own speed, faster in more wind, in front of the sun or the moon. Stars twinkle, rain and snow fall, thunder flashes. With less motion in Settings it keeps still.
 - **There are five clocks**, chosen in Settings. Quarters is the one the radio has. Track, Sunburst and Contour take after Apple's faces, and Photo shows one of their own.
 - **A photo comes from a phone**, on the page `/photo`. What stands in front in it also stands in front of the clock, as on an iPhone. The phone works that out in its browser, with [Depth Anything V2](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache 2.0, about 24 MB to load); the photo itself only goes to the knob. Without internet the clock is just on top. The phone also picks a pale color for the clock out of the photo.

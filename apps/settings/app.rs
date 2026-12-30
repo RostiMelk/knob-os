@@ -61,7 +61,7 @@ pub struct AppMain {
 }
 
 /// How wide the clock in the middle is, how high, and how far the next one.
-const CLOCK: f32 = 180.0;
+const CLOCK: f32 = 172.0;
 const CLOCK_Y: i32 = 134;
 const CLOCK_GAP: f32 = 182.0;
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xdfe8f5), ink: rgb(0x13243d), around: rgb(0x0a0f18) };

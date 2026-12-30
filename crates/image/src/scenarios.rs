@@ -351,6 +351,12 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(3000, PRESS), (3100, DRAG_LEFT), (3110, Up)],
         ..BASE
     },
+    // Up to all apps and on to the clock, also over music, and back.
+    Scenario {
+        name: "launcher-clock", ms: 5200, from: 700, shots: &[900, 1000, 1100, 1250, 1500, 3000, 5100],
+        input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (800, PRESS), (1000, DRAG_UP), (1010, Up), (3500, PRESS), (3640, DRAG_UP), (3650, Up)],
+        ..BASE
+    },
     // Chooses each clock in Settings, then leaves it alone until that comes up.
     Scenario {
         name: "clocks", app: Settings, ms: 4600, from: 300, shots: &[700, 1250, 1500, 1950, 2300, 2900, 4500],
