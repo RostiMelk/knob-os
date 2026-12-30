@@ -1,14 +1,31 @@
 import { Button } from "@astryxdesign/core/Button";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Switch } from "@astryxdesign/core/Switch";
+import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { AppIcon } from "./AppIcon";
-import { type AppManifest, apps, bits, inRole, inWords, missing, optional, radio, system } from "./apps";
+import {
+  type Answers,
+  type AppManifest,
+  apps,
+  bits,
+  inRole,
+  inWords,
+  isSetUp,
+  keepAnswers,
+  keptAnswers,
+  missing,
+  optional,
+  radio,
+  setUpIn,
+  system,
+} from "./apps";
 import type { RingHandle } from "./Ring";
 import { Guide } from "./Guide";
 import { Install } from "./Install";
 import { type Gesture, Knob, type KnobHandle } from "./Knob";
+import { Settings } from "./Settings";
 import { COMES_WITH, keep, kept, pack } from "./stations";
 import { Tuner } from "./Tuner";
 import { Wall } from "./Wall";
@@ -76,6 +93,18 @@ export function App() {
     void pack(stations).then((list) => old || setPacked(list));
     return () => void (old = true);
   }, [stations]);
+
+  const [answers, setAnswers] = useState(keptAnswers);
+  const [asking, setAsking] = useState<{ app: AppManifest; install?: (answers: Answers) => void }>();
+
+  /** What there is to choose in an app besides whether to have it. */
+  const more = (app: AppManifest): More | undefined => {
+    if (app === radio) return { label: "Choose stations", open: () => setTuning(true) };
+    const owner = setUpIn(app);
+    if (!owner) return;
+    const done = isSetUp(owner, answers);
+    return { label: done ? `${owner.name} is set up` : `Set up ${owner.name}`, done, open: () => setAsking({ app: owner }) };
+  };
 
   const tuned = () => {
     setTuning(false);
@@ -190,7 +219,7 @@ export function App() {
         </header>
         <List density="spacious">
           {optional.map((a) => (
-            <AppRow key={a.id} app={a} chosen={chosen} choose={choose} tune={a === radio ? () => setTuning(true) : undefined} />
+            <AppRow key={a.id} app={a} chosen={chosen} choose={choose} more={more(a)} />
           ))}
           {system.map((a) => (
             <ListItem
@@ -204,25 +233,42 @@ export function App() {
             />
           ))}
         </List>
-        <Install chosen={chosen} stations={packed} />
+        <Install chosen={chosen} stations={packed} answers={answers} ask={(app, install) => setAsking({ app, install })} />
       </section>
       </div>
 
       <Guide />
+      {asking && (
+        <Settings
+          {...asking}
+          answers={answers}
+          save={(now) => {
+            setAnswers(now);
+            keepAnswers(now);
+          }}
+          close={() => setAsking(undefined)}
+        />
+      )}
       {tuning && <Tuner stations={stations ?? COMES_WITH} change={setStations} close={tuned} />}
     </main>
   );
+}
+
+interface More {
+  label: string;
+  /** They've been through it. */
+  done?: boolean;
+  open: () => void;
 }
 
 interface RowProps {
   app: AppManifest;
   chosen: ReadonlySet<string>;
   choose: (id: string, on: boolean) => void;
-  /** Opens what there is to choose in it. */
-  tune?: () => void;
+  more?: More;
 }
 
-function AppRow({ app, chosen, choose, tune }: RowProps) {
+function AppRow({ app, chosen, choose, more }: RowProps) {
   const input = useRef<HTMLInputElement>(null);
   const on = chosen.has(app.id);
   const fix = on ? missing(app, chosen) : undefined;
@@ -254,7 +300,16 @@ function AppRow({ app, chosen, choose, tune }: RowProps) {
               </div>
             )}
           </div>
-          {tune && <Button className="app-tune" label="Choose stations" size="sm" variant="secondary" onClick={tune} />}
+          {more && (
+            <Button
+              className="app-more"
+              label={more.label}
+              icon={more.done && <Check size={14} strokeWidth={2.5} />}
+              size="sm"
+              variant="secondary"
+              onClick={more.open}
+            />
+          )}
           {facts.length > 0 && <p className="app-about">{facts.join(" ")}</p>}
         </>
       }

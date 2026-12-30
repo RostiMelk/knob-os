@@ -5,3 +5,4 @@ order = 32
 shows = "podcasts"
 needs = ["speakers"]
 permissions = ["network"]
+shares = "spotify"

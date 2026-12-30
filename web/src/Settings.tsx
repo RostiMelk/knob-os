@@ -8,43 +8,46 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { type ReactNode, useState } from "react";
 
-import type { AppManifest, Setting } from "./apps";
-
-/** By `app.key`, the way the knob reads them. */
-export type Answers = Record<string, string>;
+import type { Answers, AppManifest, Setting } from "./apps";
 
 interface Props {
-  apps: AppManifest[];
+  app: AppManifest;
   answers: Answers;
   save: (answers: Answers) => void;
   close: () => void;
+  /** Goes on with installing. Without it, they came to look or to change something. */
+  install?: (answers: Answers) => void;
 }
 
-export function Settings({ apps, answers, save, close }: Props) {
+export function Settings({ app, answers, save, close, install }: Props) {
   const [draft, setDraft] = useState(answers);
   const [checked, setChecked] = useState(false);
-  const asked = apps.flatMap((app) => app.settings.map((setting) => ({ app, setting, id: `${app.id}.${setting.key}` })));
+  const asked = app.settings.map((setting) => ({ setting, id: `${app.id}.${setting.key}` }));
+  const wrong = ({ setting, id }: (typeof asked)[number]) => problem(setting, draft[id], install !== undefined);
 
   const done = () => {
     setChecked(true);
-    if (asked.some(({ id, setting }) => wrong(setting, draft[id]))) return;
+    if (asked.some(wrong)) return;
     save(draft);
     close();
+    install?.(draft);
+  };
+  const later = () => {
+    close();
+    install?.(answers);
   };
 
   return (
     <Dialog isOpen onOpenChange={close} purpose="info" width={500} maxHeight="calc(100dvh - 32px)" padding={6}>
       <Layout
-        header={<DialogHeader title="Advanced settings" onOpenChange={close} />}
+        header={<DialogHeader title={`Set up ${app.name}`} onOpenChange={close} />}
         content={
           <LayoutContent>
-            {asked.map(({ app, setting, id }) => {
-              const why = checked ? wrong(setting, draft[id]) : undefined;
+            {asked.map((one) => {
+              const { setting, id } = one;
+              const why = checked ? wrong(one) : undefined;
               return (
                 <section key={id} className="settings">
-                  <h3>
-                    {app.name} {setting.label}
-                  </h3>
                   <p>{setting.help}</p>
                   {setting.steps.length > 0 && (
                     <List listStyle="decimal" className="settings-steps">
@@ -75,8 +78,12 @@ export function Settings({ apps, answers, save, close }: Props) {
         footer={
           <LayoutFooter>
             <HStack gap={2} justify="end">
-              <Button label="Cancel" size="lg" variant="ghost" onClick={close} />
-              <Button label="Save" size="lg" variant="primary" onClick={done} />
+              {install && app.settings.every((s) => s.optional) ? (
+                <Button label="Later, on my phone" size="lg" variant="ghost" onClick={later} />
+              ) : (
+                <Button label="Cancel" size="lg" variant="ghost" onClick={close} />
+              )}
+              <Button label={install ? "Save and install" : "Save"} size="lg" variant="primary" onClick={done} />
             </HStack>
           </LayoutFooter>
         }
@@ -85,8 +92,8 @@ export function Settings({ apps, answers, save, close }: Props) {
   );
 }
 
-function wrong({ label, length, optional }: Setting, answer = ""): string | undefined {
-  if (!answer) return optional ? undefined : `It needs a ${label}.`;
+function problem({ label, length, optional }: Setting, answer = "", needed: boolean): string | undefined {
+  if (!answer) return optional && !needed ? undefined : `It needs a ${label}.`;
   if (length && answer.length !== length) return `A ${label} has ${length} characters. This one has ${answer.length}.`;
 }
 

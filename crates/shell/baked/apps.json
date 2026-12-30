@@ -86,15 +86,16 @@
     "settings": [
       {
         "example": "4f1c0b7a92de4c35a8e6d1037b5f29ce",
-        "help": "Five people can sign in with ours. Your own has room for five more, and needs Spotify Premium.",
+        "help": "Spotify only lets in people that an app’s owner has invited, so your knob needs an app of your own there. It’s free, takes a few minutes and needs Spotify Premium.",
         "key": "client_id",
         "kind": "text",
         "label": "Client ID",
         "length": 32,
         "optional": true,
         "steps": [
-          "Create an app at https://developer.spotify.com/dashboard",
-          "Give it this redirect address: `https://rostimelk.github.io/knob-os/callback/`",
+          "Create an app at https://developer.spotify.com/dashboard with any name and description",
+          "Add this redirect URI, then save: `https://rostimelk.github.io/knob-os/callback/`",
+          "Under User Management, invite the others at home. Five people at most",
           "Copy its Client ID and paste it here"
         ]
       }
@@ -133,6 +134,7 @@
     "pretends": false,
     "screen": true,
     "settings": [],
+    "shares": "spotify",
     "shows": "podcasts",
     "system": false,
     "tagline": "What’s new",

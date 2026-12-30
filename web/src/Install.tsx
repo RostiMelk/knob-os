@@ -1,30 +1,29 @@
 import { Button } from "@astryxdesign/core/Button";
 import { useEffect, useState } from "react";
 
-import { inWords, optional } from "./apps";
+import { type Answers, type AppManifest, inWords, isSetUp, optional, setUpIn } from "./apps";
 import { choose, install, type Plugged, Problem, supported, watch } from "./flasher";
 import { Plug } from "./Plug";
-import { type Answers, Settings } from "./Settings";
 
 type State = { is: "ready" | "missed" | "done" } | { is: "busy"; part: number } | { is: "failed"; why: string };
 
 interface Props {
   chosen: ReadonlySet<string>;
   stations?: Uint8Array;
+  answers: Answers;
+  /** Asks for the settings of an app, then goes on. */
+  ask: (app: AppManifest, then: (answers: Answers) => void) => void;
 }
 
-export function Install({ chosen, stations }: Props) {
+export function Install({ chosen, stations, answers, ask }: Props) {
   const [plugged, setPlugged] = useState<Plugged>();
   const [state, setState] = useState<State>({ is: "ready" });
-  const [answers, setAnswers] = useState<Answers>({});
-  const [asking, setAsking] = useState(false);
 
   useEffect(() => watch(setPlugged), []);
 
   const apps = optional.filter((a) => chosen.has(a.id) && !a.pretends);
   const left = optional.filter((a) => chosen.has(a.id) && a.pretends).map((a) => a.name);
-  const asked = apps.filter((a) => a.settings.length > 0);
-  const given = Object.entries(answers).filter(([id, answer]) => answer && asked.some((a) => id.startsWith(`${a.id}.`)));
+  const owners = [...new Set(apps.map(setUpIn).filter((a) => a !== undefined))];
 
   const connect = async () => {
     const found = await choose();
@@ -32,7 +31,11 @@ export function Install({ chosen, stations }: Props) {
     setState({ is: found ? "ready" : "missed" });
   };
 
-  const start = async (port: SerialPort) => {
+  /** Whoever was `asked` already may have said "later". */
+  const start = async (port: SerialPort, answers: Answers, asked: AppManifest[] = []) => {
+    const open = owners.find((a) => !asked.includes(a) && !isSetUp(a, answers));
+    if (open) return ask(open, (now) => void start(port, now, [...asked, open]));
+    const given = Object.entries(answers).filter(([id, answer]) => answer && owners.some((a) => id.startsWith(`${a.id}.`)));
     setState({ is: "busy", part: 0 });
     try {
       await install(port, { apps: apps.map((a) => a.id), settings: Object.fromEntries(given), stations }, (part) =>
@@ -63,19 +66,12 @@ export function Install({ chosen, stations }: Props) {
           size="lg"
           variant={state.is === "done" ? "secondary" : "primary"}
           isDisabled={!supported || busy}
-          onClick={() => void (ready ? start(ready) : connect())}
+          onClick={() => void (ready ? start(ready, answers) : connect())}
         />
         <div className="install-bar" data-shown={busy} aria-hidden>
           <div style={{ scale: `${busy ? state.part : 0} 1` }} />
         </div>
       </div>
-      {asked.length > 0 && (
-        <div className="advanced">
-          <Button label="Advanced settings" size="sm" variant="ghost" isDisabled={busy} onClick={() => setAsking(true)} />
-          {given.length > 0 && <span>Changed</span>}
-        </div>
-      )}
-      {asking && <Settings apps={asked} answers={answers} save={setAnswers} close={() => setAsking(false)} />}
     </footer>
   );
 }

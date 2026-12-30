@@ -64,10 +64,7 @@ jobs:
       - run: |
           mkdir -p target
           ./sim.sh check
-      # Which Spotify app people sign in to. Not a secret: it ends up on every knob.
       - run: ./build-knob.sh
-        env:
-          SPOTIFY_APP: ${{ vars.SPOTIFY_APP }}
       - run: |
           mkdir firmware
           cp target/knob.bin crates/knob/bootloader/bootloader.bin crates/knob/bootloader/partitions.bin firmware

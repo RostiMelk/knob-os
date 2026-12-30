@@ -142,7 +142,7 @@ Spotify isn't part of it. The Spotify app shows its own QR code until someone ha
 ### Signing in to Spotify
 
 1. Scan the code. It leads to `http://<knob>/spotify`, so the phone has to be on the same Wi-Fi.
-2. The page leads to Spotify, for the app whose Client ID was given to the build as `SPOTIFY_APP`. In a build without one the page asks for it, explains how to get one, and the knob checks it with Spotify.
+2. The page leads to Spotify, for the household's own app there. Its Client ID was typed when knob-os was installed. If it wasn't, the page asks for it, explains how to get one, and the knob checks it with Spotify.
 3. Spotify only sends people back to an https address. That's [`docs/callback`](callback/index.html), which has a button to the knob and is published with GitHub Pages. The Spotify app has to list its address.
 4. The knob keeps a token for each person, up to five, and may only read playlists and what was played lately. It's in flash, unencrypted, like the Wi-Fi password. The phone sees how signing in went.
 
@@ -154,7 +154,7 @@ The speakers know only the Liked Songs of the account in the Sonos app, so those
 
 The speakers play a playlist with the Spotify account linked in the Sonos app. So a private playlist of someone else may not play, and without Spotify there the knob says "Add Spotify in the Sonos app". A playlist replaces what was queued.
 
-**Spotify's limits decide who this can be for.** An app in development mode allows five people, each added by hand, and its owner needs Premium. So the one that's built in only works for a few. Any other household has to make its own, and type its Client ID on the page that installs knob-os.
+**Spotify's limits decide who this can be for.** An app in development mode allows five people, each added by hand, and its owner needs Premium. So nothing is built in: every household makes its own. The page that installs knob-os leads them through it, and remembers the Client ID in the browser.
 
 ## Updates
 

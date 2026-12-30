@@ -57,6 +57,9 @@ pub struct Manifest {
     /// What the installer page asks for.
     #[serde(default)]
     pub settings: Vec<Setting>,
+    /// The app whose settings it goes by, too. They're only asked for once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares: Option<String>,
     /// What the assistant may do with this app.
     #[serde(default)]
     pub tools: Vec<Tool>,
@@ -120,7 +123,7 @@ pub struct Setting {
     /// How to get one. A web address becomes a link, and `this` something to copy.
     #[serde(default)]
     pub steps: Vec<String>,
-    /// Works without it, so setup doesn't have to ask.
+    /// Can wait: the knob asks for it once it's needed.
     #[serde(default)]
     pub optional: bool,
 }
@@ -172,6 +175,9 @@ pub fn load(apps: &Path) -> Result<Vec<Manifest>, String> {
         return Err(format!("two apps have a tool called {}", w[0]));
     }
     for m in &all {
+        if let Some(id) = m.shares.as_ref().filter(|id| !all.iter().any(|o| o.id == **id)) {
+            return Err(format!("{} shares settings with {id}, which isn't there", m.id));
+        }
         if let Some(a) = m.needs.iter().find(|a| !all.iter().any(|o| o.gives.contains(a))) {
             return Err(format!("{} needs {a:?}, which no app gives", m.id));
         }

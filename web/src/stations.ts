@@ -1,4 +1,5 @@
 import baked from "../../crates/shell/baked/stations.json";
+import { recall, remember } from "./storage";
 
 export interface Station {
   name: string;
@@ -21,21 +22,11 @@ const KEPT = "stations";
 
 /** The list this browser had last time. Nothing if it was never changed. */
 export function kept(): Station[] | undefined {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(KEPT) ?? "null");
-    return Array.isArray(list) && list.length > 0 ? (list as Station[]) : undefined;
-  } catch {
-    return undefined;
-  }
+  const list = recall(KEPT);
+  return Array.isArray(list) && list.length > 0 ? (list as Station[]) : undefined;
 }
 
-export function keep(stations: Station[]) {
-  try {
-    localStorage.setItem(KEPT, JSON.stringify(stations));
-  } catch {
-    // Without room for it, it lasts as long as the page.
-  }
-}
+export const keep = (stations: Station[]) => remember(KEPT, stations);
 
 /** Whoever has the same letters is the same station, however it's written. */
 export const known = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
