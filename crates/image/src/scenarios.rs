@@ -187,6 +187,10 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(400, (1, 180, 102)), (460, UP)],
     },
     Scenario {
+        name: "crowded-networks", modules: ALL, data: 1, calm: false, leap: (0, 0), app: SETTINGS, ms: 3600, from: 300, shots: &[3500],
+        input: &[(400, (1, 180, 102)), (460, UP), (2800, SPIN)],
+    },
+    Scenario {
         name: "empty-settings", modules: ALL, data: 2, calm: false, leap: (0, 0), app: SETTINGS, ms: 1000, from: 300, shots: &[250, 900],
         input: &[(400, (1, 180, 102)), (460, UP)],
     },

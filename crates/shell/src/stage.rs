@@ -649,7 +649,10 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
         }
         End::Song { .. } => {}
         End::Value(v) => {
-            x += l.text_at(x, text, Align::Left, TEXT_18, r.name, WHITE, ink) + 12;
+            // The longer one gives way, down to half the row.
+            let room = right - 20 - x - 12;
+            let name = fit(&TEXT_18, r.name, (room - TEXT_16.measure(v.as_str())).max(room / 2));
+            x += l.text_at(x, text, Align::Left, TEXT_18, name.as_str(), WHITE, ink) + 12;
             let v = fit(&TEXT_16, v.as_str(), right - 20 - x);
             l.text_at(right - 20, y - TEXT_16.line_height() / 2, Align::Right, TEXT_16, v.as_str(), WHITE, QUIET);
         }

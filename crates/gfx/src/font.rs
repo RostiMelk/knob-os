@@ -89,7 +89,7 @@ impl Font {
         crate::Rect::sized(g.x as i32, g.y as i32, g.w as i32, g.h as i32)
     }
 
-    pub(crate) fn id(&self) -> usize {
+    pub fn id(&self) -> usize {
         self.data.as_ptr() as usize
     }
 }
