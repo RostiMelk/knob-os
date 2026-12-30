@@ -48,11 +48,13 @@ const COAST = 160;
 interface Props {
   ref: Ref<KnobHandle>;
   modules: number;
+  /** What the radio plays, if not what it comes with. */
+  stations?: Uint8Array;
   /** Something else that turns along. */
   wheel: RefObject<RingHandle | null>;
 }
 
-export function Knob({ ref, modules, wheel }: Props) {
+export function Knob({ ref, modules, stations, wheel }: Props) {
   const whole = useRef<HTMLDivElement>(null);
   const ring = useRef<RingHandle>(null);
   const glass = useRef<HTMLCanvasElement>(null);
@@ -68,20 +70,21 @@ export function Knob({ ref, modules, wheel }: Props) {
   const finger = useRef<HTMLDivElement>(null);
   const cutIn = useRef<() => void>(null);
   const touching = useRef(false);
-  const latest = useRef(modules);
-  latest.current = modules;
+  const latest = useRef({ modules, stations });
+  latest.current = { modules, stations };
 
   useEffect(() => {
     let gone = false;
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
     const follow = () => emulator.current?.calm(calm.matches);
     calm.addEventListener("change", follow);
-    void Emulator.start(latest.current, calm.matches).then((e) => {
+    void Emulator.start(latest.current.modules, calm.matches).then((e) => {
       const screen = glass.current?.getContext("2d", { alpha: false });
       if (gone || !screen) return;
       emulator.current = e;
       // It may have changed while this one was starting.
-      e.install(latest.current);
+      e.install(latest.current.modules);
+      if (latest.current.stations) e.stations(latest.current.stations);
       follow();
       e.run(screen);
     });
@@ -95,6 +98,9 @@ export function Knob({ ref, modules, wheel }: Props) {
   }, []);
 
   useEffect(() => emulator.current?.install(modules), [modules]);
+  useEffect(() => {
+    if (stations) emulator.current?.stations(stations);
+  }, [stations]);
 
   const draw = (degrees: number) => {
     drawn.current = degrees;
@@ -254,7 +260,7 @@ export function Knob({ ref, modules, wheel }: Props) {
     show,
     view: () => emulator.current?.view() ?? "app",
     open: (app) => {
-      emulator.current?.install(latest.current | (1 << app));
+      emulator.current?.install(latest.current.modules | (1 << app));
       emulator.current?.open(app);
     },
   }));

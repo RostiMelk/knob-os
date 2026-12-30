@@ -157,8 +157,10 @@ fn main() {
         station["logo"] = format!("data:image/png;base64,{png}").into();
     }
     save("stations.rs", (listed + "]\n").into_bytes());
-    // For the installer page, which starts out with the same ones.
-    save("stations.json", serde_json::to_vec_pretty(&stations).unwrap());
+    // For the installer page, which starts out with the same ones and has to
+    // spell others with the letters there are.
+    let page = serde_json::json!({ "letters": EXTRA, "stations": stations });
+    save("stations.json", serde_json::to_vec_pretty(&page).unwrap());
     // On a real one they're painted when the weather changes.
     let demo = root.join("crates/demo/baked");
     fs::create_dir_all(&demo).unwrap();

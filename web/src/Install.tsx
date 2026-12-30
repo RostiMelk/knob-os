@@ -8,7 +8,12 @@ import { type Answers, Settings } from "./Settings";
 
 type State = { is: "ready" | "missed" | "done" } | { is: "busy"; part: number } | { is: "failed"; why: string };
 
-export function Install({ chosen }: { chosen: ReadonlySet<string> }) {
+interface Props {
+  chosen: ReadonlySet<string>;
+  stations?: Uint8Array;
+}
+
+export function Install({ chosen, stations }: Props) {
   const [plugged, setPlugged] = useState<Plugged>();
   const [state, setState] = useState<State>({ is: "ready" });
   const [answers, setAnswers] = useState<Answers>({});
@@ -30,7 +35,7 @@ export function Install({ chosen }: { chosen: ReadonlySet<string> }) {
   const start = async (port: SerialPort) => {
     setState({ is: "busy", part: 0 });
     try {
-      await install(port, { apps: apps.map((a) => a.id), settings: Object.fromEntries(given) }, (part) =>
+      await install(port, { apps: apps.map((a) => a.id), settings: Object.fromEntries(given), stations }, (part) =>
         setState({ is: "busy", part }),
       );
       setState({ is: "done" });

@@ -26,6 +26,8 @@ export interface AppManifest {
   pretends: boolean;
   /** Without one it works behind the others. */
   screen: boolean;
+  /** What its screen is made of, if other things look after that. */
+  shows?: string;
   /** The gesture that brings it up from anywhere. */
   role?: string;
   gives: string[];
@@ -37,6 +39,8 @@ export interface AppManifest {
 export const apps: AppManifest[] = baked;
 export const optional = apps.filter((a) => !a.system);
 export const inWords = new Intl.ListFormat("en");
+/** What the list of stations is for. */
+export const radio = apps.find((a) => a.shows === "stations");
 export const system = apps.filter((a) => a.system);
 
 export function inRole(role: string): AppManifest {

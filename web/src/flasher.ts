@@ -10,6 +10,8 @@ const RADIO_SETTINGS = { at: 0x9000, size: 0x6000 };
 /** Which of the two slots starts. Blank means the first. */
 const STARTS = { at: 0xf000, size: 0x2000 };
 const FIRST_SLOT = 0x20000;
+/** `size` is that of the lines the list starts with. */
+const STATIONS = { at: 0xf00000, size: 0x2000 };
 const CHOSEN = 0xfef000;
 const SETTINGS = { at: 0xff0000, size: 0x10000 };
 
@@ -39,6 +41,8 @@ const chosen = (apps: string[], settings: Record<string, string>) =>
 export interface Choice {
   apps: string[];
   settings: Record<string, string>;
+  /** As `pack` in `stations.ts` made them, if someone chose any. */
+  stations?: Uint8Array;
 }
 
 export type Plugged = { port: SerialPort; flipped: boolean };
@@ -69,7 +73,7 @@ export async function choose(): Promise<Plugged | undefined> {
   return port && { port, flipped: port.getInfo().usbVendorId === OTHER_CHIP };
 }
 
-export async function install(port: SerialPort, { apps, settings }: Choice, progress: (part: number) => void): Promise<void> {
+export async function install(port: SerialPort, { apps, settings, stations }: Choice, progress: (part: number) => void): Promise<void> {
   const [bootloader, layout, firmware] = await Promise.all(
     ["bootloader.bin", "partitions.bin", "knob.bin"].map(file) as [Promise<Uint8Array>, Promise<Uint8Array>, Promise<Uint8Array>],
   );
@@ -88,6 +92,7 @@ export async function install(port: SerialPort, { apps, settings }: Choice, prog
       { address: BOOTLOADER, data: bootloader },
       { address: LAYOUT, data: layout },
       ...(known ? [] : [blank(RADIO_SETTINGS), blank(SETTINGS)]),
+      ...(stations ? [{ address: STATIONS.at, data: stations }] : known ? [] : [blank(STATIONS)]),
       { address: CHOSEN, data: new TextEncoder().encode(chosen(apps, settings)) },
       { address: FIRST_SLOT, data: firmware },
       // Last: until then, a knob that uses its other slot can still start.

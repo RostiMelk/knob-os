@@ -458,6 +458,60 @@ h1 {
   opacity: 0.6;
 }
 
+/* Lines up with the text above it. */
+.page .app-tune {
+  margin-top: 10px;
+}
+/* As high with few results as with many. */
+.tuner {
+  min-height: min(648px, 100dvh - 192px);
+}
+.tuner section {
+  margin-top: 20px;
+}
+.tuner section > header {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 40px;
+}
+.tuner h3 {
+  margin: 0;
+}
+.tuner p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.count {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.stations {
+  margin-inline: -8px;
+}
+.station-logo {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  overflow: clip;
+  background: light-dark(#f0f0ef, #2a2a2d);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.station-logo img {
+  width: 100%;
+}
+.tuner-wait {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+}
+.tuner .tuner-source {
+  margin-top: 16px;
+  font-size: 13px;
+}
+
 /* Fills the line above it. */
 .install-bar {
   position: absolute;

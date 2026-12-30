@@ -1,5 +1,6 @@
 # The radio firmware's layout, so a knob can go either way and keep its Wi-Fi.
 # Our own settings are in the last 64 KB, and the chosen apps in the 4 KB before.
+# The radio's stations are at 0xf00000, if they aren't the ones it comes with.
 # Knobs in use are laid out like this, so it stays. These places are also in
 # crates/knob/src/store.rs, web/src/flasher.ts and try-on-knob.sh.
 # Name,       Type, SubType,  Offset,    Size

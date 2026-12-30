@@ -1,14 +1,16 @@
 import { Button } from "@astryxdesign/core/Button";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Switch } from "@astryxdesign/core/Switch";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AppIcon } from "./AppIcon";
-import { type AppManifest, apps, bits, inRole, inWords, missing, optional, system } from "./apps";
+import { type AppManifest, apps, bits, inRole, inWords, missing, optional, radio, system } from "./apps";
 import type { RingHandle } from "./Ring";
 import { Guide } from "./Guide";
 import { Install } from "./Install";
 import { type Gesture, Knob, type KnobHandle } from "./Knob";
+import { COMES_WITH, keep, kept, pack } from "./stations";
+import { Tuner } from "./Tuner";
 import { Wall } from "./Wall";
 import { Wheel } from "./Wheel";
 
@@ -61,6 +63,23 @@ export function App() {
   const paint = (next: Finish) => {
     setFinish(next);
     keepInAddress(chosen, next);
+  };
+
+  const [stations, setStations] = useState(kept);
+  const [packed, setPacked] = useState<Uint8Array>();
+  const [tuning, setTuning] = useState(false);
+
+  useEffect(() => {
+    if (!stations) return;
+    keep(stations);
+    let old = false;
+    void pack(stations).then((list) => old || setPacked(list));
+    return () => void (old = true);
+  }, [stations]);
+
+  const tuned = () => {
+    setTuning(false);
+    if (radio) knob.current?.open(apps.indexOf(radio));
   };
 
   const [says, setSays] = useState("Pick one to see it, or try it yourself");
@@ -126,6 +145,7 @@ export function App() {
             ref={knob}
             wheel={wheel}
             modules={bits(chosen)}
+            stations={packed}
           />
           <Wheel ref={wheel} knob={() => knob.current} />
           <div className="gestures" role="group" aria-label="Show me how to">
@@ -170,7 +190,7 @@ export function App() {
         </header>
         <List density="spacious">
           {optional.map((a) => (
-            <AppRow key={a.id} app={a} chosen={chosen} choose={choose} />
+            <AppRow key={a.id} app={a} chosen={chosen} choose={choose} tune={a === radio ? () => setTuning(true) : undefined} />
           ))}
           {system.map((a) => (
             <ListItem
@@ -184,11 +204,12 @@ export function App() {
             />
           ))}
         </List>
-        <Install chosen={chosen} />
+        <Install chosen={chosen} stations={packed} />
       </section>
       </div>
 
       <Guide />
+      {tuning && <Tuner stations={stations ?? COMES_WITH} change={setStations} close={tuned} />}
     </main>
   );
 }
@@ -197,9 +218,11 @@ interface RowProps {
   app: AppManifest;
   chosen: ReadonlySet<string>;
   choose: (id: string, on: boolean) => void;
+  /** Opens what there is to choose in it. */
+  tune?: () => void;
 }
 
-function AppRow({ app, chosen, choose }: RowProps) {
+function AppRow({ app, chosen, choose, tune }: RowProps) {
   const input = useRef<HTMLInputElement>(null);
   const on = chosen.has(app.id);
   const fix = on ? missing(app, chosen) : undefined;
@@ -231,6 +254,7 @@ function AppRow({ app, chosen, choose }: RowProps) {
               </div>
             )}
           </div>
+          {tune && <Button className="app-tune" label="Choose stations" size="sm" variant="secondary" onClick={tune} />}
           {facts.length > 0 && <p className="app-about">{facts.join(" ")}</p>}
         </>
       }

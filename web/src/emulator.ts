@@ -13,6 +13,8 @@ interface Exports {
   knob_install(apps: number): void;
   knob_open(app: number): void;
   knob_calm(on: boolean): void;
+  knob_list(): number;
+  knob_stations(): void;
   knob_view(): number;
   knob_scene(name: number, ms: number): number;
 }
@@ -106,6 +108,12 @@ export class Emulator {
 
   install(modules: number) {
     this.knob.knob_install(modules);
+  }
+
+  /** As `pack` in `stations.ts` made them. */
+  stations(list: Uint8Array) {
+    new Uint8Array(this.knob.memory.buffer, this.knob.knob_list(), list.length).set(list);
+    this.knob.knob_stations();
   }
 
   open(app: number) {

@@ -118,6 +118,8 @@ The knob has two chips on one USB-C socket, and the way up of the plug decides w
 
 An install writes our bootloader, the partitions, the firmware into the first slot, and the chosen apps as text into the sector at `0xfef000`: `apps=radio,sonos,timer`, and settings such as `spotify.client_id=…`. The record of which slot starts goes last. A knob that already has this layout keeps its Wi-Fi and sign-ins.
 
+The radio comes with twelve stations. Someone who chooses others gets a list at `0xf00000`: names, addresses and colors in the first 8 KB, then the logos, already in the size and format the screen takes (`crates/shell/src/stations.rs` and `web/src/stations.ts`). The page finds stations in [Radio Browser](https://www.radio-browser.info), an open directory, and only offers what speakers play without HLS. A station that moves has to be chosen again.
+
 Without a computer, the knob does it with a phone.
 
 ### First start on the knob
