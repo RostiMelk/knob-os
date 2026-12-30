@@ -12,11 +12,10 @@ pub enum Sound {
     Stream,
     Wind,
     Fire,
-    Noise,
 }
 
 impl Sound {
-    pub const ALL: [Sound; 7] = [Sound::Rain, Sound::Waves, Sound::Surf, Sound::Stream, Sound::Wind, Sound::Fire, Sound::Noise];
+    pub const ALL: [Sound; 6] = [Sound::Rain, Sound::Waves, Sound::Surf, Sound::Stream, Sound::Wind, Sound::Fire];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -26,7 +25,6 @@ impl Sound {
             Sound::Stream => "Stream",
             Sound::Wind => "Wind",
             Sound::Fire => "Fireplace",
-            Sound::Noise => "Brown noise",
         }
     }
 
@@ -39,7 +37,6 @@ impl Sound {
             Sound::Stream => "stream",
             Sound::Wind => "wind",
             Sound::Fire => "fire",
-            Sound::Noise => "noise",
         }
     }
 

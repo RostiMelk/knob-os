@@ -31,7 +31,6 @@ SOUNDS = {
     "stream": ("aporee_57001_65198/RiverLowtherstereo.WAV", 0.2, 6, 1),
     "wind": ("aporee_34703_39899/CapsPloumanachwindonthrees.wav", 25, 8, 0.4),
     "fire": ("aporee_48276_54907/fireplaceforest.wav", 22, 6, 0.5),
-    "noise": None,
 }
 
 
@@ -47,16 +46,6 @@ def recording(source, start, long):
     raw = run(["-v", "error", "-ss", str(start), "-t", str(long / RATE), "-i", source, "-af", "highpass=f=35,highpass=f=35",
                "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"]).stdout
     return np.frombuffer(raw, np.float32).reshape(-1, 2).astype(np.float64)
-
-
-def noise():
-    """Brown noise, a little different in each ear. It goes round by itself."""
-    hertz = np.fft.rfftfreq(LONG, 1 / RATE)
-    size = np.where(hertz > 25, 1 / np.maximum(hertz, 25), 0)
-    random = np.random.default_rng(7)
-    both, one, other = (np.fft.irfft(size * np.exp(2j * np.pi * random.random(len(hertz))), LONG) for _ in range(3))
-    x = np.stack([both + 0.6 * one, both + 0.6 * other], 1)
-    return x / x.std()
 
 
 def level(x, over):
@@ -121,7 +110,6 @@ def finished(x):
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or SOUNDS:
-        how = SOUNDS[name]
-        x = rounded(ARCHIVE + how[0], *how[1:]) if how else noise()
-        (HERE / f"{name}.mp3").write_bytes(frames(finished(x)))
+        where, *how = SOUNDS[name]
+        (HERE / f"{name}.mp3").write_bytes(frames(finished(rounded(ARCHIVE + where, *how))))
         print(name)
