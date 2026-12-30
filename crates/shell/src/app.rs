@@ -118,6 +118,33 @@ impl Module {
     }
 }
 
+/// Every app there is, in the order someone put them.
+pub type Lineup = [Module; Module::ALL.len()];
+
+/// From `radio,sonos,timer`, as kept in flash. Apps that are new since then come
+/// after the one they'd come after otherwise.
+pub fn lineup(ids: &str) -> Lineup {
+    let mut all = Module::ALL;
+    let mut n = 0;
+    for m in ids.split(',').filter_map(|id| Module::ALL.into_iter().find(|m| m.manifest().id == id)) {
+        if !all[..n].contains(&m) {
+            all[n] = m;
+            n += 1;
+        }
+    }
+    let mut before = None;
+    for m in Module::ALL {
+        if !all[..n].contains(&m) {
+            let at = before.and_then(|b| all[..n].iter().position(|m| *m == b)).map_or(0, |i| i + 1);
+            all.copy_within(at..n, at + 1);
+            all[at] = m;
+            n += 1;
+        }
+        before = Some(m);
+    }
+    all
+}
+
 /// A set of installed apps. Every knob runs the same image, and this says
 /// which parts of it are switched on. System apps always are; without
 /// Settings a knob couldn't be rescued.
@@ -166,6 +193,7 @@ impl Modules {
         Modules(self.0 & SCREENS)
     }
 
+    /// The first one before anyone has moved any.
     pub const fn first(self) -> Module {
         Module::ALL[self.shown().0.trailing_zeros() as usize]
     }

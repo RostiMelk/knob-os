@@ -7,7 +7,7 @@ use core::ops::RangeInclusive;
 
 use embassy_time::{Duration, with_timeout};
 use shell::alarms::{Alarm, Days, Set};
-use shell::{Event, Module, Preferences, Station, Watch};
+use shell::{Event, Module, Preferences, Station, Watch, lineup};
 
 use crate::link::{preferred, tell};
 use crate::{Key, Memory};
@@ -26,6 +26,7 @@ pub fn read(memory: &impl Memory, stations: &[Station]) -> Preferences {
         watch: memory.get(Key::Watch).and_then(|name| Watch::ALL.into_iter().find(|w| w.name() == name)).unwrap_or(usual.watch),
         rest: memory.get(Key::Rest).and_then(|v| v.parse().ok()).filter(|v| Preferences::RESTS.contains(v)).unwrap_or(usual.rest),
         app: memory.get(Key::App).and_then(|id| Module::ALL.into_iter().find(|m| m.manifest().id == id)),
+        order: lineup(&memory.get(Key::Order).unwrap_or_default()),
         // By name, as the list can change with an update.
         station: memory
             .get(Key::Station)
@@ -59,6 +60,7 @@ pub fn save(memory: &impl Memory, preferences: Preferences, stations: &[Station]
     if let Some(app) = preferences.app {
         memory.set(Key::App, app.manifest().id);
     }
+    memory.set(Key::Order, &preferences.order.map(|m| m.manifest().id).join(","));
     if let Some(station) = stations.get(preferences.station as usize) {
         memory.set(Key::Station, station.name);
     }

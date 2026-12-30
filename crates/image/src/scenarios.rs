@@ -368,6 +368,12 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (800, PRESS), (1000, DRAG_UP), (1010, Up), (3500, PRESS), (3640, DRAG_UP), (3650, Up)],
         ..BASE
     },
+    // Picks an app up, takes it past others and to the end, and puts it down.
+    Scenario {
+        name: "launcher-move", ms: 4200, from: 700, shots: &[1000, 1300, 1400, 1450, 1500, 1800, 2700, 4100],
+        input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (700, PRESS), (1200, Up), (1350, RIGHT), (1900, RIGHT), (2000, RIGHT), (2100, SPIN), (3000, LEFT), (3400, PRESS), (3460, Up)],
+        ..BASE
+    },
     // Woken with a tap, it's all apps again.
     Scenario {
         name: "clock-home", ms: 2800, from: 700, shots: &[1550, 1600, 1650, 1700, 1800, 2700],

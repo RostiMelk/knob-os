@@ -24,7 +24,7 @@ Needs Node, and Rust with `rustup target add wasm32-unknown-unknown`.
 ./build-web.sh && open target/web/index.html
 ```
 
-Scroll to turn and click to tap. Swipe up for all apps and once more for the clock, down for a timer, and hold for the assistant.
+Scroll to turn and click to tap. Swipe up for all apps, where holding one moves it, and once more for the clock, down for a timer, and hold for the assistant.
 
 ## Build the firmware
 

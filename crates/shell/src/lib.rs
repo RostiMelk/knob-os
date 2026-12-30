@@ -41,7 +41,7 @@ use gfx::mix;
 use gfx::{List, Rect, W, Zoom, rgb};
 
 use anim::{Spring, Step, fade};
-pub use app::{MODULES, Module, Modules};
+pub use app::{Lineup, MODULES, Module, Modules, lineup};
 use app::{Apps, Role, Stays};
 pub use assets::{THUMB, TILE};
 use drawer::Drawer;
@@ -103,6 +103,8 @@ const DIM_SHARE: f32 = 0.5;
 const DEAF_MS: u32 = 500;
 /// A flick this fast counts however short it is, in px per second.
 const FLICK: f32 = 300.0;
+/// How far a finger drags an app for it to move one place, in px.
+const CARRY: i32 = 70;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Grip {
@@ -122,6 +124,8 @@ enum Grip {
     Home,
     /// Held long enough for the assistant.
     Held,
+    /// Moving an app in the launcher. How many places so far.
+    Carry(i32),
 }
 
 /// A finger and what it has hold of.
@@ -241,7 +245,8 @@ impl Shell {
         self.services.modules = modules;
         self.timer.close();
         if !modules.has(self.front) {
-            self.go(modules.first(), false);
+            let first = self.services.apps().next().unwrap_or(modules.first());
+            self.go(first, false);
         }
     }
 
@@ -440,6 +445,8 @@ impl Shell {
             let sideways = dx.abs() > dy.abs();
             hand.grip = if self.services.ring.is_some() {
                 Grip::Loose
+            } else if self.launcher.carries() {
+                Grip::Carry(0)
             } else if self.sheet.page().is_some() {
                 if sideways { Grip::Loose } else { Grip::Sheet }
             } else if self.timer.drawer.is_open() || !sideways && dy > 0 && self.launcher.is_gone() && can_time {
@@ -476,6 +483,11 @@ impl Shell {
             Grip::Sheet => self.sheet.pull(dy, &self.services),
             Grip::Timer => self.timer.drawer.pull(dy),
             Grip::Launcher => self.launcher.drag(dx),
+            Grip::Carry(so_far) => {
+                let places = dx / CARRY;
+                hand.grip = Grip::Carry(places);
+                self.launcher.turn(places - so_far, &mut self.services);
+            }
             Grip::App => {
                 self.apps.get(self.front).drag(dx, &mut self.services);
             }
@@ -507,6 +519,9 @@ impl Shell {
                 }
             }
             Grip::Held => {}
+            // Only just picked up, it waits for a turn.
+            Grip::Carry(_) if touch.still && !turned => {}
+            Grip::Carry(_) => self.launcher.put_down(),
             _ => {
                 let (vx, vy) = touch.speed(self.now);
                 self.let_go(grip, vx, vy);
@@ -537,7 +552,9 @@ impl Shell {
 
     fn tap(&mut self, x: i32, y: i32) {
         let bar = self.apps.get(self.front).bar_at(&self.services);
-        if self.launcher.is_open() {
+        if self.launcher.carries() {
+            self.launcher.put_down();
+        } else if self.launcher.is_open() {
             if let Some(app) = self.launcher.tap(x, y, &mut self.services) {
                 self.open(app);
             }
@@ -568,13 +585,21 @@ impl Shell {
             && hand.grip == Grip::Undecided
             && hand.touch.held(now)
             && !self.services.ring.is_some()
-            && let Some(app) = self.services.modules.acting_as(Role::Assistant)
-            && self.front != app
+            && !self.launcher.carries()
         {
-            hand.grip = Grip::Held;
-            self.press.to = 0.0;
-            self.services.act(Haptic::Bump);
-            self.open(app);
+            if self.launcher.is_open() {
+                hand.grip = Grip::Carry(0);
+                self.press.to = 0.0;
+                let (x, y) = hand.touch.at;
+                self.launcher.pick_up(x, y, &mut self.services);
+            } else if let Some(app) = self.services.modules.acting_as(Role::Assistant)
+                && self.front != app
+            {
+                hand.grip = Grip::Held;
+                self.press.to = 0.0;
+                self.services.act(Haptic::Bump);
+                self.open(app);
+            }
         }
 
         let rang = self.services.ring.is_some();

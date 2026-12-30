@@ -188,6 +188,7 @@ The screen doesn't wait for any of it: the network gets the other core.
 The person this is for likes how the LVGL radio works day to day, so that's what a knob does when left alone:
 
 - **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after a minute without a touch. "Idle after" in Settings makes it 15 seconds to 10 minutes, though never less than a minute if something is paused. A running timer shows instead.
+- **Holding the app in the middle of all apps** picks it up. A turn or a drag moves it, and a tap puts it down. The knob keeps the order. An app that's new gets the place its manifest asks for, right after the app it would follow.
 - **A swipe up from all apps** shows the clock right away. It then stays, even over music that's playing, until a tap or until something new starts.
 - **The weather moves.** Two layers of clouds drift at their own speed, faster in more wind, in front of the sun or the moon. Stars twinkle, rain and snow fall, thunder flashes. With less motion in Settings it keeps still.
 - **There are five clocks**, chosen in Settings. Quarters is the one the radio has. Track, Sunburst and Contour take after Apple's faces, and Photo shows one of their own.

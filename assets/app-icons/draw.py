@@ -40,9 +40,13 @@ def wedge(x,y,r,a0,a1,round_=0):
     th=(np.degrees(np.arctan2(X-x,y-Y))-a0)%360; span=a1-a0; rr=np.hypot(X-x,Y-y)
     side=np.where(th<span,-np.minimum(np.radians(np.minimum(th,span-th)),1.5),np.radians(np.minimum(th-span,360-th)).clip(0,1.5))
     return np.maximum(rr-r,rr*np.sin(side))
-def gear(x,y,r,teeth,depth):
-    th=np.arctan2(Y-y,X-x)*teeth; wave=np.tanh(2.2*np.cos(th))/np.tanh(2.2)
-    return (np.hypot(X-x,Y-y)-(r-depth/2+wave*depth/2))*.9
+def gear(x,y,r,teeth,wide,depth,k):
+    """`wide` is a tooth at its foot; `k` softens where it grows out."""
+    a=np.arctan2(Y-y,X-x); step=2*np.pi/teeth; a=(a+step/2)%step-step/2
+    rr=np.hypot(X-x,Y-y); u,v=rr*np.cos(a),rr*np.sin(a); half=depth*.75; rnd=16
+    qx=np.abs(u-r+half)-half+rnd; qy=np.abs(v)-wide/2+(u-r+depth)*.16+rnd
+    tooth=np.hypot(np.maximum(qx,0),np.maximum(qy,0))+np.minimum(np.maximum(qx,qy),0)-rnd
+    return soft(rr-(r-depth),tooth,k)
 SQ=lambda inset=0: ((np.abs((X-512)/(512-inset))**5+np.abs((Y-512)/(512-inset))**5)**.2-1)*(512-inset)
 # drawing
 def blur(a,r):
@@ -219,15 +223,14 @@ def assistant():
         i.glass(d,c,a=(.0,.0),frost=0,bend=0,shade=0,rim=.75)
     return i
 def settings():
-    # The very thing it's on, from above.
-    i=Icon('5b5c63','2c2d32')
-    i.glass(gear(512,512,404,44,34),'c9cad0','7d7e86',a=(1,1),shadow='000000',shade=.6,drop=30,rim=.4)
+    i=Icon('6a6b73','303137')
+    ring=cut(gear(512,512,412,16,96,60,16),circle(512,512,262))
+    spokes=union(*[line(512,512,512+290*np.sin(t),512-290*np.cos(t),64) for t in (0,2*np.pi/3,4*np.pi/3)])
+    d=cut(soft(soft(ring,spokes,40),circle(512,512,96),40),circle(512,512,44)); m=cover(d)[...,None]
     turn=np.arctan2(X-512,512-Y); brushed=.5+.5*np.cos(2*(turn-.75))
-    d=circle(512,512,338); m=cover(d)[...,None]
-    i.over(blur(cover(circle(512,518,344)),10)*.35,hexc('000000'))
+    i.over(blur(np.roll(cover(d),int(24/U),0),22)*.55,hexc('000000'))
     metal=(.75+.23*brushed)[...,None]*np.array([.985,.99,1.0],np.float32)
     i.px=i.px*(1-m)+metal*m; i.glass(d,'ffffff',a=(0,0),frost=0,bend=0,shade=0,rim=.9)
-    i.glass(line(512,236,512,336,46),'ff8a3a','ff5a00',a=(1,1),shade=.2,shadow='000000',drop=4,rim=.5)
     return i
 APPS=(radio,sonos,spotify,podcasts,ambiance,timer,alarm,lights,departures,assistant,settings)
 

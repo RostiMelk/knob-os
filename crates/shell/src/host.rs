@@ -7,7 +7,7 @@ use gfx::{Code, Image};
 pub use sky::Sky;
 
 use crate::alarms::{MOST_ALARMS, Set};
-use crate::app::Module;
+use crate::app::{Lineup, Module};
 use crate::sounds::Sound;
 use crate::stations::Station;
 
@@ -483,6 +483,7 @@ pub struct Preferences {
     pub rest: u16,
     /// Whose music was on.
     pub app: Option<Module>,
+    pub order: Lineup,
     pub station: u8,
     /// How long the timer was.
     pub minutes: u8,
@@ -491,5 +492,5 @@ pub struct Preferences {
 
 impl Preferences {
     pub const RESTS: [u16; 6] = [15, 30, 60, 120, 300, 600];
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, rest: 60, app: None, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, rest: 60, app: None, order: Module::ALL, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
 }

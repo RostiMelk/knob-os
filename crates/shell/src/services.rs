@@ -308,6 +308,21 @@ impl Services {
         }
     }
 
+    /// Those with a screen, in their order.
+    pub fn apps(&self) -> impl Iterator<Item = Module> {
+        let shown = self.modules.shown();
+        self.preferences.order.into_iter().filter(move |m| shown.has(*m))
+    }
+
+    /// Changes places with the app `by` further on. Says whether there is one.
+    pub fn move_app(&mut self, app: Module, by: i32) -> bool {
+        let at = self.apps().position(|m| m == app).unwrap_or(0) as i32 + by;
+        let Some(other) = usize::try_from(at).ok().and_then(|at| self.apps().nth(at)) else { return false };
+        let order = self.preferences.order.map(|m| if m == app { other } else if m == other { app } else { m });
+        self.prefer(Preferences { order, ..self.preferences });
+        true
+    }
+
     /// The app for what's on, or paused.
     pub fn music_app(&self) -> Option<Module> {
         self.modules.showing(match self.playback.source {

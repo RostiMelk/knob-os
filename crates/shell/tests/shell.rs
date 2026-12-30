@@ -189,6 +189,76 @@ fn an_app_can_be_pulled_up_and_put_back() {
     assert_eq!((h.shell.front(), h.shell.view()), (Module::Radio, shell::View::App));
 }
 
+fn order(h: &Hand) -> Vec<&'static str> {
+    h.shell.services.apps().map(|m| m.manifest().id).collect()
+}
+
+#[test]
+fn an_app_is_picked_up_moved_and_put_down() {
+    let mut h = Hand::new("radio,spotify,timer");
+    assert_eq!(order(&h), ["radio", "spotify", "timer", "settings"]);
+    h.all_apps();
+    h.hold();
+    assert!(says(&mut h, "Turn to move it"));
+    h.shell.input(Input::Turn(2));
+    h.wait(400);
+    assert_eq!(order(&h), ["spotify", "timer", "radio", "settings"]);
+    h.shell.input(Input::Turn(9));
+    h.wait(400);
+    assert_eq!(order(&h), ["spotify", "timer", "settings", "radio"], "no further than the end");
+    let kept = std::iter::from_fn(|| h.shell.services.take_action()).filter_map(|a| if let Action::Prefer(p) = a { Some(p.order) } else { None }).last();
+    assert_eq!(kept, Some(h.shell.services.preferences.order));
+    h.tap();
+    assert_eq!(h.shell.view(), View::Launcher, "that only puts it down");
+    h.shell.input(Input::Turn(-1));
+    h.wait(400);
+    assert!(says(&mut h, "Settings"));
+    assert_eq!(order(&h), ["spotify", "timer", "settings", "radio"]);
+}
+
+#[test]
+fn an_app_can_be_dragged_to_its_place_too() {
+    let mut h = Hand::new("radio,spotify,timer");
+    h.all_apps();
+    h.shell.input(Input::Down { x: 180, y: 160 });
+    h.wait(600);
+    for x in (180..260).step_by(10) {
+        h.shell.input(Input::Move { x, y: 160 });
+        h.wait(16);
+    }
+    h.shell.input(Input::Up);
+    h.wait(400);
+    assert_eq!(order(&h), ["spotify", "radio", "timer", "settings"]);
+    assert!(!says(&mut h, "Turn to move it"));
+    h.tap();
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio));
+}
+
+#[test]
+fn an_app_left_in_the_air_comes_down_by_itself() {
+    let mut h = Hand::new("radio,spotify,timer,assistant");
+    h.shell.event(Event::Time(LUNCH));
+    h.all_apps();
+    h.hold();
+    h.wait(61_000);
+    assert_eq!(h.shell.view(), View::Idle);
+    h.tap();
+    h.shell.input(Input::Turn(1));
+    h.wait(400);
+    assert_eq!(order(&h)[0], "radio");
+}
+
+#[test]
+fn apps_that_are_new_go_where_they_would_be() {
+    let ids = |text| shell::lineup(text).map(|m| m.manifest().id);
+    assert_eq!(shell::lineup(""), Module::ALL);
+    let all = ids("settings,spotify,nonsense,radio,spotify");
+    assert_eq!(all[..2], ["settings", "spotify"]);
+    let after = |a: &str| all[all.iter().position(|m| *m == a).unwrap() + 1];
+    assert_eq!((after("spotify"), after("radio")), ("podcasts", "sonos"));
+    assert_eq!(all.len(), std::collections::BTreeSet::from(all).len());
+}
+
 #[test]
 fn pulling_down_puts_the_app_back_from_all_apps() {
     let mut h = Hand::new("radio,sonos,spotify,timer");

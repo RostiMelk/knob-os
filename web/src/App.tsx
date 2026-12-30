@@ -106,6 +106,7 @@ export function App() {
         if (view === "idle") return ["Tap to go back to the app", "tap"];
         return ["Tap to choose or play", "tap"];
       case "Hold":
+        if (view === "launcher") return ["Hold an app, then turn to move it", "hold"];
         if (!chosen.has(HOLDS.id)) return [`Hold for the ${HOLDS.name.toLowerCase()}, once it's installed`];
         return [`Hold for the ${HOLDS.name.toLowerCase()}`, "hold"];
       case "Swipe":

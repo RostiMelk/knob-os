@@ -1,7 +1,7 @@
 use gfx::{H, Image, List, W, Zoom};
 
 use crate::anim::{Spring, Step, lerp, stretch};
-use crate::app::{MODULES, Module, Modules};
+use crate::app::{MODULES, Module};
 use crate::assets::TILE;
 use crate::host::Haptic;
 use crate::services::Services;
@@ -19,6 +19,8 @@ const PULL: f32 = (H - TILE) as f32 / 2.0;
 const HOP: f32 = 5.0;
 /// How far up the row goes to make way for the clock, in px.
 const LIFT: f32 = 110.0;
+/// How much larger an app is that's picked up, in presses of a finger.
+const RAISE: f32 = 3.0;
 
 /// Every app in a row, turned past like stations. The one in front isn't
 /// covered by it: it shrinks until it's its own icon, with a finger or without.
@@ -32,11 +34,18 @@ pub struct Launcher {
     /// `away` when a finger took hold of it.
     grabbed: f32,
     row: Carousel,
+    /// Someone picked up the app in the middle, to put it elsewhere.
+    carried: Option<Module>,
+    /// How far that has come off the others.
+    raised: Spring,
 }
 
-fn nth(modules: Modules, i: i32) -> Module {
-    let n = modules.count() as i32;
-    modules.iter().nth(i.rem_euclid(n) as usize).unwrap_or(modules.first())
+fn count(s: &Services) -> i32 {
+    s.modules.shown().count() as i32
+}
+
+fn nth(s: &Services, i: i32) -> Module {
+    s.apps().nth(i.rem_euclid(count(s)) as usize).unwrap_or(s.modules.first())
 }
 
 /// How far `at` is from `from` to `to`, 0 before and 1 after.
@@ -54,7 +63,7 @@ pub struct Card {
 
 impl Launcher {
     pub const fn new() -> Launcher {
-        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), lift: Spring::new(0.0, 26.0), grabbed: 0.0, row: Carousel::new() }
+        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), lift: Spring::new(0.0, 26.0), grabbed: 0.0, row: Carousel::new(), carried: None, raised: Spring::new(0.0, 26.0) }
     }
 
     pub fn is_open(&self) -> bool {
@@ -79,7 +88,7 @@ impl Launcher {
     /// Puts an app in the middle, unless the row is in use already.
     fn line_up(&mut self, app: Module, s: &Services) {
         if self.is_gone() {
-            let at = s.modules.shown().iter().position(|m| m == app).unwrap_or(0);
+            let at = s.apps().position(|m| m == app).unwrap_or(0);
             self.row.jump(at as i32);
         }
     }
@@ -87,6 +96,27 @@ impl Launcher {
     pub fn close(&mut self) {
         self.away.to = 0.0;
         self.away.rate = 24.0;
+        self.put_down();
+    }
+
+    pub fn carries(&self) -> bool {
+        self.carried.is_some()
+    }
+
+    /// Picks up the app at `x` and `y`, if that's the one in the middle.
+    pub fn pick_up(&mut self, x: i32, y: i32, s: &mut Services) {
+        if self.away.at < 0.95 || count(s) < 2 || stage::beside(x, y).is_some() {
+            return;
+        }
+        self.row.jump(self.row.points_at().rem_euclid(count(s)));
+        self.carried = Some(self.selected(s));
+        self.raised.to = 1.0;
+        s.act(Haptic::Bump);
+    }
+
+    pub fn put_down(&mut self) {
+        self.carried = None;
+        self.raised.to = 0.0;
     }
 
     /// Without the way back.
@@ -94,6 +124,8 @@ impl Launcher {
         self.away.jump(0.0);
         self.aside.jump(0.0);
         self.lift.jump(0.0);
+        self.put_down();
+        self.raised.jump(0.0);
     }
 
     /// Comes down from where it goes up and away, with `app` in the middle.
@@ -150,6 +182,15 @@ impl Launcher {
     }
 
     pub fn turn(&mut self, by: i32, s: &mut Services) {
+        if let Some(app) = self.carried {
+            for _ in 0..by.abs() {
+                if s.move_app(app, by.signum()) {
+                    self.row.by(by.signum());
+                    s.act(Haptic::Tick);
+                }
+            }
+            return;
+        }
         let before = self.row.points_at();
         self.row.by(by);
         self.stay(s);
@@ -169,14 +210,14 @@ impl Launcher {
 
     /// Two apps don't go round: the other one would be on both sides.
     fn stay(&mut self, s: &Services) {
-        let count = s.modules.shown().count() as i32;
+        let count = count(s);
         if count < 3 {
             self.row.at.to = self.row.at.to.clamp(0.0, count as f32 - 1.0);
         }
     }
 
     pub fn selected(&self, s: &Services) -> Module {
-        nth(s.modules.shown(), self.row.points_at())
+        nth(s, self.row.points_at())
     }
 
     /// The app to open. A tap on a neighbor brings that to the middle first.
@@ -191,21 +232,21 @@ impl Launcher {
     }
 
     pub fn tick(&mut self, by: Step, s: &Services) -> bool {
-        let busy = self.away.step(by) | self.aside.step(by) | self.lift.step(by) | (!self.is_gone() && self.row.step(by));
+        let busy = self.away.step(by) | self.aside.step(by) | self.lift.step(by) | self.raised.step(by) | (!self.is_gone() && self.row.step(by));
         if self.lift.to == 1.0 && self.lift.at > 0.95 {
             self.vanish();
         }
         if !busy && self.is_open() && !self.row.held() {
             // Unwind whole laps while nothing moves.
-            self.row.jump(self.row.points_at().rem_euclid(s.modules.shown().count() as i32));
+            self.row.jump(self.row.points_at().rem_euclid(count(s)));
         }
         busy
     }
 
     /// Where `front` sits in the row, counted from the middle.
     fn place(&self, front: Module, s: &Services) -> f32 {
-        let n = s.modules.shown().count() as f32;
-        let at = s.modules.shown().iter().position(|m| m == front).unwrap_or(0) as f32;
+        let n = count(s) as f32;
+        let at = s.apps().position(|m| m == front).unwrap_or(0) as f32;
         let off = at - self.row.at.at;
         // The nearest of all its places, as the row goes round.
         if n < 3.0 { off } else { off - ((off / n + 1000.5) as i32 - 1000) as f32 * n }
@@ -233,21 +274,27 @@ impl Launcher {
 
     /// Everything but the app on its way.
     pub fn draw(&self, l: &mut List, s: &Services, front: Module, status: &str) {
-        let count = s.modules.shown().count() as i32;
+        let count = count(s);
         let t = self.away();
         let others = part(t, 0.6, 1.0);
         let on_its_way = self.card(front, s).is_some();
         let icon = |i: i32| -> Option<Image> {
-            let app = nth(s.modules.shown(), i);
+            let app = nth(s, i);
             let seen = (count > 2 || (0..count).contains(&i)) && !(on_its_way && app == front);
             seen.then(|| app.icon())
         };
         // The press that opened it isn't meant for the app in the middle.
-        let press = if t == 1.0 { s.press } else { 0.0 };
+        let press = if t == 1.0 { s.press } else { 0.0 } - RAISE * self.raised.at;
         let there = 1.0 - self.lift();
         l.offset.1 = (-LIFT * self.lift()) as i32;
         l.alpha = (others * there * 32.0) as u8;
-        stage::tiles(l, self.row.at.at, lerp(FAR, GAP, others), SMALL, press, icon);
+        match self.carried {
+            Some(app) => {
+                self.draw_others(l, s, app);
+                stage::tile(l, press, app.icon());
+            }
+            None => stage::tiles(l, self.row.at.at, lerp(FAR, GAP, others), SMALL, press, icon),
+        }
         l.alpha = (part(t, 0.7, 1.0) * there * 32.0) as u8;
         let p = &s.playback;
         match (p.state, s.system.wifi.as_str()) {
@@ -256,9 +303,34 @@ impl Launcher {
             (_, wifi) => stage::pill(l, assets::WIFI, wifi),
         }
         let app = &MODULES[self.selected(s) as usize];
-        stage::caption(l, app.name, if status.is_empty() { app.tagline } else { status });
+        let about = match status {
+            _ if self.carries() => "Turn to move it",
+            "" => app.tagline,
+            status => status,
+        };
+        stage::caption(l, app.name, about);
         stage::dots(l, count as usize, self.row.points_at().rem_euclid(count) as usize);
         l.alpha = 32;
         l.offset.1 = 0;
+    }
+
+    /// All but the one that's carried. They make room for it, and pass under it
+    /// from one side to the other.
+    fn draw_others(&self, l: &mut List, s: &Services, carried: Module) {
+        let n = count(s) - 1;
+        let at = self.row.at.at;
+        let near = at as i32;
+        for i in near - 2..=near + 2 {
+            if n < 2 && !(0..n).contains(&i) {
+                continue;
+            }
+            let Some(app) = s.apps().filter(|m| *m != carried).nth(i.rem_euclid(n) as usize) else { continue };
+            let from = i as f32 - at;
+            let place = if from <= -1.0 { from } else { (from * 2.0 + 1.0).min(from + 1.0) };
+            let (x, size) = (W as f32 / 2.0 + place * GAP, TILE as f32 * SMALL);
+            if x + size / 2.0 > 0.0 && x - size / 2.0 < W as f32 {
+                l.scaled((x * 16.0) as i32, TILE_Y * 16, (size * 16.0) as i32, app.icon(), 15);
+            }
+        }
     }
 }
