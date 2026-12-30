@@ -145,5 +145,7 @@ pub fn pack(line: i32, mut drawn: Vec<Drawn>) -> Vec<u8> {
             out.push((half(pair.first()) | half(pair.get(1)) << 4) as u8);
         }
     }
+    // The kernel reads whole words.
+    out.extend([0; 8]);
     out
 }

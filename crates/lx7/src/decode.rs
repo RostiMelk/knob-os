@@ -23,7 +23,7 @@ pub enum Op {
     MovS, AbsS, NegS, ConstS, Rfr, Wfr, UnS, OeqS, UeqS, OltS, UltS, OleS, UleS,
     MoveqzS, MovnezS, MovltzS, MovgezS,
     // PIE, 128-bit
-    Vld128ip, Vst128ip, Vldbc16, Vldbc16ip, Ld128usarip, SrcQ,
+    Vld128ip, Vst128ip, Vldbc16, Vldbc16ip, Vldbc32ip, Ld128usarip, SrcQ,
     Andq, Orq, ZeroQ, VmulU16, VmulS16, VaddsS16, VsubsS16, VminS16, Vzip8, Vunzip8, Vzip16,
 }
 

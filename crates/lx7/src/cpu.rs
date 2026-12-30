@@ -791,6 +791,12 @@ impl Cpu {
                 self.set_q(i.r, pie::from16([v; 8]), t.load_use);
                 self.set(i.s, p.wrapping_add(to));
             }
+            Op::Vldbc32ip => {
+                let p = self.a(i.s);
+                let v = u32::from_le_bytes(self.read(pc, p & !3)?);
+                self.set_q(i.r, (0..4).fold(0, |all, lane| all | (v as u128) << (lane * 32)), t.load_use);
+                self.set(i.s, p.wrapping_add(to));
+            }
             Op::SrcQ => {
                 let (lo, hi) = (self.v(i.s), self.v(i.t));
                 let n = self.sar_byte * 8;

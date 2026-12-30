@@ -13,6 +13,12 @@ impl Target<'_> {
         Target { px, rect, stride: rect.w() as usize }
     }
 
+    /// Where that pixel is in `px`, and how far it is to the one below it.
+    #[inline(always)]
+    pub fn place(&self, x: i32, y: i32) -> (usize, usize) {
+        ((y - self.rect.y0) as usize * self.stride + (x - self.rect.x0) as usize, self.stride)
+    }
+
     /// The pixels of row `y` from `x0` to `x1`, screen coordinates.
     #[inline(always)]
     pub fn row(&mut self, y: i32, x0: i32, x1: i32) -> &mut [u16] {

@@ -28,6 +28,9 @@ pub fn decode24(w: u32) -> Option<Insn> {
     if w & 0xcf_000f == 0x85_0004 {
         return i(Op::Vldbc16ip, qu, a, 0, ((w >> 8 & 0x7f) * 2) as i32);
     }
+    if w & 0xcf_000f == 0x82_0004 {
+        return i(Op::Vldbc32ip, qu, a, 0, ((w >> 8 & 0x7f) * 4) as i32);
+    }
     if w & 0xcf_7f0f == 0xcd_7304 {
         return i(Op::Vldbc16, qu, a, 0, 0);
     }

@@ -112,6 +112,72 @@ pub fn blend_pixels(dst: &mut [u16], src: &[u16], a: u32) {
     });
 }
 
+/// How a character gets its color: what the kernel walks through for every
+/// eight pixels, and then `part`, the step rows take, and that of the coverage.
+#[repr(C, align(16))]
+pub struct Ink {
+    #[cfg(target_arch = "xtensa")]
+    walk: [[u16; 8]; 11],
+    #[cfg(target_arch = "xtensa")]
+    steps: [u32; 2],
+    color: u32,
+    part: u32,
+}
+
+impl Ink {
+    pub fn new(color: u16, a: u32) -> Ink {
+        let part = (a * 64 + 15) / 30;
+        #[cfg(target_arch = "xtensa")]
+        let (r, g, b) = (color >> 5 & 0x07c0, color & 0x07e0, color & 0x001f);
+        Ink {
+            #[cfg(target_arch = "xtensa")]
+            walk: [
+                [0; 8],
+                core::array::from_fn(|i| if i & 1 == 0 { 0x0f } else { 0xf0 }),
+                core::array::from_fn(|i| if i & 1 == 0 { part as u16 * 16 } else { part as u16 }),
+                [8; 8], [2; 8], [b; 8], [g; 8], [1; 8], [r; 8], [1024; 8],
+                [0x001f, 0x07e0, 0x07c0, 0, 0, 0, 0, 0],
+            ],
+            #[cfg(target_arch = "xtensa")]
+            steps: [0; 2],
+            color: spread(color),
+            part,
+        }
+    }
+
+    /// Alpha where the coverage is `level`, 0..16.
+    #[inline(always)]
+    pub fn alpha(&self, level: u32) -> u32 {
+        ((level * self.part >> 1) + 8) >> 4
+    }
+}
+
+/// Puts ink on `rows` rows of `w` pixels, the first from `px[at]` on and each
+/// `stride` further. How much is in `coverage`, two pixels to a byte with the
+/// left one low, from pixel `from` of each `pitch` bytes. `px` has to be aligned
+/// to 16 bytes, and there have to be eight bytes after the last of `coverage`.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn ink(px: &mut [u16], at: usize, stride: usize, coverage: &[u8], from: usize, pitch: usize, w: usize, rows: usize, ink: &mut Ink) {
+    if rows == 0 || w == 0 {
+        return;
+    }
+    assert!(at + (rows - 1) * stride + w <= px.len() && (rows - 1) * pitch + (from + w).div_ceil(2) <= coverage.len());
+    #[cfg(target_arch = "xtensa")]
+    {
+        assert!(px.as_ptr() as usize & 15 == 0);
+        ink.steps = [stride as u32 * 2, pitch as u32 * 2];
+        unsafe { knob_ink(px.as_mut_ptr().add(at), coverage.as_ptr(), from, w, rows, ink) };
+    }
+    #[cfg(not(target_arch = "xtensa"))]
+    for y in 0..rows {
+        for (x, p) in px[at + y * stride..][..w].iter_mut().enumerate() {
+            let level = crate::font::level(&coverage[y * pitch..], from + x) as u32;
+            *p = mix_spread(*p, ink.color, ink.alpha(level));
+        }
+    }
+}
+
 /// `dst + src` in each channel, stopping at full.
 #[inline]
 pub fn add_pixels(dst: &mut [u16], src: &[u16]) {
@@ -407,6 +473,7 @@ unsafe extern "C" {
     fn knob_fill(dst: *mut u16, color: *const u16, blocks: usize);
     fn knob_copy(dst: *mut u16, src: *const u16, blocks: usize);
     fn knob_blend_color(dst: *mut u16, color: *const u16, blocks: usize, k: *const [u16; 5]);
+    fn knob_ink(dst: *mut u16, coverage: *const u8, from: usize, w: usize, rows: usize, ink: *mut Ink);
     fn knob_blend_pixels(dst: *mut u16, src: *const u16, blocks: usize, k: *const [u16; 5]);
     fn knob_swap(px: *mut u16, pairs: usize);
     fn knob_add(dst: *mut u16, src: *const u16, blocks: usize, k: *const [u16; 5]);
@@ -558,6 +625,110 @@ knob_blend_color:
     ee.vst.128.ip q0, a2, 16
 1:  retw.n
     .size knob_blend_color, . - knob_blend_color
+
+    .align 4
+    .global knob_ink
+    .type knob_ink, @function
+knob_ink:
+    entry a1, 16
+    addx2 a3, a3, a4
+    movi a8, 160
+    add.n a8, a7, a8
+    ee.vldbc.16.ip q4, a8, 2
+    ee.vldbc.16.ip q5, a8, 2
+    ee.vldbc.16 q6, a8
+1:  // Whole vectors of pixels, from `a8` before the first. `a3` counts in
+    // pixels of coverage: eight to a word.
+    extui a8, a2, 1, 3
+    sub a9, a2, a8
+    sub a9, a9, a8
+    sub a10, a3, a8
+    extui a12, a10, 0, 3
+    slli a12, a12, 2
+    srli a11, a10, 3
+    slli a11, a11, 2
+    l32i a10, a11, 0
+    // Nothing before the first one and after the last.
+    movi.n a4, -1
+    slli a13, a8, 2
+    ssl a13
+    sll a13, a4
+    add.n a15, a8, a5
+    neg a14, a15
+    extui a14, a14, 0, 3
+    slli a14, a14, 2
+    ssr a14
+    srl a14, a4
+    addi.n a15, a15, 7
+    srli a15, a15, 3
+    addi.n a8, a15, -1
+    bnez a8, 2f
+    and a13, a13, a14
+2:  l32i a4, a11, 4
+    addi.n a11, a11, 4
+    ssr a12
+    src a8, a4, a10
+    mov.n a10, a4
+    and a8, a8, a13
+    movi.n a13, -1
+    addi.n a15, a15, -1
+    addi.n a4, a15, -1
+    moveqz a13, a14, a4
+    beqz a8, 3f
+    s32i a8, a7, 0
+    ssai 5
+    ee.vldbc.32.ip q0, a7, 16
+    ee.vld.128.ip q7, a7, 16
+    ee.orq q2, q0, q0
+    ee.vzip.8 q0, q2
+    ee.vld.128.ip q1, a9, 0
+    ee.orq q2, q0, q0
+    ee.vzip.16 q0, q2
+    ee.andq q0, q0, q7
+    ee.vld.128.ip q7, a7, 16
+    ee.vld.128.ip q3, a7, 16
+    ee.vmul.u16 q0, q0, q7
+    ee.vld.128.ip q7, a7, 16
+    ee.vadds.s16 q0, q0, q3
+    ee.vmul.u16 q0, q0, q7
+    ee.vld.128.ip q7, a7, 16
+    ee.andq q2, q1, q4
+    ee.vsubs.s16 q7, q7, q2
+    ee.vmul.s16 q7, q7, q0
+    ee.andq q3, q1, q5
+    ee.vadds.s16 q2, q2, q7
+    ee.vld.128.ip q7, a7, 16
+    ee.andq q2, q2, q4
+    ee.vsubs.s16 q7, q7, q3
+    ee.vmul.s16 q7, q7, q0
+    nop
+    ee.vadds.s16 q3, q3, q7
+    ee.vld.128.ip q7, a7, 16
+    ee.andq q3, q3, q5
+    ee.vmul.u16 q1, q1, q7
+    ee.vld.128.ip q7, a7, 16
+    ee.andq q1, q1, q6
+    ee.vsubs.s16 q7, q7, q1
+    ee.vmul.s16 q7, q7, q0
+    ee.orq q2, q2, q3
+    ee.vadds.s16 q1, q1, q7
+    ee.vld.128.ip q7, a7, 16
+    ee.andq q1, q1, q6
+    ee.vmul.u16 q1, q1, q7
+    addi a7, a7, -80
+    ee.orq q1, q1, q2
+    ee.vst.128.ip q1, a9, 0
+    addi a7, a7, -80
+3:  addi a9, a9, 16
+    bnez a15, 2b
+    l32i a4, a7, 176
+    l32i a8, a7, 180
+    add.n a2, a2, a4
+    add.n a3, a3, a8
+    addi.n a6, a6, -1
+    bnez a6, 1b
+    retw.n
+    .size knob_ink, . - knob_ink
 
     .align 4
     .global knob_blend_pixels

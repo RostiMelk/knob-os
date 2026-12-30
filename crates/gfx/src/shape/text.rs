@@ -1,21 +1,9 @@
 //! Text, at the size of its font and smaller.
 
 use crate::Rect;
-use crate::font::{Font, level};
-use crate::kernels::{blend_color, spread, unspread};
+use crate::font::Font;
+use crate::kernels::{self, Ink, blend_color, mix_spread, spread};
 use crate::tile::Target;
-
-/// Ink for each of the 16 coverage levels, multiplied out once: how much of
-/// what's there stays, and what's added.
-#[inline(never)]
-#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-fn inks(color: u16, a: u32) -> [(u32, u32); 16] {
-    let ink = spread(color);
-    core::array::from_fn(|i| {
-        let k = (i as u32 * a * 2 + 15) / 30;
-        (32 - k, ink * k)
-    })
-}
 
 /// Text at `zoom` of 256, for as long as something shrinks or grows. `x` and
 /// `y` are in 1/16 px.
@@ -26,7 +14,8 @@ pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, 
     if zoom < 16 {
         return;
     }
-    let inks = inks(color, a);
+    let ink = Ink::new(color, a);
+    let alphas = core::array::from_fn(|level| ink.alpha(level as u32));
     // Glyph pixels per screen pixel, 16.16.
     let step = (1 << 24) / zoom;
     let mut pen = 0;
@@ -67,19 +56,22 @@ pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, 
             row[2 + w as usize] = 0;
             let out = t.row(row_y, x0, x1);
             if w >= LARGE {
-                shrink_large(out, &row, from, step, color, a, &inks);
+                shrink_large(out, &row, from, step, color, a, &alphas);
             } else {
-                shrink(out, &row, from, step, &inks);
+                shrink(out, &row, from, step, spread(color), &alphas);
             }
         }
     }
 }
 
+/// Characters this wide are mostly nothing or all ink.
+const LARGE: i32 = 40;
+
 /// The same, with a quick way past eight pixels of nothing or of all ink.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn shrink_large(
-    out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, color: u16, a: u32, inks: &[(u32, u32); 16],
+    out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, color: u16, a: u32, alphas: &[u32; 16],
 ) {
     const FULL: u8 = 15 * 16;
     let mut n = 0;
@@ -92,7 +84,7 @@ fn shrink_large(
         match same {
             Some(r) if r[0] == 0 => {}
             Some(_) => blend_color(&mut out[part.clone()], color, a),
-            None => shrink(&mut out[part.clone()], row, u, step, inks),
+            None => shrink(&mut out[part.clone()], row, u, step, spread(color), alphas),
         }
         u += part.len() as i32 * step;
         n = part.end;
@@ -102,14 +94,13 @@ fn shrink_large(
 /// By itself, so that it all fits in registers.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-fn shrink(out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, inks: &[(u32, u32); 16]) {
+fn shrink(out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, ink: u32, alphas: &[u32; 16]) {
     for p in out {
         // At most a pixel outside the glyph, which is empty.
         let i = (u >> 16) as usize & 255;
         let level = (row[i] as u32 * (16 - (u as u32 >> 12 & 15)) + row[i + 1] as u32 * (u as u32 >> 12 & 15) + 128) >> 8;
         if level > 0 {
-            let (keep, add) = inks[level as usize & 15];
-            *p = unspread((spread(*p) * keep + add) >> 5);
+            *p = mix_spread(*p, ink, alphas[level as usize & 15]);
         }
         u += step;
     }
@@ -119,7 +110,7 @@ fn shrink(out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, inks: &[(
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 #[allow(clippy::too_many_arguments)]
 pub fn draw(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, s: &str, color: u16, a: u32) {
-    let inks = inks(color, a);
+    let mut ink = Ink::new(color, a);
     let mut pen = x * 16;
     for ch in s.chars() {
         let g = font.glyph(ch);
@@ -130,66 +121,14 @@ pub fn draw(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, s: &str, col
         }
         let gy = y + g.y as i32;
         let (w, h) = (g.w as i32, g.h as i32);
-        if gx + w <= area.x0 || w == 0 {
+        let (x0, x1) = (gx.max(area.x0), (gx + w).min(area.x1));
+        let (y0, y1) = (gy.max(area.y0), (gy + h).min(area.y1));
+        if x0 >= x1 || y0 >= y1 {
             continue;
         }
-        let bytes = font.coverage(&g);
         let pitch = (w as usize).div_ceil(2);
-        let (x0, x1) = (gx.max(area.x0), (gx + w).min(area.x1));
-        for row_y in gy.max(area.y0)..(gy + h).min(area.y1) {
-            let src = &bytes[(row_y - gy) as usize * pitch..][..pitch];
-            let row = t.row(row_y, x0, x1);
-            let mut sx = (x0 - gx) as usize;
-            if w >= LARGE {
-                large(row, src, sx, color, a, &inks);
-                continue;
-            }
-            for p in row {
-                let level = level(src, sx);
-                sx += 1;
-                if level != 0 {
-                    let (keep, add) = inks[level];
-                    *p = unspread((spread(*p) * keep + add) >> 5);
-                }
-            }
-        }
-    }
-}
-
-/// Characters this wide are mostly nothing or all ink.
-const LARGE: i32 = 40;
-
-/// A row of one of those from its pixel `sx` on, by the eight where they're
-/// all the same.
-#[inline(never)]
-#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-fn large(row: &mut [u16], src: &[u8], sx: usize, color: u16, a: u32, inks: &[(u32, u32); 16]) {
-    let n = row.len();
-    let eight = |i: usize| {
-        let at = (sx + i) >> 1;
-        let whole = (sx + i) & 1 == 0 && i + 8 <= n;
-        whole.then(|| src[at..at + 4].iter().rev().fold(0, |all, two| all << 8 | *two as u32))
-    };
-    let mut i = 0;
-    while i < n {
-        match eight(i) {
-            Some(0) => i += 8,
-            Some(u32::MAX) => {
-                let from = i;
-                while eight(i) == Some(u32::MAX) {
-                    i += 8;
-                }
-                blend_color(&mut row[from..i], color, a);
-            }
-            some => {
-                let to = if some.is_some() { i + 8 } else { i + 1 };
-                for p in &mut row[i..to] {
-                    let level = level(src, sx + i);
-                    let (keep, add) = inks[level];
-                    *p = unspread((spread(*p) * keep + add) >> 5);
-                    i += 1;
-                }
-            }
-        }
+        let coverage = &font.coverage(&g)[(y0 - gy) as usize * pitch..];
+        let (at, stride) = t.place(x0, y0);
+        kernels::ink(t.px, at, stride, coverage, (x0 - gx) as usize, pitch, (x1 - x0) as usize, (y1 - y0) as usize, &mut ink);
     }
 }
