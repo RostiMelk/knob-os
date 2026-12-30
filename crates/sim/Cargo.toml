@@ -5,10 +5,12 @@ edition = "2024"
 description = "Runs the ESP32-S3 image on an emulated chip and panel, and says how fast it is"
 
 [dependencies]
+demo = { path = "../demo" }
 gfx = { path = "../gfx" }
 image = { path = "../image" }
 lx7 = { path = "../lx7" }
 png = "0.18"
+shell = { path = "../shell" }
 
 [lints]
 workspace = true

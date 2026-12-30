@@ -2,8 +2,9 @@
 
 use gfx::list::{Cmd, Shape};
 use gfx::{List, W};
-use image::Knob;
+use demo::Data;
 use shell::assets::TICKS;
+use shell::{Input, Module, Modules};
 
 /// Between texts there, and between text and the edge of the glass.
 const TIGHT: i32 = 3;
@@ -43,10 +44,11 @@ fn misplaced(l: &List) -> Option<String> {
 #[test]
 fn every_text_has_its_place() {
     for seed in 1..=24u32 {
-        let mut k = Box::new(Knob::new());
+        let mut k = Box::new(image::knob());
         let mut l = Box::new(List::new());
-        k.home.use_data([1, 1, 0, 2, 4, 3][seed as usize % 6]);
-        k.open(seed as usize % 6);
+        let i = seed as usize % 6;
+        let data = [Data::Crowded, Data::Crowded, Data::Normal, Data::Empty, Data::Stranger, Data::New][i];
+        k.host.start(&mut k.shell, data, Modules::ALL, false, Module::ALL[i]);
         let mut dice = seed.wrapping_mul(0x9e37_79b9);
         let mut roll = |n: u32| {
             dice ^= dice << 13;
@@ -63,10 +65,10 @@ fn every_text_has_its_place() {
             trail.push(if turn { (by, 0, 0, 0) } else { (x, y, to.0, to.1) });
             for f in 0..90 {
                 match f {
-                    0 if turn => k.input(0, by, 0),
-                    0 => k.input(1, x, y),
-                    1..=6 if !turn && to != (x, y) => k.input(2, x + (to.0 - x) * f / 6, y + (to.1 - y) * f / 6),
-                    7 if !turn => k.input(3, 0, 0),
+                    0 if turn => k.shell.input(Input::Turn(by)),
+                    0 => k.shell.input(Input::Down { x, y }),
+                    1..=6 if !turn && to != (x, y) => k.shell.input(Input::Move { x: x + (to.0 - x) * f / 6, y: y + (to.1 - y) * f / 6 }),
+                    7 if !turn => k.shell.input(Input::Up),
                     _ => {}
                 }
                 now += 16;

@@ -2,7 +2,7 @@
 name = "image"
 version = "0.1.0"
 edition = "2024"
-description = "The renderer and shell behind a C interface: for the chip, the browser and the simulator"
+description = "The interface in a pretend home, for the simulator and the browser"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["alone"]
 # With nothing around it to say what a panic does.
-alone = ["demo/pictures"]
+alone = []
 
 [dependencies]
 demo = { path = "../demo" }

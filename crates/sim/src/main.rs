@@ -21,12 +21,12 @@ use std::thread;
 use chip::Chip;
 use gfx::{H, Rect, W};
 use image::Knob;
-use image::scenarios::{SCENARIOS, Scenario};
+use image::scenarios::{SCENARIOS, STEP_MS, Scenario};
+use shell::{Input, Module, View};
 
 /// What `shots` drew, by scenario.
 static SHEET: Mutex<Vec<(&str, Vec<Screen>)>> = Mutex::new(vec![]);
 
-const STEP_MS: u32 = 16;
 /// 60 frames a second.
 const BUDGET_US: f64 = 16_667.0;
 
@@ -108,29 +108,22 @@ fn native_frame(k: &mut Knob, now: u32, screen: &mut Screen) {
     }
 }
 
-fn start_chip(s: &Scenario, chip: &mut Chip) {
-    chip.call("knob_data", &[s.data]);
-    chip.call("knob_calm", &[s.calm as u32]);
-    chip.call("knob_modules", &[s.modules]);
-    chip.call("knob_open", &[s.app as u32]);
-}
-
-fn play(s: &Scenario, mut each: impl FnMut(u32, &[(u32, i32, i32)])) {
+fn play(s: &Scenario, mut each: impl FnMut(u32, &[Input])) {
     let mut next = 0;
     for f in 0..s.ms / STEP_MS {
         let mut input = vec![];
-        s.play(f * STEP_MS, &mut next, |hand| input.push(hand));
+        s.play(f * STEP_MS, &mut next, |i| input.push(i));
         each(f * STEP_MS, &input);
     }
 }
 
 fn shots(s: &Scenario) -> Result<String, String> {
-    let (mut k, mut screen) = (Box::new(Knob::new()), Screen::new());
+    let (mut k, mut screen) = (Box::new(image::knob()), Screen::new());
     s.start(&mut k);
     let mut out = vec![];
     let mut frames = vec![];
     play(s, |now, input| {
-        input.iter().for_each(|i| k.input(i.0, i.1, i.2));
+        input.iter().for_each(|i| k.shell.input(*i));
         native_frame(&mut k, s.clock(now), &mut screen);
         if s.shots.iter().any(|t| t / STEP_MS * STEP_MS == now) {
             let path = format!("target/shots/{}-{now}.png", s.name);
@@ -144,12 +137,11 @@ fn shots(s: &Scenario) -> Result<String, String> {
 }
 
 fn check(s: &Scenario) -> Result<String, String> {
-    let mut chip = Chip::load()?;
-    let (mut partial, mut whole) = (Box::new(Knob::new()), Box::new(Knob::new()));
+    let mut chip = Chip::start(s)?;
+    let (mut partial, mut whole) = (Box::new(image::knob()), Box::new(image::knob()));
     let (mut on_chip, mut on_partial, mut on_whole) = (Screen::new(), Screen::new(), Screen::new());
     s.start(&mut partial);
     s.start(&mut whole);
-    start_chip(s, &mut chip);
     let mut wrong = None;
     let mut frames = 0;
     play(s, |now, input| {
@@ -158,8 +150,8 @@ fn check(s: &Scenario) -> Result<String, String> {
         }
         for i in input {
             chip.input(*i);
-            partial.input(i.0, i.1, i.2);
-            whole.input(i.0, i.1, i.2);
+            partial.shell.input(*i);
+            whole.shell.input(*i);
         }
         whole.engine.invalidate();
         native_frame(&mut partial, s.clock(now), &mut on_partial);
@@ -179,8 +171,7 @@ fn check(s: &Scenario) -> Result<String, String> {
 }
 
 fn perf(s: &Scenario) -> Result<String, String> {
-    let mut chip = Chip::load()?;
-    start_chip(s, &mut chip);
+    let mut chip = Chip::start(s)?;
     let mut frames = vec![];
     let mut slow = String::new();
     play(s, |now, input| {
@@ -189,9 +180,9 @@ fn perf(s: &Scenario) -> Result<String, String> {
         // The first frame paints the whole screen from cold caches.
         if now >= s.from {
             if f.us > BUDGET_US {
-                let (view, front) = (chip.call("knob_view", &[]), chip.call("knob_front", &[]));
+                let (view, front) = (View::ALL[chip.call("knob_view", &[]) as usize], Module::ALL[chip.call("knob_front", &[]) as usize]);
                 slow += &format!(
-                    "\n    at {now}: {:.1} ms, {:.1} of it cpu, view {view}, app {front}", f.us / 1000.0, f.cpu_us / 1000.0
+                    "\n    at {now}: {:.1} ms, {:.1} of it cpu, {view:?}, {front:?}", f.us / 1000.0, f.cpu_us / 1000.0
                 );
             }
             frames.push(f);
@@ -215,8 +206,7 @@ fn perf(s: &Scenario) -> Result<String, String> {
 }
 
 fn trace(s: &Scenario) -> Result<String, String> {
-    let mut chip = Chip::load()?;
-    start_chip(s, &mut chip);
+    let mut chip = Chip::start(s)?;
     let mut out = format!("{}\n   at     ms    cpu   wire  tiles  screen\n", s.name);
     play(s, |now, input| {
         input.iter().for_each(|i| chip.input(*i));
@@ -234,8 +224,7 @@ fn trace(s: &Scenario) -> Result<String, String> {
 fn profile(s: &Scenario) -> Result<String, String> {
     let time = |i: usize| std::env::args().nth(i).and_then(|a| a.parse().ok());
     let (from, to) = (time(3).unwrap_or(s.from), time(4).unwrap_or(s.ms));
-    let mut chip = Chip::load()?;
-    start_chip(s, &mut chip);
+    let mut chip = Chip::start(s)?;
     let mut frames = 0u64;
     play(s, |now, input| {
         input.iter().for_each(|i| chip.input(*i));

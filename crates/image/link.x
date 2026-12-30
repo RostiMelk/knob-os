@@ -1,6 +1,7 @@
 /* Lays the image out as ESP-IDF would, so caches see realistic addresses. */
 ENTRY(knob_frame)
-EXTERN(knob_render knob_buffer knob_input knob_busy knob_open knob_modules knob_data knob_calm knob_front knob_view knob_invalidate)
+/* What `sim` calls. */
+EXTERN(knob_start knob_render knob_buffer knob_turn knob_down knob_move knob_up knob_front knob_view)
 MEMORY {
   iram (rwx) : ORIGIN = 0x40374000, LENGTH = 64K
   dram (rw)  : ORIGIN = 0x3fc88000, LENGTH = 320K

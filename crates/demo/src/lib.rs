@@ -3,14 +3,15 @@
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
 use shell::assets::{LIKED_SONGS, STATIONS};
+use shell::knob::Host;
 use shell::gfx::{Code, H, Image, W};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Event, Haptic, Listed, MAX_SONGS, Module, Network, Order, Own, Power, Progress, Seek, Shell,
+    Access, Account, Action, Ask, Clock, Cover, Event, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Power, Progress, Seek, Shell,
     Sky, Source, State, THUMB, TILE, Weather, first_song,
 };
 
 /// What the home has in it. The odd ones are where layouts break.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Data {
     Normal,
     /// The longest names and the most of everything.
@@ -21,6 +22,10 @@ pub enum Data {
     New,
     /// Nobody has signed in to Spotify yet.
     Stranger,
+}
+
+impl Data {
+    pub const ALL: [Data; 5] = [Data::Normal, Data::Crowded, Data::Empty, Data::New, Data::Stranger];
 }
 
 /// "Knob 4F2A", "kobilamoduveta". A test in `house` checks it.
@@ -143,23 +148,14 @@ const KNOWN: &[(u32, Step)] = &[(2200, Step::Joined)];
 struct Aligned<T: ?Sized>(T);
 
 const fn sky(px: &'static Aligned<[u8]>) -> Option<Image> {
-    if px.0.is_empty() { None } else { Some(Image::new(W as u16, H as u16, &px.0)) }
+    Some(Image::new(W as u16, H as u16, &px.0))
 }
 
-#[cfg(feature = "pictures")]
 static DAY: &Aligned<[u8]> = &Aligned(*include_bytes!("../baked/sky_day.565"));
-#[cfg(feature = "pictures")]
 static NIGHT: &Aligned<[u8]> = &Aligned(*include_bytes!("../baked/sky_night.565"));
-#[cfg(not(feature = "pictures"))]
-static DAY: &Aligned<[u8]> = &Aligned([]);
-#[cfg(not(feature = "pictures"))]
-static NIGHT: &Aligned<[u8]> = DAY;
 
-#[cfg(feature = "pictures")]
 static ART: (&Aligned<[u8]>, &Aligned<[u8]>) =
     (&Aligned(*include_bytes!("../baked/covers.565")), &Aligned(*include_bytes!("../baked/thumbs.565")));
-#[cfg(not(feature = "pictures"))]
-static ART: (&Aligned<[u8]>, &Aligned<[u8]>) = (DAY, DAY);
 
 /// Of a song, or a list that goes by its cover.
 fn cover(i: usize) -> Option<Cover> {
@@ -205,8 +201,6 @@ pub struct Home {
     /// Since when, what's to come, and which network it's about, if it has a
     /// name.
     setup: Option<(u32, &'static [(u32, Step)], Option<usize>)>,
-    /// For the motor. Whoever has one takes it.
-    pub haptic: Option<Haptic>,
 }
 
 impl Home {
@@ -222,73 +216,23 @@ impl Home {
             thinking_since: None,
             update_since: None,
             setup: None,
-            haptic: None,
         }
     }
 
-    pub fn use_data(&mut self, kind: u32) {
-        self.data = match kind {
-            1 => Data::Crowded,
-            2 => Data::Empty,
-            3 => Data::New,
-            4 => Data::Stranger,
-            _ => Data::Normal,
-        };
+    /// Call before the first frame.
+    pub fn start(&mut self, shell: &mut Shell, data: Data, apps: Modules, calm: bool, app: Module) {
+        self.data = data;
+        shell.services.preferences.calm = calm;
+        shell.set_modules(apps);
+        self.open(shell, app);
     }
 
-    /// Call before every `Shell::tick`. Says whether something is under way.
-    pub fn tick(&mut self, shell: &mut Shell, now: u32) -> bool {
-        if !self.started {
-            self.started = true;
-            match self.data {
-                Data::Normal | Data::Stranger => {
-                    shell.event(Event::Wifi { name: "Home", bars: 3 });
-                    shell.event(Event::Power(Power::Battery(76)));
-                    shell.event(Event::Rooms(&ROOMS, 1));
-                    shell.event(Event::UpdateReady("0.2.0"));
-                    shell.event(Event::Time(time(13, 9, 36, 1, 30)));
-                    shell.event(Event::Weather(Some(MILD)));
-                }
-                Data::Crowded => {
-                    shell.event(Event::Wifi { name: "The neighbors\u{2019} guest network", bars: 1 });
-                    shell.event(Event::Power(Power::Battery(8)));
-                    shell.event(Event::Rooms(&MANY_ROOMS, 0b111111));
-                    shell.event(Event::UpdateReady("10.20.30-beta.4"));
-                    shell.event(Event::Time(time(22, 47, 5, 2, 28)));
-                    shell.event(Event::Weather(Some(HARSH)));
-                }
-                Data::Empty => {}
-                Data::New => {
-                    shell.event(Event::Setup(Progress::New));
-                    self.setup = Some((now, LOOKING, None));
-                }
-            }
-            shell.event(Event::SignIn(&CODE));
-            match self.data {
-                Data::Normal => self.share(shell, "Ida and Jonas", &LISTS),
-                Data::Crowded => self.share(shell, "Ida and Maximilian Alexander the Third", &MANY_LISTS),
-                Data::Stranger => shell.event(Event::Account(Account::Nobody)),
-                _ => {}
-            }
-            shell.event(Event::Volume(if self.data == Data::Crowded { 100 } else { 24 }));
+    /// Jumps straight to an app, with something for it to show.
+    pub fn open(&mut self, shell: &mut Shell, app: Module) {
+        if app == Module::Spotify && self.data != Data::Stranger {
+            self.play_song(shell);
         }
-        while let Some(a) = shell.services.take_action() {
-            self.perform(a, shell, now);
-        }
-        if self.loading_until.is_some_and(|t| now >= t) {
-            self.loading_until = None;
-            if shell.services.playback.state == State::Loading {
-                shell.event(Event::State(State::Playing));
-            }
-        }
-        self.hear(shell, now);
-        self.step(shell, now);
-        if let Some(t) = self.update_since {
-            let percent = ((now - t) / 60).min(100) as u8;
-            shell.event(Event::Updating(percent));
-        }
-        self.listening_since.is_some() || self.thinking_since.is_some() || self.loading_until.is_some()
-            || self.update_since.is_some() || self.setup.is_some()
+        shell.open(app);
     }
 
     fn step(&mut self, shell: &mut Shell, now: u32) {
@@ -319,10 +263,6 @@ impl Home {
         }
     }
 
-    pub fn signed_in(&self) -> bool {
-        self.data != Data::Stranger
-    }
-
     fn share(&self, shell: &mut Shell, who: &str, lists: &[(u32, Listed)]) {
         shell.event(Event::Account(Account::Someone));
         shell.event(Event::Playlists { who, lists });
@@ -335,7 +275,7 @@ impl Home {
     }
 
     /// Puts a song on, as if from the phone.
-    pub fn play_song(&mut self, shell: &mut Shell) {
+    fn play_song(&mut self, shell: &mut Shell) {
         if matches!(self.data, Data::Empty | Data::New) {
             return;
         }
@@ -354,9 +294,8 @@ impl Home {
             Action::Speakers(order) => self.play(order, shell, now),
             Action::Network(seek) => self.setup = self.seek(seek, now),
             Action::Assistant(ask) => self.talk(ask, shell, now),
-            Action::Haptic(h) => self.haptic = Some(h),
             Action::Update => self.update_since = Some(now),
-            Action::Prefer(_) => {}
+            Action::Prefer(_) | Action::Haptic(_) => {}
         }
     }
 
@@ -473,6 +412,62 @@ impl Home {
             }
             self.talk = (self.talk + 1) % TALKS.len();
         }
+    }
+}
+
+impl Host for Home {
+    fn tick(&mut self, shell: &mut Shell, now: u32) -> bool {
+        if !self.started {
+            self.started = true;
+            match self.data {
+                Data::Normal | Data::Stranger => {
+                    shell.event(Event::Wifi { name: "Home", bars: 3 });
+                    shell.event(Event::Power(Power::Battery(76)));
+                    shell.event(Event::Rooms(&ROOMS, 1));
+                    shell.event(Event::UpdateReady("0.2.0"));
+                    shell.event(Event::Time(time(13, 9, 36, 1, 30)));
+                    shell.event(Event::Weather(Some(MILD)));
+                }
+                Data::Crowded => {
+                    shell.event(Event::Wifi { name: "The neighbors\u{2019} guest network", bars: 1 });
+                    shell.event(Event::Power(Power::Battery(8)));
+                    shell.event(Event::Rooms(&MANY_ROOMS, 0b111111));
+                    shell.event(Event::UpdateReady("10.20.30-beta.4"));
+                    shell.event(Event::Time(time(22, 47, 5, 2, 28)));
+                    shell.event(Event::Weather(Some(HARSH)));
+                }
+                Data::Empty => {}
+                Data::New => {
+                    shell.event(Event::Setup(Progress::New));
+                    self.setup = Some((now, LOOKING, None));
+                }
+            }
+            shell.event(Event::SignIn(&CODE));
+            match self.data {
+                Data::Normal => self.share(shell, "Ida and Jonas", &LISTS),
+                Data::Crowded => self.share(shell, "Ida and Maximilian Alexander the Third", &MANY_LISTS),
+                Data::Stranger => shell.event(Event::Account(Account::Nobody)),
+                _ => {}
+            }
+            shell.event(Event::Volume(if self.data == Data::Crowded { 100 } else { 24 }));
+        }
+        while let Some(a) = shell.services.take_action() {
+            self.perform(a, shell, now);
+        }
+        if self.loading_until.is_some_and(|t| now >= t) {
+            self.loading_until = None;
+            if shell.services.playback.state == State::Loading {
+                shell.event(Event::State(State::Playing));
+            }
+        }
+        self.hear(shell, now);
+        self.step(shell, now);
+        if let Some(t) = self.update_since {
+            let percent = ((now - t) / 60).min(100) as u8;
+            shell.event(Event::Updating(percent));
+        }
+        self.listening_since.is_some() || self.thinking_since.is_some() || self.loading_until.is_some()
+            || self.update_since.is_some() || self.setup.is_some()
     }
 }
 

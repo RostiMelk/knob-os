@@ -1,6 +1,8 @@
 //! Uses the knob by hand, one line at a time, and gives back what it showed.
 
-use image::{Knob, Modules};
+use demo::Data;
+use image::Knob;
+use shell::{Input, Modules};
 
 use crate::{STEP_MS, Screen, native_frame};
 
@@ -22,8 +24,10 @@ steps always give the same result, so to go on, run it again with more of them.
   shot            saves what the screen shows now
   film 400        saves every frame of the next 400 ms side by side
 
-  home crowded    first step only: long names and many rooms; also `home empty`
-  apps radio,timer      first step only: what's installed (Settings always is)
+And before any of those, how it starts:
+
+  home crowded    long names and many rooms; also `empty`, `new` and `stranger`
+  apps radio,timer      what's installed (Settings always is)
 
 Every step but `down` is followed by 32 ms, so add `wait` to see it settle.
 Example: sim play /tmp/me shot turn 2 wait 400 shot tap wait 1500 shot";
@@ -52,7 +56,7 @@ impl Player {
 
     fn down(&mut self, at: (i32, i32)) {
         self.finger = at;
-        self.knob.input(1, at.0, at.1);
+        self.knob.shell.input(Input::Down { x: at.0, y: at.1 });
         self.wait(STEP_MS);
     }
 
@@ -61,13 +65,13 @@ impl Player {
         let steps = (ms / STEP_MS).max(1) as i32;
         for i in 1..=steps {
             self.finger = (from.0 + (to.0 - from.0) * i / steps, from.1 + (to.1 - from.1) * i / steps);
-            self.knob.input(2, self.finger.0, self.finger.1);
+            self.knob.shell.input(Input::Move { x: self.finger.0, y: self.finger.1 });
             self.wait(STEP_MS);
         }
     }
 
     fn up(&mut self) {
-        self.knob.input(3, 0, 0);
+        self.knob.shell.input(Input::Up);
     }
 
     fn path(&mut self, kind: &str) -> String {
@@ -80,7 +84,7 @@ pub fn play(args: &[String]) -> Result<(), String> {
     let [folder, steps @ ..] = args else { return Err(HELP.into()) };
     std::fs::create_dir_all(folder).map_err(|e| format!("{folder}: {e}"))?;
     let mut p = Player {
-        knob: Box::new(Knob::new()),
+        knob: Box::new(image::knob()),
         screen: Screen::new(),
         now: 0,
         finger: (180, 180),
@@ -88,34 +92,27 @@ pub fn play(args: &[String]) -> Result<(), String> {
         saved: 0,
     };
     let words: Vec<&str> = steps.iter().flat_map(|s| s.split_whitespace()).collect();
-    let mut i = 0;
-    let started = |w: &str| !matches!(w, "home" | "apps");
-    let mut fresh = true;
+    let (mut data, mut apps, mut i) = (Data::Normal, Modules::ALL, 0);
+    while let Some((&how, &what)) = words.get(i).zip(words.get(i + 1)) {
+        match how {
+            "home" => {
+                let named = |d: &Data| format!("{d:?}").eq_ignore_ascii_case(what);
+                data = Data::ALL.into_iter().find(named).ok_or(format!("there's no `{what}` home\n\n{HELP}"))?;
+            }
+            "apps" => apps = Modules::from_ids(what),
+            _ => break,
+        }
+        i += 2;
+    }
+    p.knob.host.start(&mut p.knob.shell, data, apps, false, apps.first());
+    p.wait(400);
     while let Some(&word) = words.get(i) {
         i += 1;
         // Only what belongs to this step: the next word may be another step.
         let next = words.get(i).copied();
         let wrong = |what: &str| format!("`{word}` needs {what}\n\n{HELP}");
         let place = |w: Option<&str>| -> Option<Vec<i32>> { w?.split(',').map(|n| n.parse().ok()).collect() };
-        if fresh && started(word) {
-            fresh = false;
-            p.wait(400);
-        }
         match word {
-            "home" => {
-                p.knob.home.use_data(match next {
-                    Some("crowded") => 1,
-                    Some("empty") => 2,
-                    _ => return Err(wrong("crowded or empty")),
-                });
-                i += 1;
-            }
-            "apps" => {
-                let modules = Modules::from_ids(next.ok_or(wrong("names"))?);
-                p.knob.shell.set_modules(modules);
-                p.knob.open(modules.first() as usize);
-                i += 1;
-            }
             "turn" => {
                 let w = next.ok_or(wrong("a number"))?;
                 let (by, times) = w.split_once('x').unwrap_or((w, "1"));
@@ -124,7 +121,7 @@ pub fn play(args: &[String]) -> Result<(), String> {
                     if k > 0 {
                         p.wait(80);
                     }
-                    p.knob.input(0, by, 0);
+                    p.knob.shell.input(Input::Turn(by));
                 }
                 i += 1;
             }

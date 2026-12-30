@@ -1,7 +1,9 @@
 //! The emulated ESP32-S3 with a panel on the end of its SPI bus.
 
 use gfx::Rect;
+use image::scenarios::Scenario;
 use lx7::{Cpu, elf::Elf};
+use shell::Input;
 
 use crate::Screen;
 
@@ -26,22 +28,27 @@ pub struct Chip {
     elf: Elf<'static>,
     frame: u32,
     render: u32,
-    input: u32,
     buffers: [u32; 2],
 }
 
 impl Chip {
-    pub fn load() -> Result<Chip, String> {
+    /// A fresh one, about to play this.
+    pub fn start(s: &Scenario) -> Result<Chip, String> {
+        let mut chip = Chip::load()?;
+        chip.call("knob_start", &[s.data as u32, s.apps().bits(), s.calm as u32, s.app as u32]);
+        Ok(chip)
+    }
+
+    fn load() -> Result<Chip, String> {
         let bytes = std::fs::read("target/image.elf")
             .map_err(|e| format!("target/image.elf: {e}; run ./build-image.sh first"))?;
         let elf = Elf::parse(Box::leak(bytes.into_boxed_slice()))?;
         let find = |n: &str| elf.find(n).ok_or(format!("the image has no {n}"));
-        let (frame, render, input, buffer) =
-            (find("knob_frame")?, find("knob_render")?, find("knob_input")?, find("knob_buffer")?);
+        let (frame, render, buffer) = (find("knob_frame")?, find("knob_render")?, find("knob_buffer")?);
         let mut cpu = Cpu::new(&elf)?;
         let mut at = |i| cpu.call(buffer, &[i], LIMIT).map_err(|f| format!("{f:?}"));
         let buffers = [at(0)?, at(1)?];
-        Ok(Chip { cpu, frame, render, input, buffers, elf })
+        Ok(Chip { cpu, frame, render, buffers, elf })
     }
 
     pub fn call(&mut self, name: &str, args: &[u32]) -> u32 {
@@ -56,8 +63,13 @@ impl Chip {
         (r, (self.cpu.cycles - before) as f64 / MHZ)
     }
 
-    pub fn input(&mut self, i: (u32, i32, i32)) {
-        self.run(self.input, &[i.0, i.1 as u32, i.2 as u32]);
+    pub fn input(&mut self, input: Input) {
+        match input {
+            Input::Turn(by) => self.call("knob_turn", &[by as u32]),
+            Input::Down { x, y } => self.call("knob_down", &[x as u32, y as u32]),
+            Input::Move { x, y } => self.call("knob_move", &[x as u32, y as u32]),
+            Input::Up => self.call("knob_up", &[]),
+        };
     }
 
     /// Two buffers take turns: a tile is drawn while the one before it is

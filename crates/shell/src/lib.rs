@@ -22,6 +22,7 @@ mod color;
 mod drawer;
 mod host;
 mod idle;
+pub mod knob;
 mod launcher;
 pub mod services;
 mod setup;
@@ -68,6 +69,11 @@ pub enum View {
     Setup,
     /// Nothing plays: the clock, the weather or a timer that runs.
     Idle,
+}
+
+impl View {
+    pub const ALL: [View; 7] =
+        [View::App, View::Launcher, View::Speakers, View::Songs, View::Timer, View::Setup, View::Idle];
 }
 
 /// Left alone this long after starting, it shows once that the app can be

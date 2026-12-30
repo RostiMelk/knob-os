@@ -141,6 +141,10 @@ impl Modules {
         Modules::from_bits(bits)
     }
 
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
     pub const fn has(self, m: Module) -> bool {
         self.0 >> m as u32 & 1 == 1
     }

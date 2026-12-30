@@ -1,0 +1,68 @@
+//! The interface with its screen: what every host runs. A frame goes:
+//!
+//! ```text
+//! for i in 0..knob.frame(ms): knob.render(i) into knob.buffer(i), start DMA
+//! ```
+//!
+//! where drawing tile `i` has to wait for tile `i - 2` to leave its buffer.
+
+use gfx::Rect;
+use gfx::engine::{Engine, TILE_PX};
+
+use crate::{Modules, Shell};
+
+/// Whoever answers the shell's `Action`s.
+pub trait Host {
+    /// Called before every `Shell::tick`. Says whether something is under way.
+    fn tick(&mut self, shell: &mut Shell, now: u32) -> bool;
+}
+
+/// DMA needs the buffers aligned, and so do vector stores.
+#[repr(C, align(64))]
+struct Buffer([u16; TILE_PX]);
+
+/// 200 KB, so it's best not on a stack.
+pub struct Knob<H> {
+    pub engine: Engine,
+    pub shell: Shell,
+    pub host: H,
+    buffers: [Buffer; 2],
+    busy: bool,
+}
+
+impl<H> Knob<H> {
+    pub const fn new(host: H) -> Knob<H> {
+        Knob {
+            engine: Engine::new(),
+            shell: Shell::new(Modules::ALL),
+            host,
+            buffers: [const { Buffer([0; TILE_PX]) }; 2],
+            busy: false,
+        }
+    }
+
+    pub fn render(&mut self, i: usize) -> Rect {
+        self.engine.render(i, &mut self.buffers[i & 1].0)
+    }
+
+    pub fn buffer(&self, i: usize) -> &[u16] {
+        &self.buffers[i & 1].0
+    }
+
+    /// Whether the next frame can differ from this one without new input.
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+}
+
+impl<H: Host> Knob<H> {
+    pub fn frame(&mut self, now: u32) -> usize {
+        self.busy = self.host.tick(&mut self.shell, now);
+        self.shell.glass = self.engine.glass_ready();
+        self.busy |= self.shell.tick(now);
+        self.shell.draw(self.engine.begin());
+        let tiles = self.engine.plan(&mut self.buffers[0].0).len();
+        self.busy |= self.engine.unfinished();
+        tiles
+    }
+}
