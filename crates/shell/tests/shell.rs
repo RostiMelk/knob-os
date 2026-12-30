@@ -1019,6 +1019,9 @@ fn someone_else_signs_in_after_the_last_playlist() {
     assert!(!shows_code(&mut h));
     h.tap();
     assert!(shows_code(&mut h));
+    h.shell.input(Input::Turn(1));
+    h.wait(500);
+    assert!(shows_code(&mut h), "a nudge isn't a no");
     h.tap();
     assert!(!shows_code(&mut h), "never mind");
     h.tap();

@@ -242,7 +242,7 @@ impl App for AppMain {
     }
 
     fn turn(&mut self, by: i32, s: &mut Services) -> bool {
-        if core::mem::take(&mut self.adding) {
+        if self.signs_in(s) {
             return true;
         }
         if !self.choosing(s) {
@@ -385,6 +385,7 @@ impl App for AppMain {
             let (title, about) = match self.account {
                 Account::Failed => ("That didn\u{2019}t work", "Scan to try again"),
                 Account::Uninvited => ("Not invited yet", "Add them to your Spotify app"),
+                _ if self.adding => ("Scan to sign in", "Tap to go back"),
                 _ => ("Scan to sign in", "for your playlists"),
             };
             return stage::code_caption(l, title, about);
