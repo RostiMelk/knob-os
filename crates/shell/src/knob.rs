@@ -22,7 +22,7 @@ pub trait Host {
 #[repr(C, align(64))]
 struct Buffer([u16; TILE_PX]);
 
-/// 144 KB, so it's best not on a stack.
+/// 125 KB, so it's best not on a stack.
 pub struct Knob<H> {
     pub engine: Engine,
     pub shell: Shell,

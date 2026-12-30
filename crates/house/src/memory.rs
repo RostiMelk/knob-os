@@ -27,6 +27,9 @@ pub enum Key {
     Openai,
     /// It has taken over what the radio knew.
     Moved,
+    /// What was last typed on the page that installs, in short: it only counts
+    /// once, and what's changed on the knob since then stays.
+    Typed,
 }
 
 impl Key {
@@ -46,6 +49,7 @@ impl Key {
             Key::Minutes => "minutes",
             Key::Openai => "openai",
             Key::Moved => "moved",
+            Key::Typed => "typed",
         }
     }
 }

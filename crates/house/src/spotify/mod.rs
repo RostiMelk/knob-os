@@ -109,9 +109,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
                 Played { at: at.parse().unwrap_or(0), who: who.split(',').map(String::from).collect(), uri, title, cover }
             })
             .collect();
-        // Theirs is empty if they took it back.
-        let ids = [memory.get(Key::SpotifyApp), option_env!("SPOTIFY_APP").map(String::from)];
-        let app = ids.into_iter().flatten().find(|id| !id.is_empty());
+        let app = memory.get(Key::SpotifyApp).or(option_env!("SPOTIFY_APP").filter(|id| !id.is_empty()).map(String::from));
         desk.with(|d| (d.app, d.signed_in) = (app.map_or(App::None, App::Known), !people.is_empty()));
         let mut spotify = Spotify { net, memory, desk, random, people, played };
         spotify.renew();

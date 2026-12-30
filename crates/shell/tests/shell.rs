@@ -1336,3 +1336,21 @@ fn a_song_that_ends_leaves_the_first_playlist_in_the_middle() {
     h.wait(1_000);
     assert!(says(&mut h, "A") && !says(&mut h, "Tap to add someone"));
 }
+
+#[test]
+fn the_playlist_in_the_middle_stays_there_when_a_song_goes() {
+    let mut h = Hand::new("radio,sonos,spotify,timer");
+    h.shell.event(Event::Account(Account::Someone));
+    let lists = [(0, "A"), (1, "B"), (2, "C")].map(|(id, title)| (id, Listed { title, about: "" }));
+    h.shell.event(Event::Playlists { who: "Ida", lists: &lists });
+    h.shell.open(Module::Spotify);
+    h.shell.event(Event::Track { source: Source::Spotify, title: "Song", by: "", art: None, state: State::Paused });
+    h.wait(500);
+    // The long way round.
+    h.shell.input(Input::Turn(-2));
+    h.wait(500);
+    assert!(says(&mut h, "C"));
+    h.shell.event(Event::State(State::Stopped));
+    h.wait(500);
+    assert!(says(&mut h, "C"));
+}

@@ -3,12 +3,13 @@ mod common;
 
 use common::{ALBUM, Household, LIKED_SONGS, Notes, PLAYLIST, Try, speaker};
 use embassy_futures::block_on;
-use house::link::News;
+use house::link::{Front, News, outdated};
 use house::sonos::{self, Now, station_uri};
 use house::xml::escape;
 use house::{Key, Memory};
 use shell::assets::STATIONS;
-use shell::{Event, Order, Source, State};
+use shell::knob::Host;
+use shell::{Event, Modules, Order, Shell, Source, State};
 
 fn in_kitchen() -> Notes {
     let notes = Notes::default();
@@ -598,4 +599,53 @@ fn a_speaker_gets_its_time_to_settle_after_a_slow_answer() {
     block_on(t.sonos.tick(t.now));
     assert!(state(&t.wait(300)).is_none());
     assert_eq!(state(&t.wait(400)), Some(State::Playing));
+}
+
+#[test]
+fn rooms_asked_for_are_the_same_ones_after_another_drops_out() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    home.speakers.borrow_mut()[0].player = "PLAYING";
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    t.perform(Order::Group(0b111));
+    t.wait(300);
+    t.asked();
+    // Without the office. Then the bathroom is unplugged.
+    t.perform(Order::Group(KITCHEN));
+    home.speakers.borrow_mut()[2].off = true;
+    t.wait(4_000);
+    assert_eq!(t.asked(), ["Office BecomeCoordinatorOfStandaloneGroup"]);
+}
+
+#[test]
+fn rooms_change_only_after_a_station_has_faded_out() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(0);
+    t.perform(Order::PlayStation(0));
+    t.wait(2_000);
+    t.perform(Order::Group(0b111));
+    t.wait(300);
+    t.perform(Order::Group(0b100));
+    t.perform(Order::Pause);
+    t.wait(1_300);
+    let asked = t.asked();
+    let at = |what: &str| asked.iter().position(|a| a.starts_with(what)).unwrap_or_else(|| panic!("no {what}: {asked:?}"));
+    assert!(at("Kitchen Stop") < at("Kitchen BecomeCoordinator"));
+    assert_eq!(home.speakers.borrow()[0].volume, 20);
+}
+
+#[test]
+fn news_from_before_an_order_isn_t_told() {
+    let playing = News::Plain(Event::State(State::Playing));
+    let rooms = News::Rooms(vec!["Kitchen".into()], 1);
+    let mut shell = Box::new(Shell::new(Modules::ALL));
+    let mut front = Front::new();
+    assert!(!outdated(&playing) && !outdated(&rooms));
+    shell.services.act(Order::Pause);
+    front.tick(&mut shell, 0);
+    assert!(outdated(&playing) && !outdated(&rooms));
+    shell.services.act(Order::Group(1));
+    front.tick(&mut shell, 0);
+    assert!(outdated(&rooms) && !outdated(&Event::Queue { at: 0, of: 0 }.into()));
 }

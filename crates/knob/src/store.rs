@@ -143,10 +143,14 @@ impl Store {
         {
             store.move_in(radio);
         }
-        for (setting, key) in TYPED {
-            if let Some(value) = chosen.get(setting) {
-                store.set(key, value);
+        let typed = format!("{:08x}", Chip::crc32(0, chosen.0.as_bytes()));
+        if store.get(Key::Typed).as_ref() != Some(&typed) {
+            for (setting, key) in TYPED {
+                if let Some(value) = chosen.get(setting) {
+                    store.set(key, value);
+                }
             }
+            store.set(Key::Typed, &typed);
         }
         (store, chosen.modules())
     }

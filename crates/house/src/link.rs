@@ -57,13 +57,6 @@ static ORDERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
 
-impl News {
-    /// It says how things are right now, and is told again soon.
-    pub fn passes(&self) -> bool {
-        matches!(self, News::Track { .. } | News::Plain(Event::State(_) | Event::Volume(_)))
-    }
-}
-
 /// Tells the interface. Waits only while it's far behind.
 pub async fn tell(news: impl Into<News>) {
     NEWS.send(news.into()).await
@@ -91,10 +84,17 @@ pub async fn ordered() -> Order {
     }
 }
 
-/// Whether there's another already. The interface shows what that will do, so
-/// how things are now is old news.
-pub fn waiting() -> bool {
-    ORDERS.lock(|all| !all.borrow().is_empty())
+/// Whether someone has asked for something else meanwhile. The interface shows
+/// that already, and hears how things are once it's done.
+pub fn outdated(news: &News) -> bool {
+    ORDERS.lock(|all| {
+        let all = all.borrow();
+        match news {
+            News::Track { .. } | News::Plain(Event::State(_) | Event::Volume(_)) => !all.is_empty(),
+            News::Rooms(..) => all.iter().any(|o| matches!(o, Order::Group(_))),
+            _ => false,
+        }
+    })
 }
 
 /// What the interface wants of the network next.

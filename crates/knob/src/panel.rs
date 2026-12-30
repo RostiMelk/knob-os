@@ -1,4 +1,4 @@
-//! The screen: an ST77916, 360x360, on four data lines at 50 MHz.
+//! The screen: an ST77916, 360x360, on four data lines.
 
 use core::cell::RefCell;
 

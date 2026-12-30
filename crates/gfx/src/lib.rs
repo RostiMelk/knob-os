@@ -2,8 +2,8 @@
 //! A software renderer for one screen: 360x360, round, RGB565, driven by an
 //! ESP32-S3 over quad SPI.
 //!
-//! The panel sets the budget. A full frame takes 10.4 ms to send, during which
-//! the CPU gets 19 cycles per pixel, so anything cheaper than that is limited
+//! The panel sets the budget. A full frame takes 12 ms to send, during which
+//! the CPU gets 28 cycles per pixel, so anything cheaper than that is limited
 //! by the wire and the way to go faster is to send less. Hence:
 //!
 //! - `list`: apps describe the whole screen every frame, in a flat array.

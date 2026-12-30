@@ -11,7 +11,7 @@ use embassy_time::{Duration, Instant, Timer};
 
 use crate::Memory;
 use crate::covers::Covers;
-use crate::link::{ordered, tell, waiting};
+use crate::link::{ordered, outdated, tell};
 use crate::net::Net;
 use crate::sonos::Sonos;
 use crate::spotify::Desk;
@@ -36,7 +36,7 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, spotify: &Desk) {
             }
             sonos.tick(Instant::now().as_millis()).await;
             for news in sonos.news() {
-                if !(news.passes() && waiting()) {
+                if !outdated(&news) {
                     tell(news).await;
                 }
             }

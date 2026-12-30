@@ -343,14 +343,15 @@ impl App for AppMain {
         }
         let led = AppMain::has_song(s);
         if led != self.led {
-            self.led = led;
             // It joined or left the row, in front of the others.
-            let n = 1 + self.count as i32 + self.code.is_some() as i32;
-            if !led && self.choice.points_at().rem_euclid(n) == 0 {
-                self.choice.jump(0);
-            } else {
-                self.choice.shift(if led { 1 } else { -1 });
+            let others = self.count as i32 + self.code.is_some() as i32;
+            let at = self.choice.points_at();
+            let place = at.rem_euclid((others + self.led as i32).max(1));
+            match place + led as i32 - self.led as i32 {
+                -1 => self.choice.jump(0),
+                to => self.choice.shift(to - at),
             }
+            self.led = led;
         }
         if self.looking.is_some_and(|since| {
             !AppMain::listening(s) && !self.refused || !self.adding && !self.choice.held() && s.now().wrapping_sub(since) > LOOKING_MS

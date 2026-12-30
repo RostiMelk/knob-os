@@ -13,7 +13,7 @@ use esp_hal::timer::timg::TimerGroup;
 use esp_println::println;
 use image::scenarios::{SCENARIOS, STEP_MS, Scenario};
 use image::timing::{HEAD, Times};
-use knob::panel::Panel;
+use knob::panel::{Panel, finish};
 use knob::screen::{draw, lamp, turn};
 use shell::knob::Knob;
 
@@ -49,7 +49,9 @@ fn main() -> ! {
 }
 
 fn time(knob: &mut Knob<Home>, s: &Scenario) {
-    // SAFETY: a `Knob` is plain data, and nothing else refers to this one.
+    finish();
+    // SAFETY: a `Knob` is plain data, and nothing else refers to this one: its
+    // last tile has left.
     unsafe { core::ptr::copy_nonoverlapping(&raw const FRESH, knob, 1) };
     // SAFETY: nothing else refers to it.
     let times = unsafe { &mut *&raw mut TIMES };

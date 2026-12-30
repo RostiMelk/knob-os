@@ -207,7 +207,7 @@ Two bugs people met in the LVGL radio. The interface already handles its half, w
 
 ## Open questions
 
-- **Internal memory.** The interface uses 144 KB of the chip's 512 KB. TLS and Wi-Fi run beside it, with little to spare; voice comes on top. The glass effects are the largest part, and would be the first to cut.
+- **Internal memory.** The interface uses 125 KB, and 18 KB of code to draw it, of the chip's 512 KB. TLS and Wi-Fi run beside it, with little to spare; voice comes on top. The glass effects are the largest part, and would be the first to cut.
 - **Station logos and the Sonos and Spotify names** need a look before others use this.
 
 ## Sources

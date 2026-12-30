@@ -19,7 +19,7 @@ export function Install({ chosen }: { chosen: ReadonlySet<string> }) {
   const apps = optional.filter((a) => chosen.has(a.id) && !a.pretends);
   const left = optional.filter((a) => chosen.has(a.id) && a.pretends).map((a) => a.name);
   const asked = apps.filter((a) => a.settings.length > 0);
-  const given = Object.entries(answers).filter(([id]) => asked.some((a) => id.startsWith(`${a.id}.`)));
+  const given = Object.entries(answers).filter(([id, answer]) => answer && asked.some((a) => id.startsWith(`${a.id}.`)));
 
   const connect = async () => {
     const found = await choose();

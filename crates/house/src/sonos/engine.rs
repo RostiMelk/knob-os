@@ -92,8 +92,8 @@ pub struct Sonos<'a, N, M> {
     settle: Option<u64>,
     /// Rooms were regrouped, and `rooms` doesn't say so yet.
     regrouped: bool,
-    /// How someone would like them next, once it does.
-    regroup: Option<u8>,
+    /// The ones someone would like together next, once it does.
+    regroup: Option<Vec<String>>,
     /// How often in a row it got no answer.
     silent: u32,
     source: Source,
@@ -205,10 +205,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             self.next_poll = now;
             if found {
                 self.regrouped = false;
-                if let Some(bits) = self.regroup.take() {
-                    return self.group(bits).await;
+                match self.regroup.take() {
+                    Some(ids) if self.rooms.iter().any(|m| ids.contains(&m.id)) => {
+                        self.end_fade(true).await;
+                        return self.group(&ids).await;
+                    }
+                    _ => self.tell_rooms(),
                 }
-                self.tell_rooms();
             }
         }
         self.step_fade(now).await;
@@ -283,11 +286,12 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             }
             Order::Group(bits) => {
                 self.stays = now + CHOSEN_MS;
+                let ids = self.rooms.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, m)| m.id.clone()).collect();
                 if self.regrouped {
-                    self.regroup = Some(bits);
+                    self.regroup = Some(ids);
                     return;
                 }
-                return self.group(bits).await;
+                return self.group(&ids).await;
             }
             Order::Room(i) => {
                 let Some(room) = self.rooms.get(i as usize).cloned() else { return };
@@ -532,9 +536,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     /// Makes these rooms the ones that play together. What plays goes on
     /// playing: rooms join before others leave, so there's always one to carry
     /// it over.
-    async fn group(&mut self, bits: u8) {
-        let wanted: Vec<Member> =
-            self.rooms.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, m)| m.clone()).collect();
+    async fn group(&mut self, ids: &Vec<String>) {
+        let wanted: Vec<Member> = self.rooms.iter().filter(|m| ids.contains(&m.id)).cloned().collect();
         let Some(first) = wanted.first() else { return };
         let mut now = self.together();
         let stays = |m: &Member| wanted.iter().any(|w| w.id == m.id);
@@ -621,10 +624,12 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             (self.player().await, self.ask(&TRANSPORT, "GetPositionInfo", "").await)
         else {
             self.silent += 1;
-            if self.silent == 3 {
+            if self.silent >= 3 {
                 self.heard(Some(State::Stopped), now);
                 self.source = Source::Nothing;
                 self.news.push(Event::State(State::Stopped).into());
+            }
+            if self.silent == 3 {
                 self.next_look = now;
             }
             return false;
