@@ -30,7 +30,8 @@ pub enum Action {
     /// By its place in `Event::Playlists`. If that can't be, send
     /// `Event::Refused`.
     PlayList(u8),
-    /// Send `Event::Songs` from this place in the queue on.
+    /// Someone looks at the songs around this place in the queue. Send them in
+    /// `Event::Songs`, and then their covers, the nearest first.
     Songs(usize),
     /// By its place in the queue.
     PlaySong(usize),
@@ -104,9 +105,10 @@ pub enum Event<'a> {
     /// What the speakers play is number `at` of the `of` they have lined up.
     /// With `of` 0 they only play what a phone sends.
     Queue { at: usize, of: usize },
-    /// Some of those, `first` being the place of the first. As many as
-    /// `MAX_SONGS`, if there are.
+    /// Some of those, `first` being the place of the first.
     Songs { first: usize, of: usize, songs: &'a [Listed<'a>] },
+    /// Of the song in that place in the queue.
+    SongCover(usize, Cover),
 }
 
 /// How far they are with signing in to Spotify.
@@ -131,10 +133,18 @@ pub const MAX_LISTS: usize = 24;
 
 pub const MAX_SONGS: usize = 32;
 
+/// As large as a tile, and as small as in a list.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Cover {
+    pub large: Image,
+    pub small: Image,
+}
+
 #[derive(Clone, Copy)]
 pub struct Song {
     pub title: Str<64>,
     pub by: Str<48>,
+    pub cover: Option<Cover>,
 }
 
 /// What the speakers have lined up. That can be thousands of songs, so it's
@@ -145,8 +155,13 @@ pub struct Queue {
     first: usize,
     count: usize,
     songs: [Song; MAX_SONGS],
-    /// Which ones are on their way.
+    /// Around where some are on their way.
     asked: Option<usize>,
+}
+
+/// Where to start when `around` is what someone looks at.
+pub fn first_song(around: usize) -> usize {
+    around.saturating_sub(MAX_SONGS / 2)
 }
 
 impl Queue {
@@ -155,7 +170,7 @@ impl Queue {
         of: 0,
         first: 0,
         count: 0,
-        songs: [Song { title: Str::new(), by: Str::new() }; MAX_SONGS],
+        songs: [Song { title: Str::new(), by: Str::new(), cover: None }; MAX_SONGS],
         asked: None,
     };
 
@@ -541,9 +556,22 @@ impl Services {
             }
             Event::Songs { first, of, songs } => {
                 let q = &mut self.queue;
+                // Many of them could be here already, further up or down.
+                match first.checked_sub(q.first) {
+                    Some(up) => q.songs.rotate_left(up.min(MAX_SONGS)),
+                    None => q.songs.rotate_right((q.first - first).min(MAX_SONGS)),
+                }
                 (q.first, q.of, q.count, q.asked) = (first, of, songs.len().min(MAX_SONGS), None);
                 for (to, song) in q.songs.iter_mut().zip(songs) {
-                    *to = Song { title: Str::from(song.title), by: Str::from(song.about) };
+                    let (title, by) = (Str::from(song.title), Str::from(song.about));
+                    let cover = to.cover.filter(|_| to.title == title && to.by == by);
+                    *to = Song { title, by, cover };
+                }
+            }
+            Event::SongCover(i, cover) => {
+                let q = &mut self.queue;
+                if let Some(song) = i.checked_sub(q.first).and_then(|i| q.songs[..q.count].get_mut(i)) {
+                    song.cover = Some(cover);
                 }
             }
             Event::Refused => {
@@ -646,16 +674,16 @@ impl Services {
         const NEAR: usize = 6;
         let q = &mut self.queue;
         let here = q.song(around.saturating_sub(NEAR)).is_some() && q.song((around + NEAR).min(q.of.max(1) - 1)).is_some();
-        let first = around.saturating_sub(MAX_SONGS / 2);
-        if anew || !here && q.asked.is_none_or(|asked| asked.abs_diff(first) > MAX_SONGS / 2 - NEAR) {
-            q.asked = Some(first);
-            self.act(Action::Songs(first));
+        if anew || !here && q.asked.is_none_or(|asked| asked.abs_diff(around) > MAX_SONGS / 2 - NEAR) {
+            q.asked = Some(around);
+            self.act(Action::Songs(around));
         }
     }
 
     pub fn play_song(&mut self, i: usize) {
-        let Some(&Song { title, by }) = self.queue.song(i) else { return };
-        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: by.as_str(), art: None, length: 0 }, self.now);
+        let Some(&Song { title, by, cover }) = self.queue.song(i) else { return };
+        let art = cover.map(|c| c.large);
+        self.event(Event::Track { source: Source::Spotify, title: title.as_str(), by: by.as_str(), art, length: 0 }, self.now);
         self.playback.state = State::Loading;
         self.queue.at = i;
         self.act(Action::PlaySong(i));

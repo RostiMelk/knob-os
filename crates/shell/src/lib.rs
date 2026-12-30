@@ -39,6 +39,7 @@ pub use services::{Action, Event, Haptic, Services};
 pub use setup::{ADDRESS, Access, MAX_NETWORKS, Network, Own, Progress};
 use sheet::Page;
 use stage::Dial;
+pub use stage::{THUMB, TILE};
 pub use text::Str;
 
 #[derive(Clone, Copy, PartialEq, Debug)]

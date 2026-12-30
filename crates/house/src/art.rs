@@ -6,13 +6,15 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use shell::gfx::Image;
+use shell::services::Cover;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 /// As wide and high as a cover is drawn.
-pub const SIZE: usize = 120;
+pub const SIZE: usize = shell::TILE as usize;
+const THUMB: usize = shell::THUMB as usize;
 /// The one shown, the two next to it, and those they're replacing.
 const KEPT: usize = 6;
 
@@ -32,10 +34,7 @@ impl Default for Album {
 
 impl Album {
     fn image(&self, i: usize) -> Option<Image> {
-        let px: &[u16] = self.places[i].as_deref()?;
-        // SAFETY: the same memory, and it's never given back.
-        let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
-        Some(Image::new(SIZE as u16, SIZE as u16, px))
+        Some(image(self.places[i].as_deref()?, SIZE))
     }
 
     pub fn find(&self, name: &str) -> Option<Image> {
@@ -75,42 +74,98 @@ impl Shelf {
     }
 
     pub fn find(&self, name: &str) -> Option<Image> {
-        let (_, px) = self.0.iter().find(|(n, _)| n == name)?;
-        // SAFETY: as above.
-        let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
-        Some(Image::new(SIZE as u16, SIZE as u16, px))
+        self.0.iter().find(|(n, _)| n == name).map(|(_, px)| image(px, SIZE))
     }
 }
 
-/// Every new pixel is the average of what it covers.
+/// Covers of songs someone looks through, large and small.
+#[derive(Default)]
+pub struct Sleeves(Vec<Sleeve>);
+
+struct Sleeve {
+    name: String,
+    large: &'static mut [u16],
+    small: &'static mut [u16],
+}
+
+impl Sleeves {
+    pub fn find(&self, name: &str) -> Option<Cover> {
+        let s = self.0.iter().find(|s| s.name == name)?;
+        Some(Cover { large: image(s.large, SIZE), small: image(s.small, THUMB) })
+    }
+
+    /// Keeps the cover in a JPEG, in place of one that isn't `wanted`.
+    pub fn put(&mut self, name: &str, jpeg: &[u8], wanted: &[String]) -> Option<Cover> {
+        let i = self.0.iter().position(|s| !wanted.contains(&s.name)).unwrap_or_else(|| {
+            let some = |side: usize| Box::leak(vec![0; side * side].into_boxed_slice());
+            self.0.push(Sleeve { name: String::new(), large: some(SIZE), small: some(THUMB) });
+            self.0.len() - 1
+        });
+        let s = &mut self.0[i];
+        s.name.clear();
+        let picture = decode(jpeg)?;
+        picture.shrink(SIZE, s.large);
+        picture.shrink(THUMB, s.small);
+        s.name.push_str(name);
+        self.find(name)
+    }
+}
+
+/// `px` is never given back, though it can be drawn over.
+fn image(px: &[u16], side: usize) -> Image {
+    // SAFETY: the same memory.
+    let px = unsafe { core::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 2) };
+    Image::new(side as u16, side as u16, px)
+}
+
 fn shrink(jpeg: &[u8], out: &mut [u16]) -> Option<()> {
+    decode(jpeg)?.shrink(SIZE, out);
+    Some(())
+}
+
+struct Picture {
+    rgb: Vec<u8>,
+    w: usize,
+    h: usize,
+}
+
+fn decode(jpeg: &[u8]) -> Option<Picture> {
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB).set_max_width(2048).set_max_height(2048);
     let mut d = JpegDecoder::new_with_options(ZCursor::new(jpeg), options);
     let rgb = d.decode().ok()?;
     let (w, h) = d.dimensions()?;
-    let side = w.min(h);
-    let (left, top) = ((w - side) / 2, (h - side) / 2);
-    // From where to where a new pixel goes, in 256ths of an old one.
-    let span = |i: usize| (i * side * 256 / SIZE, ((i + 1) * side * 256 / SIZE).max(i * side * 256 / SIZE + 1));
-    let covered = |(from, to): (usize, usize), i: usize| (to.min((i + 1) * 256) - from.max(i * 256)) as u32;
-    for (y, row) in out.chunks_exact_mut(SIZE).enumerate() {
-        let ys = span(y);
-        for (x, px) in row.iter_mut().enumerate() {
-            let xs = span(x);
-            let (mut sum, mut weight) = ([0u32; 3], 0);
-            for sy in ys.0 / 256..ys.1.div_ceil(256) {
-                for sx in xs.0 / 256..xs.1.div_ceil(256) {
-                    let part = covered(ys, sy) * covered(xs, sx) / 256;
-                    let at = ((top + sy) * w + left + sx) * 3;
-                    (0..3).for_each(|c| sum[c] += rgb[at + c] as u32 * part);
-                    weight += part;
+    Some(Picture { rgb, w, h })
+}
+
+impl Picture {
+    /// Its middle, `to` px wide and high. Every new pixel is the average of
+    /// what it covers.
+    fn shrink(&self, to: usize, out: &mut [u16]) {
+        let Picture { rgb, w, h } = self;
+        let (w, h) = (*w, *h);
+        let side = w.min(h);
+        let (left, top) = ((w - side) / 2, (h - side) / 2);
+        // From where to where a new pixel goes, in 256ths of an old one.
+        let span = |i: usize| (i * side * 256 / to, ((i + 1) * side * 256 / to).max(i * side * 256 / to + 1));
+        let covered = |(from, to): (usize, usize), i: usize| (to.min((i + 1) * 256) - from.max(i * 256)) as u32;
+        for (y, row) in out.chunks_exact_mut(to).enumerate() {
+            let ys = span(y);
+            for (x, px) in row.iter_mut().enumerate() {
+                let xs = span(x);
+                let (mut sum, mut weight) = ([0u32; 3], 0);
+                for sy in ys.0 / 256..ys.1.div_ceil(256) {
+                    for sx in xs.0 / 256..xs.1.div_ceil(256) {
+                        let part = covered(ys, sy) * covered(xs, sx) / 256;
+                        let at = ((top + sy) * w + left + sx) * 3;
+                        (0..3).for_each(|c| sum[c] += rgb[at + c] as u32 * part);
+                        weight += part;
+                    }
                 }
+                let [r, g, b] = sum.map(|c| c / weight.max(1));
+                *px = shell::gfx::rgb(r << 16 | g << 8 | b);
             }
-            let [r, g, b] = sum.map(|c| c / weight.max(1));
-            *px = shell::gfx::rgb(r << 16 | g << 8 | b);
         }
     }
-    Some(())
 }
 
 /// Where to get the same picture with less to download and decode, and

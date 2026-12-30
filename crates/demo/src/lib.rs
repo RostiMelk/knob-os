@@ -2,8 +2,8 @@
 //! Answers the shell's `Action`s the way a home would, on a fixed script.
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
-use shell::assets::{COVERS, LIKED_SONGS, STATIONS};
-use shell::services::{Account, Clock, Listed, MAX_SONGS, Sky, Source, State, Weather};
+use shell::assets::{COVERS, LIKED_SONGS, STATIONS, THUMBS};
+use shell::services::{Account, Clock, Cover, first_song, Listed, MAX_SONGS, Sky, Source, State, Weather};
 use shell::gfx::{Code, H, Image, W};
 use shell::{Access, Action, Event, Haptic, Module, Network, Own, Progress, Shell};
 
@@ -334,7 +334,8 @@ impl Home {
                 self.song = i % SONGS.len();
                 self.play_song(shell);
             }
-            Action::Songs(first) => {
+            Action::Songs(around) => {
+                let first = first_song(around);
                 let mut songs = [listed("", ""); MAX_SONGS];
                 let n = songs.len().min(self.queued() - first);
                 for (i, song) in songs[..n].iter_mut().enumerate() {
@@ -342,6 +343,11 @@ impl Home {
                     *song = Listed { title, about: by };
                 }
                 shell.event(Event::Songs { first, of: self.queued(), songs: &songs[..n] });
+                // Some have none.
+                for i in (first..first + n).filter(|i| i % 7 != 3) {
+                    let at = i % COVERS.len();
+                    shell.event(Event::SongCover(i, Cover { large: COVERS[at], small: THUMBS[at] }));
+                }
             }
             Action::Listen(true) => {
                 while TALKS[self.talk].needs.is_some_and(|m| !shell.services.modules.has(m)) {

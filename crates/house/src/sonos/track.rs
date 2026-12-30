@@ -126,10 +126,18 @@ fn on_air(stream: &str) -> Option<(&str, &str)> {
     stream.split_once(" - ")
 }
 
-/// Title and artist of each, from the answer to `Browse`.
-pub fn songs(answer: &str) -> Vec<(String, String)> {
+/// Title and artist of each song in the answer to `Browse`, and where its
+/// picture is.
+pub fn songs(answer: &str, at: SocketAddrV4) -> Vec<(String, String, String)> {
     let all = field(answer, "Result");
-    all.split("<item ").skip(1).map(|song| (field(song, "dc:title"), field(song, "dc:creator"))).collect()
+    (all.split("<item ").skip(1))
+        .map(|song| (field(song, "dc:title"), field(song, "dc:creator"), picture(song, at)))
+        .collect()
+}
+
+fn picture(about: &str, at: SocketAddrV4) -> String {
+    let art = field(about, "upnp:albumArtURI");
+    if art.starts_with('/') { format!("http://{at}{art}") } else { art }
 }
 
 impl Now {
@@ -170,8 +178,7 @@ impl Now {
                 now.title = title.trim().into();
             }
         }
-        let art = field(&about, "upnp:albumArtURI");
-        now.art = if art.starts_with('/') { format!("http://{at}{art}") } else { art };
+        now.art = picture(&about, at);
         now.length = seconds(&field(answer, "TrackDuration")).unwrap_or(0);
         // A TV says nothing about itself.
         if now.title.is_empty() && now.by.is_empty() && matches!(from, "TV" | "Line-in" | "Radio") {

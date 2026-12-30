@@ -1,4 +1,4 @@
-use shell::services::{Account, Clock, Listed, MAX_SONGS, Sky, Source, State, Weather};
+use shell::services::{Account, Clock, Listed, MAX_SONGS, Sky, first_song, Source, State, Weather};
 use shell::gfx::list::Shape;
 use shell::gfx::{Code, List, Rect};
 use shell::{Access, Action, Event, Input, Module, Modules, Network, Own, Progress, Shell, View};
@@ -935,7 +935,8 @@ fn lined_up() -> Hand {
 
 fn tell_songs(h: &mut Hand) {
     for a in h.actions() {
-        let Action::Songs(first) = a else { panic!("{a:?}") };
+        let Action::Songs(around) = a else { panic!("{a:?}") };
+        let first = first_song(around);
         let names: Vec<_> = (first..40.min(first + MAX_SONGS)).map(|i| format!("Song {i}")).collect();
         let songs: Vec<_> = names.iter().map(|title| Listed { title, about: "B" }).collect();
         h.shell.event(Event::Songs { first, of: 40, songs: &songs });

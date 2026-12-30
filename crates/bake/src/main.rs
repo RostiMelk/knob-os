@@ -27,10 +27,10 @@ struct Glyph {
 }
 
 /// The shell's own icons, in the order of `shell::assets`.
-const ICONS: [&str; 17] = [
+const ICONS: [&str; 18] = [
     "arrow-left", "check", "download", "house", "motion", "music", "play", "ring", "speaker",
     "wifi", "x", "wifi-high", "wifi-low", "list-music",
-    "user-round", "skip-back", "skip-forward",
+    "user-round", "skip-back", "skip-forward", "audio-lines",
 ];
 
 /// And the ones that say what it's like outside.
@@ -141,7 +141,8 @@ fn main() {
 
     // Stand-ins for album art, which arrives over the network on a real one.
     for i in 0..3 {
-        save(&format!("cover_{i}.565"), cover(i));
+        save(&format!("cover_{i}.565"), cover(i, LOGO));
+        save(&format!("thumb_{i}.565"), cover(i, shell::THUMB as usize));
     }
 }
 
@@ -423,8 +424,7 @@ fn rgb565(r: u32, g: u32, b: u32) -> u16 {
     ((r * 31 + 127) / 255 << 11 | (g * 63 + 127) / 255 << 5 | (b * 31 + 127) / 255) as u16
 }
 
-fn cover(which: usize) -> Vec<u8> {
-    const SIZE: usize = LOGO;
+fn cover(which: usize, size: usize) -> Vec<u8> {
     type Color = [f32; 3];
     let (base, blobs): (Color, [(f32, f32, f32, Color); 3]) = [
         ([0.95, 0.42, 0.25], [(0.2, 0.1, 0.7, [1.0, 0.8, 0.45]), (0.9, 0.9, 0.8, [0.45, 0.08, 0.35]), (0.5, 0.55, 0.25, [1.0, 0.93, 0.8])]),
@@ -432,13 +432,13 @@ fn cover(which: usize) -> Vec<u8> {
         ([0.1, 0.32, 0.24], [(0.3, 0.3, 0.6, [0.75, 0.9, 0.4]), (0.9, 0.7, 0.6, [0.02, 0.1, 0.14]), (0.35, 0.7, 0.2, [1.0, 0.75, 0.55])]),
     ][which];
     let mut out = vec![];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let (u, v) = (x as f32 / SIZE as f32, y as f32 / SIZE as f32);
+    for y in 0..size {
+        for x in 0..size {
+            let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
             let mut c = base;
             for (cx, cy, r, color) in blobs {
                 let d = ((u - cx).powi(2) + (v - cy).powi(2)).sqrt() / r;
-                let k = if r < 0.3 { ((1.0 - d) * r * SIZE as f32 + 0.5).clamp(0.0, 1.0) } else { (1.0 - d).clamp(0.0, 1.0).powf(1.3) };
+                let k = if r < 0.3 { ((1.0 - d) * r * size as f32 + 0.5).clamp(0.0, 1.0) } else { (1.0 - d).clamp(0.0, 1.0).powf(1.3) };
                 for i in 0..3 {
                     c[i] += (color[i] - c[i]) * k;
                 }

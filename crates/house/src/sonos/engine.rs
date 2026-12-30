@@ -6,7 +6,7 @@ use core::net::{Ipv4Addr, SocketAddrV4};
 use embassy_time::Duration;
 use shell::assets::Station;
 use shell::gfx::Image;
-use shell::services::{MAX_ROOMS, MAX_SONGS, Source, State};
+use shell::services::{MAX_ROOMS, MAX_SONGS, first_song, Source, State};
 use shell::Action;
 
 use super::household::{self, Member};
@@ -49,6 +49,14 @@ struct Fade {
     next: u64,
 }
 
+/// The addresses of the covers of songs someone looks through.
+pub struct Leafed {
+    /// Places in the queue: of the first one, and of what they look at.
+    pub first: usize,
+    pub around: usize,
+    pub covers: Vec<String>,
+}
+
 /// A sound that plays over the music, on one speaker.
 struct Clip {
     at: SocketAddrV4,
@@ -86,6 +94,7 @@ pub struct Sonos<'a, N, M> {
     clips: Vec<Clip>,
     picture: Option<(String, Image)>,
     wanted: Option<String>,
+    covers: Option<Leafed>,
     news: Vec<News>,
 }
 
@@ -113,6 +122,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             clips: Vec::new(),
             picture: None,
             wanted: None,
+            covers: None,
             news: Vec::new(),
         }
     }
@@ -125,6 +135,10 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     /// The address of a picture it would like to have.
     pub fn wanted(&mut self) -> Option<String> {
         self.wanted.take()
+    }
+
+    pub fn covers(&mut self) -> Option<Leafed> {
+        self.covers.take()
     }
 
     pub fn got(&mut self, url: String, picture: Image) {
@@ -195,7 +209,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                     _ = self.ask(&TRANSPORT, way, "").await;
                 }
             }
-            Action::Songs(first) => return self.tell_songs(first).await,
+            Action::Songs(around) => return self.tell_songs(around).await,
             Action::PlaySong(i) => {
                 let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
                 if self.ask(&TRANSPORT, "Seek", &place).await.is_ok() {
@@ -507,14 +521,18 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         self.news.push(News::Queue { at: (place as usize).saturating_sub(1), of });
     }
 
-    async fn tell_songs(&mut self, first: usize) {
+    async fn tell_songs(&mut self, around: usize) {
+        let first = first_song(around);
         let which = format!(
-            "<ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>dc:title,dc:creator</Filter>\
+            "<ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>dc:title,dc:creator,upnp:albumArtURI</Filter>\
              <StartingIndex>{first}</StartingIndex><RequestedCount>{MAX_SONGS}</RequestedCount><SortCriteria></SortCriteria>"
         );
         let Ok(answer) = self.ask(&CONTENT, "Browse", &which).await else { return };
         let of = field(&answer, "TotalMatches").parse().unwrap_or(0);
-        self.news.push(News::Songs { first, of, songs: songs(&answer) });
+        let Some(at) = self.lead.as_ref().map(|l| l.at) else { return };
+        let (names, covers) = songs(&answer, at).into_iter().map(|(title, by, cover)| ((title, by), cover)).unzip();
+        self.news.push(News::Songs { first, of, songs: names });
+        self.covers = Some(Leafed { first, around, covers });
     }
 
     /// Plays the timer's sound over whatever plays, on every speaker by

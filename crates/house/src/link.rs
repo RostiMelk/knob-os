@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use shell::gfx::Image;
-use shell::services::{Account, Clock, Listed, MAX_LISTS, MAX_SONGS, Source, State, Weather};
+use shell::services::{Account, Clock, Cover, Listed, MAX_LISTS, MAX_SONGS, Source, State, Weather};
 use shell::{Access, Action, Event, Haptic, MAX_NETWORKS, Network, Own, Progress, Shell};
 use shell::gfx::Code;
 
@@ -41,6 +41,7 @@ pub enum News {
     Queue { at: usize, of: usize },
     /// Of each its title and who it's by.
     Songs { first: usize, of: usize, songs: Vec<(String, String)> },
+    SongCover(usize, Cover),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -164,6 +165,7 @@ fn deliver(shell: &mut Shell, news: News) {
             let (some, n) = listed::<MAX_LISTS>(lists);
             return shell.event(Event::Playlists { who, lists: &some[..n] });
         }
+        News::SongCover(i, cover) => Event::SongCover(*i, *cover),
         News::Queue { at, of } => Event::Queue { at: *at, of: *of },
         News::Songs { first, of, songs } => {
             let (some, n) = listed::<MAX_SONGS>(songs);

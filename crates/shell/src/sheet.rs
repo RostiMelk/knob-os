@@ -165,8 +165,8 @@ impl Sheet {
             Page::Songs => {
                 stage::heading(l, "Songs", stage::place(self.rows.at(), count).as_str());
                 self.rows.draw(l, count, |i| {
-                    let (name, by) = s.queue.song(i).map_or(("", ""), |song| (song.title.as_str(), song.by.as_str()));
-                    Row { icon: "", name, end: End::Song { by, on: i == s.queue.at } }
+                    let (name, by, cover) = s.queue.song(i).map_or(("", "", None), |x| (x.title.as_str(), x.by.as_str(), x.cover));
+                    Row { icon: "", name, end: End::Song { by, cover: cover.map(|c| c.small), on: i == s.queue.at } }
                 });
             }
         }

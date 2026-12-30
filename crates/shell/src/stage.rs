@@ -453,7 +453,7 @@ pub enum End<'a> {
     Value(Str<48>),
     Chosen(bool),
     /// Who it's by, below, and whether it's the one that's on.
-    Song { by: &'a str, on: bool },
+    Song { by: &'a str, cover: Option<Image>, on: bool },
 }
 
 pub struct Row<'a> {
@@ -580,7 +580,34 @@ impl Rows {
     }
 }
 
+/// How wide a cover in a list is.
+pub const THUMB: i32 = 42;
+const SONG_W: i32 = 268;
+
+fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Option<Image>, on: bool) {
+    let (left, right) = (MID - SONG_W / 2, MID + SONG_W / 2);
+    veil(l, Rect::sized(left, y - 26, SONG_W, 52), 18, (lit * 7.0) as u32);
+    let mid = left + 5 + THUMB / 2;
+    match cover {
+        Some(image) => l.scaled(mid * 16, y * 16, THUMB * 16, image, 32),
+        None => {
+            veil(l, Rect::sized(mid - THUMB / 2, y - THUMB / 2, THUMB, THUMB), 13, 4);
+            icon(l, mid, y, ICONS_18, assets::MUSIC, WHITE, FAINT);
+        }
+    }
+    let x = left + THUMB + 17;
+    let room = right - x - if on { 42 } else { 14 };
+    l.text_at(x, y - 11 - TEXT_18.line_height() / 2, Align::Left, TEXT_18, fit(&TEXT_18, title, room).as_str(), WHITE, lerp(SOFT as f32, 32.0, lit) as u32);
+    l.text_at(x, y + 11 - TEXT_16.line_height() / 2, Align::Left, TEXT_16, fit(&TEXT_16, by, room).as_str(), WHITE, QUIET);
+    if on {
+        icon(l, right - 24, y, ICONS_18, assets::SOUND, WHITE, 32);
+    }
+}
+
 fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
+    if let End::Song { by, cover, on } = r.end {
+        return song_row(l, y, lit, r.name, by, cover, on);
+    }
     let left = MID - ROW_W / 2;
     veil(l, Rect::sized(left, y - 25, ROW_W, 50), 25, lerp(3.0, 7.0, lit) as u32);
     let text = y - TEXT_18.line_height() / 2;
@@ -601,14 +628,7 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
                 icon(l, right - 25, y, ICONS_26, assets::RING, WHITE, FAINT);
             }
         }
-        End::Song { by, on } => {
-            let room = ROW_W - if on { 66 } else { 44 };
-            l.text_at(x, y - 11 - TEXT_18.line_height() / 2, Align::Left, TEXT_18, fit(&TEXT_18, r.name, room).as_str(), WHITE, ink);
-            l.text_at(x, y + 11 - TEXT_16.line_height() / 2, Align::Left, TEXT_16, fit(&TEXT_16, by, room).as_str(), WHITE, QUIET);
-            if on {
-                icon(l, right - 28, y, ICONS_18, assets::SPEAKER, WHITE, 32);
-            }
-        }
+        End::Song { .. } => {}
         End::Value(v) => {
             x += l.text_at(x, text, Align::Left, TEXT_18, r.name, WHITE, ink) + 12;
             let v = fit(&TEXT_16, v.as_str(), right - 20 - x);

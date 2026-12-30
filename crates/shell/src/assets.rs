@@ -59,6 +59,7 @@ pub const LIST: &str = "\u{e00d}";
 pub const PERSON: &str = "\u{e00e}";
 pub const PREVIOUS: &str = "\u{e00f}";
 pub const NEXT: &str = "\u{e010}";
+pub const SOUND: &str = "\u{e011}";
 
 pub const SUN: &str = "\u{e100}";
 pub const MOON: &str = "\u{e101}";
@@ -107,4 +108,9 @@ pub static COVERS: [Image; 3] = [
     Image::new(120, 120, baked!("cover_0.565")),
     Image::new(120, 120, baked!("cover_1.565")),
     Image::new(120, 120, baked!("cover_2.565")),
+];
+pub static THUMBS: [Image; 3] = [
+    Image::new(42, 42, baked!("thumb_0.565")),
+    Image::new(42, 42, baked!("thumb_1.565")),
+    Image::new(42, 42, baked!("thumb_2.565")),
 ];
