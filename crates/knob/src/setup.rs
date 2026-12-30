@@ -58,7 +58,6 @@ pub fn start(spawner: Spawner, seed: u64) -> [u8; 6] {
     mac
 }
 
-/// How choosing a network ended.
 pub enum End {
     /// Nothing changed.
     Stayed,

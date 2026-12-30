@@ -121,6 +121,12 @@ fn see(desk: &Desk, path: &str) -> String {
     page.into()
 }
 
+/// It says that what was typed is wrong.
+fn complains(page: &str) -> bool {
+    let tag = page.split_once("role=\"alert\"").unwrap().1.split_once('>').unwrap().0;
+    !tag.contains("hidden")
+}
+
 fn leads(to: &str) -> Reply {
     Reply::See(to.into())
 }
@@ -130,15 +136,15 @@ fn a_phone_is_led_to_spotify() {
     let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
     let mut s = Spotify::new(&net, &notes, &desk, || 7);
     let first = see(&desk, "/spotify");
-    assert!(first.contains("dashboard") && first.contains("role=\"alert\" hidden"), "it needs an app first");
+    assert!(first.contains("dashboard") && !complains(&first), "it needs an app first");
     assert_eq!(ask(&desk, "POST", "/spotify", "", "id=%22%3E%3Cscript%3E0123456789"), leads("/spotify"));
-    assert!(see(&desk, "/spotify").contains("role=\"alert\" >"), "that's no id");
+    assert!(complains(&see(&desk, "/spotify")), "that's no id");
     // It has the right shape, but Spotify hasn't heard of it.
     *net.trouble.borrow_mut() = Some((400, r#"{"error":"invalid_client"}"#));
     ask(&desk, "POST", "/spotify", "", &format!("id=+{APP}+"));
     assert!(see(&desk, "/spotify").contains("Checking"));
     block_on(s.check(APP));
-    assert!(see(&desk, "/spotify").contains("role=\"alert\" >"));
+    assert!(complains(&see(&desk, "/spotify")));
     // Now it has.
     *net.trouble.borrow_mut() = Some((400, r#"{"error":"invalid_grant"}"#));
     ask(&desk, "POST", "/spotify", "", &format!("id={APP}"));

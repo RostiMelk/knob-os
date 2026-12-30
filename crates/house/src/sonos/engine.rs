@@ -67,7 +67,6 @@ struct Clip {
 pub struct Sonos<'a, N, M> {
     net: &'a N,
     memory: M,
-    /// Which one has that number.
     playlist: &'a dyn Fn(u32) -> Option<Playable>,
     members: Vec<Member>,
     /// What the interface calls each room by its place.

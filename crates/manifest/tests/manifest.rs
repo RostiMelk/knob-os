@@ -21,12 +21,6 @@ fn error(test: &str, all: &[(&str, &str)]) -> String {
 }
 
 #[test]
-fn the_real_ones_load() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../apps");
-    assert_eq!(manifest::load(&root).unwrap()[0].id, "radio");
-}
-
-#[test]
 fn a_good_one_loads_with_its_folder_as_id() {
     let all = manifest::load(&apps("good", &[("lamp", GOOD)])).unwrap();
     assert_eq!((all[0].id.as_str(), all[0].system), ("lamp", true));

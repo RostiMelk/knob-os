@@ -29,7 +29,6 @@ async fn serve(stack: Stack<'static>, spotify: &'static Desk) {
     .await
 }
 
-/// Answers whoever comes, one after the other.
 pub async fn listen(stack: Stack<'static>, with: impl Fn(&Request) -> Reply) -> ! {
     let (mut rx, mut tx) = (vec![0; 1024], vec![0; 8 * 1024]);
     loop {

@@ -184,7 +184,6 @@ pub const MAX_SONGS: usize = 24;
 pub struct Cover {
     /// As in a list.
     pub small: Image,
-    /// As a tile, once it's here.
     pub large: Option<Image>,
 }
 

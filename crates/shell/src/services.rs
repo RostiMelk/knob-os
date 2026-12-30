@@ -52,7 +52,6 @@ pub struct Playback {
     pub art: Option<Image>,
     /// Of the songs before and after.
     pub around: [Option<Image>; 2],
-    /// Counts up with every new one.
     pub songs: u32,
     /// A dark shade of the picture, for behind everything.
     pub tint: u16,

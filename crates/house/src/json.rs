@@ -67,7 +67,6 @@ pub fn own<'a>(object: &'a str, name: &str) -> Option<&'a str> {
     }
 }
 
-/// The text of a string by itself.
 pub fn plain(v: &str) -> Option<String> {
     v.starts_with('"').then(|| string_end(v.as_bytes(), 0).map(|end| unescape(&v[1..end - 1])))?
 }

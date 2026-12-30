@@ -202,7 +202,6 @@ impl Idle {
         self.numerals = [STILL; 4];
     }
 
-    /// Back to the app.
     pub fn wake(&mut self) {
         self.go(Face::App, 0);
     }

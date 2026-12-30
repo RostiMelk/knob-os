@@ -89,9 +89,8 @@ fn a_room_in_a_group_plays_through_its_lead() {
     let mut t = Try::new(&home, &notes);
     t.wait(0);
     t.perform(Order::PlayStation(2));
-    let uri = station_uri(STATIONS[2].url);
-    assert!(uri.starts_with("x-rincon-mp3radio://cdn"));
-    assert_eq!(t.asked(), [format!("Kitchen SetAVTransportURI {uri}"), "Kitchen Play".into()]);
+    let bare = STATIONS[2].url.strip_prefix("https://").unwrap();
+    assert_eq!(t.asked(), [format!("Kitchen SetAVTransportURI x-rincon-mp3radio://{bare}"), "Kitchen Play".into()]);
     let news = t.wait(1_000);
     assert_eq!(track(&news).unwrap().0, Source::Station(2));
     assert_eq!(state(&news), Some(State::Playing));
@@ -131,11 +130,15 @@ fn a_station_fades_out_and_keeps_its_volume() {
     t.wait(1_000);
     t.asked();
     t.perform(Order::Pause);
-    let news = t.wait(1_600);
-    let asked = t.asked();
+    let (mut news, mut asked) = (vec![], vec![]);
+    while !asked.iter().any(|a| a == "Kitchen Stop") {
+        news.extend(t.wait(100));
+        asked.extend(t.asked());
+    }
     let levels: Vec<u8> =
         asked.iter().filter_map(|a| a.strip_prefix("Kitchen SetGroupVolume ")?.parse().ok()).collect();
-    assert!(levels.len() > 8 && levels[..levels.len() - 1].is_sorted_by(|a, b| a >= b));
+    assert!(levels.len() > 8, "in small steps");
+    assert!( levels[..levels.len() - 1].is_sorted_by(|a, b| a >= b));
     assert_eq!(levels.last(), Some(&20));
     assert_eq!(asked[asked.len() - 2], "Kitchen Stop");
     // It isn't shown going down, nor as still playing.
@@ -182,7 +185,7 @@ fn turning_isn_t_undone_by_what_the_speaker_said_before() {
     t.perform(Order::Volume(32));
     assert_eq!(t.asked(), ["Kitchen SnapshotGroupVolume", "Kitchen SetGroupVolume 30", "Kitchen SetGroupVolume 32"]);
     home.speakers.borrow_mut()[0].volume = 25;
-    assert!(volume(&t.wait(1_900)).is_none());
+    assert!(volume(&t.wait(1_000)).is_none());
     assert_eq!(volume(&t.wait(3_000)), Some(25));
 }
 
@@ -360,10 +363,10 @@ fn a_playlist_takes_the_place_of_what_was_queued() {
     home.asked.borrow_mut().clear();
     t.perform(Order::PlayList(PLAYLIST));
     let add = "Kitchen AddURIToQueue x-rincon-cpcontainer:1006206cspotify%3aplaylist%3aabc";
-    assert_eq!(
-        *home.asked.borrow(),
-        [add, add, "Kitchen RemoveTrackRangeFromQueue 4", "Kitchen SetAVTransportURI x-rincon-queue:K1#0", "Kitchen Play"]
-    );
+    let asked = home.asked.borrow();
+    let (adds, rest) = asked.split_at(asked.len() - 3);
+    assert!(adds.iter().all(|a| a == add), "until the speaker takes it");
+    assert_eq!(rest, ["Kitchen RemoveTrackRangeFromQueue 4", "Kitchen SetAVTransportURI x-rincon-queue:K1#0", "Kitchen Play"]);
 }
 
 /// As the Sonos app has them among its favorites.

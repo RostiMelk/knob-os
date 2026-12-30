@@ -27,9 +27,7 @@ pub const DIGITS_84: Font = font!("digits_84");
 pub const ICONS_18: Font = font!("icons_18");
 pub const ICONS_26: Font = font!("icons_26");
 pub const ICONS_38: Font = font!("icons_38");
-/// Only `12369`.
 pub const NUMERALS: Font = font!("numerals");
-/// Only `0123456789-°`.
 pub const DEGREES: Font = font!("degrees");
 /// What it's like outside; the last ones of the icons below.
 pub const SKY_26: Font = font!("sky_26");

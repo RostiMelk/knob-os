@@ -64,7 +64,6 @@ pub fn resolve(query: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Hands out addresses.
 pub struct Addresses<F>(Server<F, 8>);
 
 impl<F: FnMut() -> u64> Addresses<F> {

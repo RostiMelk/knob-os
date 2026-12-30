@@ -167,8 +167,7 @@ fn decode(jpeg: &[u8]) -> Option<Picture> {
 }
 
 impl Picture {
-    /// Its middle, as large as the frame. Every new pixel is the average of what
-    /// it covers.
+    /// Its middle, as large as the frame.
     fn shrink(&self, frame: &mut Frame) {
         let to = frame.side;
         let Picture { rgb, w, h } = self;

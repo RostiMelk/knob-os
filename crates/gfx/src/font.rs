@@ -91,7 +91,6 @@ impl Font {
     /// capitals do.
     pub const LEAN: i32 = 5;
 
-    /// Width in pixels.
     pub fn measure(&self, text: &str) -> i32 {
         let sum: i32 = text.chars().map(|c| self.glyph(c).advance as i32).sum();
         (sum + 8) >> 4

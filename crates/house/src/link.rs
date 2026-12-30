@@ -78,7 +78,6 @@ pub async fn preferred() -> Preferences {
     PREFERRED.wait().await
 }
 
-/// The interface's end.
 #[derive(Default)]
 pub struct Front {
     pub haptic: Option<Haptic>,

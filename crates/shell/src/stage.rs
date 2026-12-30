@@ -494,7 +494,6 @@ impl Rows {
         (self.cursor.at - (self.fits / 2) as f32).clamp(0.0, most)
     }
 
-    /// The row under the finger.
     pub fn tap(&mut self, y: i32, count: usize) -> Option<usize> {
         let slot = (y - self.top + ROW / 2).div_euclid(ROW);
         (0..self.fits.min(count) as i32).contains(&slot).then(|| {

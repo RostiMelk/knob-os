@@ -63,7 +63,6 @@ const TOPOLOGY: Service = Service { name: "ZoneGroupTopology", path: "/ZoneGroup
 /// Speakers answer at once, or won't at all.
 const SOON: Duration = Duration::from_secs(4);
 
-/// Has a speaker do something. The answer is XML.
 async fn call(
     net: &impl Net,
     at: SocketAddrV4,

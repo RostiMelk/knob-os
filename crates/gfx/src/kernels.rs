@@ -205,8 +205,6 @@ pub fn expand(
     };
 }
 
-/// `table[cell ^ flip]` for a run of cells, read backwards if `back`.
-///
 /// # Safety
 /// Every `cell ^ flip` has to be inside `table`.
 #[inline]

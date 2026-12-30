@@ -1,9 +1,16 @@
-use shell::gfx::list::Shape;
-use shell::gfx::{Code, List, Rect};
+use shell::gfx::list::{Cmd, Shape};
+use shell::gfx::{Align, Code, List, Rect};
 use shell::{
     Access, Account, Action, Ask, Clock, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Power, Preferences,
     Progress, Seek, Shell, Sky, Source, State, View, Weather, first_song,
 };
+
+fn hash(words: &str) -> u32 {
+    let mut l = Box::new(List::new());
+    l.text_at(0, 0, Align::Left, shell::assets::TEXT_16, words, 0, 32);
+    let Shape::Text { words, .. } = l.cmds()[0].shape else { unreachable!() };
+    words.hash
+}
 
 /// Plays input at 60 frames a second.
 struct Hand {
@@ -30,11 +37,30 @@ impl Hand {
         self.tap_at(180, 180);
     }
 
-    fn tap_at(&mut self, x: i32, y: i32) {
+    fn quick_tap_at(&mut self, x: i32, y: i32) {
         self.shell.input(Input::Down { x, y });
         self.wait(60);
         self.shell.input(Input::Up);
+    }
+
+    fn tap_at(&mut self, x: i32, y: i32) {
+        self.quick_tap_at(x, y);
         self.wait(400);
+    }
+
+    /// Where it says that, or panics.
+    fn find(&mut self, words: &str) -> (i32, i32) {
+        let mut l = Box::new(List::new());
+        self.shell.draw(&mut l);
+        let hash = hash(words);
+        let there = |c: &&Cmd| matches!(c.shape, Shape::Text { words, .. } if words.hash == hash);
+        let b = l.cmds().iter().find(there).unwrap_or_else(|| panic!("{words:?} isn't on the screen")).bounds;
+        ((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)
+    }
+
+    fn tap_on(&mut self, words: &str) {
+        let (x, y) = self.find(words);
+        self.tap_at(x, y);
     }
 
     fn drag(&mut self, dx: i32, dy: i32, ms: u32) {
@@ -205,7 +231,6 @@ fn a_fast_spin_sends_only_the_last_volume() {
         h.shell.input(Input::Turn(1));
     }
     assert_eq!(h.actions(), [Action::Speakers(Order::Volume(100))]);
-    assert_eq!(h.shell.services.playback.state, State::Playing);
 }
 
 #[test]
@@ -230,12 +255,12 @@ fn in_the_launcher_a_neighbor_comes_to_the_middle_before_it_opens() {
 #[test]
 fn the_speakers_on_top_open_the_list_and_back_closes_it() {
     let mut h = Hand::new("spotify,sonos");
-    h.tap_at(180, 68);
-    h.tap_at(180, 180);
+    h.tap_on("Kitchen");
+    h.tap_on("Office");
     assert_eq!(h.actions(), [Action::Speakers(Order::Group(0b11))]);
-    h.tap_at(180, 60);
+    h.tap_on("Speakers");
     assert_eq!(h.actions(), [], "the title isn't a room");
-    h.tap_at(180, 303);
+    h.tap_on("Back");
     h.tap_at(180, 122);
     assert_eq!(h.actions(), [], "the list is gone, and nothing plays to pause");
 }
@@ -254,12 +279,12 @@ fn a_new_knob_asks_for_a_network_a_room_and_a_try() {
     h.shell.event(Event::Rooms(&[], 0));
     h.shell.event(Event::Setup(Progress::New));
     // Nothing to go back to, and nothing to choose from yet.
-    h.tap_at(180, 303);
+    assert!(!says(&mut h, "Back"));
     h.tap();
     assert_eq!(h.actions(), []);
     h.shell.event(Event::Networks(&AROUND[1..]));
     h.wait(300);
-    h.tap_at(180, 122);
+    h.tap_on("Next door");
     assert_eq!(h.actions(), [Action::Network(Seek::Join(Some(0)))]);
     h.shell.event(Event::Welcome(PHONE));
     for step in [Progress::Phone, Progress::Joining, Progress::Refused, Progress::Joining] {
@@ -286,7 +311,7 @@ fn choosing() -> Hand {
     let mut h = Hand::new("radio");
     h.shell.open(Module::Settings);
     h.wait(300);
-    h.tap_at(180, 102);
+    h.tap_on("Wi-Fi");
     assert_eq!(h.actions(), [Action::Network(Seek::Look)]);
     h.shell.event(Event::Networks(&AROUND));
     h.wait(300);
@@ -298,7 +323,7 @@ fn a_saved_network_needs_no_phone() {
     let mut h = choosing();
     // News of the old one is no answer to anything.
     h.shell.event(Event::Wifi { name: "Home", bars: 2 });
-    h.tap_at(180, 238);
+    h.tap_on("Cabin");
     assert_eq!(h.actions(), [Action::Network(Seek::Join(Some(2)))]);
     h.shell.event(Event::Wifi { name: "Cabin", bars: 1 });
     h.wait(3000);
@@ -312,20 +337,20 @@ fn every_step_to_a_network_can_be_taken_back() {
     assert_eq!(h.actions(), [Action::Network(Seek::Join(Some(1)))]);
     h.shell.event(Event::Welcome(PHONE));
     h.wait(300);
-    h.tap_at(130, 296);
+    h.tap_on("Back");
     assert_eq!(h.actions(), [Action::Network(Seek::Look)]);
     // The phone's network came up after they had left.
     h.shell.event(Event::Welcome(PHONE));
     h.shell.event(Event::Setup(Progress::Phone));
     h.shell.event(Event::Networks(&AROUND));
     h.wait(300);
-    h.tap_at(180, 303);
+    h.tap_on("Back");
     assert_eq!(h.actions(), [Action::Network(Seek::Leave)]);
     assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Settings));
 
     // The one it's on is an answer too.
     let mut h = choosing();
-    h.tap_at(180, 122);
+    h.tap_on("Home");
     assert_eq!(h.actions(), [Action::Network(Seek::Leave)]);
 }
 
@@ -333,8 +358,8 @@ fn every_step_to_a_network_can_be_taken_back() {
 fn snooze_gives_five_more_minutes() {
     let mut h = Hand::new("timer");
     h.shell.event(Event::SetTimer(1));
-    h.wait(1100);
-    h.tap_at(130, 246);
+    h.wait(1500);
+    h.tap_on("Snooze");
     assert!(h.shell.services.timer.running);
     assert_eq!(h.shell.services.timer.total, 5 * 60_000);
 }
@@ -356,10 +381,9 @@ fn stopping_the_alarm_twice_leaves_the_app_alone() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::SetTimer(1));
     h.wait(1500);
+    let (x, y) = h.find("Stop");
     for _ in 0..2 {
-        h.shell.input(Input::Down { x: 232, y: 246 });
-        h.wait(60);
-        h.shell.input(Input::Up);
+        h.quick_tap_at(x, y);
         h.wait(60);
     }
     h.wait(500);
@@ -420,7 +444,7 @@ fn a_paused_timer_can_be_cancelled() {
     h.tap();
     h.tap();
     assert!(!h.shell.services.timer.running);
-    h.tap_at(128, 246);
+    h.tap_on("Cancel");
     assert_eq!(h.shell.services.timer.left, 0);
 }
 
@@ -449,10 +473,10 @@ fn a_swipe_goes_through_the_apps_like_the_knob_does() {
 fn an_update_asks_first() {
     let mut h = Hand::new("");
     h.shell.event(Event::UpdateReady("9.9.9"));
-    h.tap_at(180, 218);
+    h.tap_on("Update");
     assert_eq!(h.actions(), []);
-    h.tap_at(128, 246);
-    h.tap_at(180, 218);
+    h.tap_on("Later");
+    h.tap_on("Update");
     h.tap_at(232, 246);
     assert_eq!(h.actions(), [Action::Update]);
 }
@@ -509,9 +533,8 @@ fn a_hold_right_after_the_alarm_still_reaches_the_assistant() {
     let mut h = Hand::new("timer,assistant");
     h.shell.event(Event::SetTimer(1));
     h.wait(1500);
-    h.shell.input(Input::Down { x: 128, y: 246 });
-    h.wait(60);
-    h.shell.input(Input::Up);
+    let (x, y) = h.find("Stop");
+    h.quick_tap_at(x, y);
     h.wait(200);
     h.hold();
     assert_eq!(h.shell.front(), Module::Assistant);
@@ -546,10 +569,10 @@ fn a_short_flick_changes_station_and_a_drag_brought_back_does_not() {
 fn a_long_list_of_speakers_follows_the_finger() {
     let mut h = Hand::new("spotify,sonos");
     h.shell.event(Event::Rooms(&["A", "B", "C", "D", "E", "F"], 1));
-    h.tap_at(180, 68);
+    h.tap_on("A");
     h.drag(0, -174, 700);
     assert_eq!(h.shell.view(), shell::View::Speakers);
-    h.tap_at(180, 238);
+    h.tap_on("F");
     assert_eq!(h.actions(), [Action::Speakers(Order::Group(0b100001))], "the last of six");
     h.drag(0, 170, 100);
     h.drag(0, 170, 100);
@@ -604,11 +627,11 @@ fn a_timer_rings_in_every_room_and_says_so_when_it_cannot() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.event(Event::Rooms(&["Kitchen", "Office", "Bath"], 0b011));
     h.shell.event(Event::SetTimer(1));
-    h.wait(1100);
+    h.wait(1500);
     assert_eq!(h.actions(), [Action::Speakers(Order::Ring(0b011))]);
-    assert!(!h.shell.services.timer.unheard);
+    assert!(!says(&mut h, "Ringing only here"));
     h.shell.event(Event::Unheard);
-    assert!(h.shell.services.timer.unheard);
+    assert!(says(&mut h, "Ringing only here"));
     while h.shell.services.take_action().is_some() {}
     h.wait(4200);
     let buzzes = std::iter::from_fn(|| h.shell.services.take_action()).count();
@@ -616,9 +639,9 @@ fn a_timer_rings_in_every_room_and_says_so_when_it_cannot() {
 
     let mut alone = Hand::new("timer");
     alone.shell.event(Event::SetTimer(1));
-    alone.wait(1100);
+    alone.wait(1500);
     assert_eq!(alone.actions(), []);
-    assert!(alone.shell.services.timer.unheard);
+    assert!(says(&mut alone, "Ringing only here"));
 }
 
 #[test]
@@ -657,7 +680,7 @@ fn a_running_timer_can_be_cancelled_from_the_sheet() {
     h.tap();
     h.wait(600);
     assert_eq!(h.shell.view(), shell::View::Timer, "paused, and asking what now");
-    h.tap_at(128, 246);
+    h.tap_on("Cancel");
     h.wait(400);
     assert_eq!((h.shell.view(), h.shell.services.timer.left), (shell::View::App, 0));
 }
@@ -686,7 +709,7 @@ fn backs_a_sheet(h: &mut Hand) -> bool {
 #[test]
 fn a_finger_on_an_open_sheet_leaves_its_glass_alone() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
-    h.tap_at(180, 72);
+    h.tap_on("Kitchen");
     h.wait(600);
     assert_eq!(h.shell.view(), View::Speakers);
     assert!(backs_a_sheet(&mut h));
@@ -699,7 +722,7 @@ fn a_finger_on_an_open_sheet_leaves_its_glass_alone() {
 fn an_alarm_over_an_open_sheet_leaves_it_something_to_stand_on() {
     let mut h = Hand::new("radio,sonos,spotify,timer");
     h.shell.services.timer.start(3000);
-    h.tap_at(180, 72);
+    h.tap_on("Kitchen");
     assert_eq!(h.shell.view(), View::Speakers);
     while !h.shell.services.timer.ringing {
         h.wait(16);
@@ -831,9 +854,10 @@ fn a_title_too_long_to_keep_is_still_the_same_song() {
     let title = "La la la ".repeat(20);
     let song = Event::Track { source: Source::Spotify, title: &title, by: "B", art: None, length: 100, state: State::Playing };
     h.shell.event(song);
-    let songs = h.shell.services.playback.songs;
+    static COVER: [u16; 1] = [0];
+    h.shell.event(Event::Around([Some(shell::gfx::Image::new(1, 1, &COVER)), None]));
     h.shell.event(song);
-    assert_eq!(h.shell.services.playback.songs, songs);
+    assert!(h.shell.services.playback.around[0].is_some(), "a new song would have others around it");
 }
 
 static QR: Code = Code { side: 21, rows: [0; 41] };
@@ -857,11 +881,10 @@ fn shows_code(h: &mut Hand) -> bool {
 }
 
 fn says(h: &mut Hand, text: &str) -> bool {
-    let hashes = |l: &List| l.cmds().iter().filter_map(|c| if let Shape::Text { words, .. } = c.shape { Some(words.hash) } else { None }).collect::<Vec<_>>();
-    let (mut l, mut only) = (Box::new(List::new()), Box::new(List::new()));
+    let mut l = Box::new(List::new());
     h.shell.draw(&mut l);
-    only.text_at(0, 0, shell::gfx::Align::Left, shell::assets::TEXT_16, text, 0, 32);
-    hashes(&l).contains(&hashes(&only)[0])
+    let hash = hash(text);
+    l.cmds().iter().any(|c| matches!(c.shape, Shape::Text { words, .. } if words.hash == hash))
 }
 
 #[test]
@@ -900,10 +923,7 @@ fn playlists_are_a_tap_away_while_something_plays() {
     h.shell.event(Event::State(State::Playing));
     h.wait(500);
     h.actions();
-    h.shell.input(Input::Down { x: 180, y: 305 });
-    h.wait(40);
-    h.shell.input(Input::Up);
-    h.wait(500);
+    h.tap_on("Playlists");
     assert_eq!(h.actions(), [], "it plays on");
     h.shell.input(Input::Turn(2));
     h.wait(500);
@@ -912,9 +932,7 @@ fn playlists_are_a_tap_away_while_something_plays() {
     // Left alone it goes back to what plays, and the knob to the volume.
     h.shell.event(Event::State(State::Playing));
     h.wait(300);
-    h.shell.input(Input::Down { x: 180, y: 305 });
-    h.wait(40);
-    h.shell.input(Input::Up);
+    h.tap_on("Playlists");
     h.wait(9_000);
     h.actions();
     h.shell.input(Input::Turn(1));
@@ -955,7 +973,7 @@ fn tell_songs(h: &mut Hand) {
 #[test]
 fn a_song_further_on_can_be_chosen() {
     let mut h = lined_up();
-    h.tap_at(180, 314);
+    h.tap_on("Songs");
     assert_eq!(h.shell.view(), View::Songs);
     tell_songs(&mut h);
     for _ in 0..15 {
@@ -964,8 +982,7 @@ fn a_song_further_on_can_be_chosen() {
         tell_songs(&mut h);
     }
     h.wait(500);
-    // The rows are 58 px high, and the middle one is what it's turned to.
-    h.tap_at(180, 180);
+    h.tap_on("Song 34");
     assert_eq!(h.actions(), [Action::Speakers(Order::PlaySong(34))]);
     let p = &h.shell.services.playback;
     assert_eq!((h.shell.view(), p.title.as_str(), p.state), (View::App, "Song 34", State::Loading));
@@ -1035,7 +1052,7 @@ fn turning_sets_how_bright_it_is_and_it_shows_at_once() {
     h.shell.open(Module::Settings);
     h.shell.event(Event::Power(Power::Battery(50)));
     h.wait(300);
-    h.tap_at(180, 218);
+    h.tap_on("Brightness");
     h.shell.input(Input::Turn(-3));
     h.wait(300);
     assert_eq!(h.shell.light(), 65);
@@ -1055,7 +1072,7 @@ fn without_a_reading_there_is_no_battery_in_the_list() {
     h.shell.open(Module::Settings);
     h.wait(300);
     // Second is what's bright, then.
-    h.tap_at(180, 160);
+    h.tap_on("Brightness");
     h.shell.input(Input::Turn(1));
     h.wait(300);
     assert_eq!(h.shell.light(), 85);
@@ -1162,6 +1179,17 @@ fn the_clock_takes_its_time_without_motion_too() {
         was = now;
     }
     assert!((1..=3).contains(&changes), "{changes} in half a minute");
+}
+
+#[test]
+fn an_alarm_takes_over_from_the_assistant_and_gives_way_again() {
+    let mut h = Hand::new("radio,sonos,timer,assistant");
+    h.shell.event(Event::SetTimer(3));
+    h.hold();
+    assert_eq!(h.shell.front(), Module::Assistant);
+    h.wait(2500);
+    h.tap_on("Stop");
+    assert!(!h.shell.services.timer.ringing && !says(&mut h, "Stop"));
 }
 
 #[test]

@@ -353,7 +353,6 @@ impl Picture {
         Picture { size: TILE, px }
     }
 
-    /// Every new pixel is the average of what it covers.
     fn shrink(&self, size: usize) -> Picture {
         let step = self.size as f32 / size as f32;
         let covered = |i: usize| {
