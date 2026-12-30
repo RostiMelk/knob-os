@@ -65,7 +65,7 @@ impl Scenario {
 }
 
 use Input::{Down, Move, Turn, Up};
-use Module::{Alarm, Assistant, Departures, Podcasts, Radio, Settings, Sonos, Spotify, Timer};
+use Module::{Alarm, Assistant, Departures, Podcasts, Radio, Settings, Sleep, Sonos, Spotify, Timer};
 
 const RIGHT: Input = Turn(1);
 const LEFT: Input = Turn(-1);
@@ -236,6 +236,12 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "podcasts", app: Podcasts, ms: 6800, from: 300, shots: &[400, 1300, 2300, 2900, 4200, 5300, 6700],
         input: &[(700, RIGHT), (900, RIGHT), (1500, down(180, 314)), (1560, Up), (2400, RIGHT), (2500, RIGHT), (3200, PRESS), (3260, Up), (4600, down(292, 162)), (4660, Up), (4900, down(292, 162)), (4960, Up), (5700, down(180, 314)), (5760, Up)],
+        ..BASE
+    },
+    // Turned, for longer, and on.
+    Scenario {
+        name: "sleep", app: Sleep, ms: 4200, from: 300, shots: &[250, 1200, 1800, 4100],
+        input: &[(500, RIGHT), (1300, down(180, 314)), (1360, Up), (2000, PRESS), (2060, Up), (3600, RIGHT), (3700, RIGHT)],
         ..BASE
     },
     Scenario {

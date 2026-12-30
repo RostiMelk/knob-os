@@ -79,7 +79,7 @@ pub struct Playback {
 impl Playback {
     /// There's something to see here: a TV that's on isn't.
     pub fn shows(&self) -> bool {
-        self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify | Source::Podcast)
+        self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify | Source::Podcast | Source::Sound(_))
     }
 
     fn turn(&mut self, state: State, now: u32, stations: &[Station]) {
@@ -101,6 +101,7 @@ impl Playback {
     fn shade(&self, stations: &[Station]) -> u16 {
         match (self.source, self.art) {
             (Source::Station(i), _) => stations[i].color,
+            (Source::Sound(sound), _) => tint(&sound.picture()),
             (_, Some(art)) => tint(&art),
             _ => PLAIN,
         }
@@ -306,6 +307,7 @@ impl Services {
             Source::Station(_) => Shows::Stations,
             Source::Spotify => Shows::Spotify,
             Source::Podcast => Shows::Podcasts,
+            Source::Sound(_) => Shows::Sounds,
             Source::Nothing | Source::Other => return None,
         })
     }

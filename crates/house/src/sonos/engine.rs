@@ -14,7 +14,7 @@ use crate::chime;
 use crate::link::{Line, News};
 use crate::net::{Ask, Net, Trouble};
 use crate::xml::escape;
-use crate::{Key, Memory};
+use crate::{Key, Memory, sounds};
 
 /// How often to ask what's playing, while something is and while nothing is.
 const POLL_MS: u64 = 1_000;
@@ -230,7 +230,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let Some(ours) = self.net.address() else { return self.fail(order) };
         // Playing again calls a stop off. Anything else comes after it.
         if self.fade.is_some() && order != Order::Pause {
-            self.end_fade(!matches!(order, Order::PlayStation(_) | Order::Resume)).await;
+            self.end_fade(!matches!(order, Order::PlayStation(_) | Order::PlaySound { .. } | Order::Resume)).await;
         }
         if !matches!(order, Order::Songs(_) | Order::Ring | Order::Hush) {
             self.stays = self.stays.max(now + PAUSED_MS);
@@ -240,6 +240,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             Order::PlayStation(i) => {
                 self.go_home();
                 match self.set_uri(&station_uri(self.stations[i].url)).await {
+                    Ok(_) => self.play().await,
+                    Err(_) => self.fail(order),
+                }
+            }
+            Order::PlaySound { sound, minutes } => {
+                self.go_home();
+                match self.set_uri(&sounds::address(ours, sound, minutes)).await {
                     Ok(_) => self.play().await,
                     Err(_) => self.fail(order),
                 }
@@ -260,7 +267,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             }
             Order::PlaySong(_) | Order::Resume if self.lead.is_none() => return self.fail(order),
             Order::Resume => self.play().await,
-            Order::Pause if matches!(self.source, Source::Station(_)) => {
+            Order::Pause if matches!(self.source, Source::Station(_) | Source::Sound(_)) => {
                 if self.fade.is_none() {
                     return self.start_fade(now).await;
                 }
@@ -320,7 +327,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     fn fail(&mut self, order: Order) {
         let news = match order {
             Order::Ring => Event::Unheard,
-            Order::PlayStation(_) | Order::PlayList(_) | Order::PlaySong(_) | Order::Resume => Event::State(State::Stopped),
+            Order::PlayStation(_) | Order::PlaySound { .. } | Order::PlayList(_) | Order::PlaySong(_) | Order::Resume => Event::State(State::Stopped),
             Order::Group(_) => return self.told_rooms = None,
             _ => return,
         };
@@ -399,7 +406,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             return false;
         }
         let Ok(position) = call(self.net, lead.at, &TRANSPORT, "GetPositionInfo", "", SOON).await else { return false };
-        matches!(Now::parse(&position, lead.at, self.stations).source, Source::Station(_) | Source::Spotify | Source::Podcast)
+        matches!(Now::parse(&position, lead.at, self.stations).source, Source::Station(_) | Source::Spotify | Source::Podcast | Source::Sound(_))
     }
 
     /// Who runs the group a room is in.

@@ -86,6 +86,7 @@ pub enum Shows {
     Stations,
     Spotify,
     Podcasts,
+    Sounds,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

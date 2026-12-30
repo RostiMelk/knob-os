@@ -13,10 +13,10 @@ use base64::Engine;
 use gfx::font::{Drawn, pack};
 use gfx::sky::{ACROSS, Clouds, DOWN, Glow};
 use resvg::{tiny_skia, usvg};
-use shell::Sky;
+use sky::Sky;
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 28] = [
+const ICONS: [(&str, &str); 29] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
@@ -45,6 +45,7 @@ const ICONS: [(&str, &str); 28] = [
     ("PIN", "map-pin"),
     ("BACKWARD", "backward"),
     ("FORWARD", "forward"),
+    ("NIGHT", "moon"),
 ];
 
 /// And the ones that say what it's like outside.
@@ -150,6 +151,14 @@ fn main() {
         .collect();
     save("apps.json", serde_json::to_vec_pretty(&page).unwrap());
 
+    let pictures = |folder: &str| -> Vec<_> {
+        let mut all: Vec<_> = fs::read_dir(root.join(folder)).unwrap().map(|f| f.unwrap().path()).collect();
+        all.retain(|path| path.extension().is_some_and(|e| e == "png"));
+        all.sort();
+        all.iter().map(|path| Picture::load(path)).collect()
+    };
+    save("sounds.565", pictures("assets/sounds").iter().flat_map(|p| p.shrink(TILE).to_565()).collect());
+
     let folder = root.join("assets/stations");
     let mut stations: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(folder.join("stations.json")).unwrap()).unwrap();
     let mut listed = String::from("[\n");
@@ -197,11 +206,6 @@ fn main() {
     fs::write(root.join("crates/house/baked/head.html"), head).unwrap();
 
     // Album art arrives over the network on a real one, too. One under the other.
-    let pictures = |folder: &str| -> Vec<_> {
-        let mut all: Vec<_> = fs::read_dir(root.join(folder)).unwrap().map(|f| f.unwrap().path()).collect();
-        all.sort();
-        all.iter().map(|path| Picture::load(path)).collect()
-    };
     let (covers, shows) = (pictures("assets/covers"), pictures("assets/shows"));
     let face = Picture::draw(&fs::read_to_string(root.join("assets/faces/ida.svg")).unwrap());
     for (name, size) in [("face", TILE), ("small_face", THUMB)] {

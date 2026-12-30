@@ -186,6 +186,12 @@ def podcasts():
     for k,h in enumerate((90,210,320,180,260,130,70)):
         x=512+(k-3)*84; i.glass(line(x,600-h/2+24,x,600+h/2-24,48),'1fc8a4','056a74',a=(1,1),shade=0,rim=.2)
     return i
+def sleep():
+    # The moon, thick enough to catch the light.
+    i=Icon('2b3a86','0a0f33')
+    i.over(blur(cover(circle(512,512,330)),150)*.55,hexc('8fa4ff'))
+    i.glass(cut(circle(482,540,330),circle(640,404,272)),'fffdf2','c9d3ff',a=(1,.97),shadow='030618',shade=.6,drop=24)
+    return i
 def assistant():
     # A voice, as light: where its colors overlap they add up.
     i=Icon('2b1d66','110a2c')
@@ -207,7 +213,7 @@ def settings():
     i.px=i.px*(1-m)+metal*m; i.glass(d,'ffffff',a=(0,0),frost=0,bend=0,shade=0,rim=.9)
     i.glass(line(512,236,512,336,46),'ff8a3a','ff5a00',a=(1,1),shade=.2,shadow='000000',drop=4,rim=.5)
     return i
-APPS=(radio,sonos,spotify,podcasts,timer,alarm,departures,assistant,settings)
+APPS=(radio,sonos,spotify,podcasts,sleep,timer,alarm,departures,assistant,settings)
 
 if __name__=='__main__':
     args=sys.argv[1:]; into=None

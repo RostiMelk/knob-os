@@ -28,6 +28,7 @@ pub const PLUS: &str = "\u{e018}";
 pub const PIN: &str = "\u{e019}";
 pub const BACKWARD: &str = "\u{e01a}";
 pub const FORWARD: &str = "\u{e01b}";
+pub const NIGHT: &str = "\u{e01c}";
 pub const SUN: &str = "\u{e100}";
 pub const MOON: &str = "\u{e101}";
 pub const CLOUD: &str = "\u{e102}";

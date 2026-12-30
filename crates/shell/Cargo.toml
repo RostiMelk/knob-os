@@ -6,12 +6,10 @@ description = "The knob's OS: launcher, modules and the services they share"
 
 [dependencies]
 gfx = { path = "../gfx" }
+sky = { path = "../sky" }
 
 [build-dependencies]
 manifest = { path = "../manifest" }
-
-[dev-dependencies]
-sky = { path = "../sky" }
 
 [lints]
 workspace = true

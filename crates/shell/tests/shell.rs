@@ -6,7 +6,7 @@ use shell::gfx::{Align, Code, Image, List, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
     Access, Account, Action, Ask, Clock, Cover, Departure, Episode, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
-    Progress, Seek, Shell, Show, Sky, Source, State, Station, View, Weather, first_song,
+    Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, View, Weather, first_song,
 };
 
 fn hash(words: &str) -> u32 {
@@ -161,7 +161,7 @@ fn removing_the_app_in_front_leaves_it() {
 #[test]
 fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
     let after = |app, dy, ms| {
-        let mut h = Hand::new("radio,sonos,spotify,podcasts,timer,alarm,departures,assistant");
+        let mut h = Hand::new("radio,sonos,spotify,podcasts,sleep,timer,alarm,departures,assistant");
         h.shell.open(app);
         h.wait(300);
         h.drag(0, dy, ms);
@@ -1829,4 +1829,39 @@ fn a_podcast_is_one_more_thing_from_spotify_without_an_app_for_them() {
         h.shell.event(Event::Track { source: Source::Podcast, title: "Knots", by: "Boats", art: None, state: State::Playing });
         assert_eq!(h.shell.services.music_app(), Some(front));
     }
+}
+
+#[test]
+fn a_sound_plays_for_as_long_as_they_chose_and_stops_with_a_tap() {
+    let mut h = Hand::new("radio,sonos,sleep");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.open(Module::Sleep);
+    h.wait(500);
+    h.shell.input(Input::Turn(1));
+    h.wait(500);
+    h.find("Waves");
+    let at = h.find("1 hour");
+    h.tap_at(at.0, at.1);
+    h.find("2 hours");
+    actions(&mut h);
+    h.tap();
+    assert_eq!(actions(&mut h), [Order::PlaySound { sound: Sound::Waves, minutes: 120 }.into()]);
+    h.shell.event(Event::Track { source: Source::Sound(Sound::Waves), title: "Waves", by: "", art: None, state: State::Playing });
+    let (hour, minute) = (LUNCH.since_midnight / 3_600_000 + 2, LUNCH.since_midnight / 60_000 % 60);
+    h.find(&format!("Until {hour:02}∶{minute:02}"));
+    // Now the knob is for the volume.
+    h.shell.input(Input::Turn(1));
+    assert!(matches!(actions(&mut h)[..], [Action::Speakers(Order::Volume(_))]));
+    h.wait(3000);
+    h.tap();
+    assert_eq!(actions(&mut h), [Order::Pause.into()]);
+}
+
+#[test]
+fn a_sound_started_elsewhere_comes_to_the_front() {
+    let mut h = Hand::new("radio,sonos,sleep");
+    h.shell.event(Event::Track { source: Source::Sound(Sound::Fire), title: "Fireplace", by: "", art: None, state: State::Playing });
+    h.wait(1000);
+    assert_eq!(h.shell.front(), Module::Sleep);
+    h.find("Fireplace");
 }

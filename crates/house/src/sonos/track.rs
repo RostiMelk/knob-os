@@ -8,6 +8,7 @@ use core::net::SocketAddrV4;
 use shell::{Source, Station};
 
 use super::field;
+use crate::sounds::Piece;
 use crate::xml;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -164,6 +165,12 @@ impl Now {
         if let Some(i) = station(&uri, stations) {
             now.source = Source::Station(i);
             now.title = stations[i].name.into();
+            now.known = true;
+            return now;
+        }
+        if let Some(piece) = Piece::parse(&uri) {
+            now.source = Source::Sound(piece.sound);
+            now.title = piece.sound.name().into();
             now.known = true;
             return now;
         }

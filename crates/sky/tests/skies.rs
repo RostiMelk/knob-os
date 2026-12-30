@@ -1,7 +1,7 @@
 use gfx::engine::TILE_PX;
 use gfx::sky::{ACROSS, AROUND, Clouds, DOWN, Glow, Look};
 use gfx::{Engine, W};
-use shell::Sky;
+use sky::Sky;
 
 const KINDS: [Sky; 12] = [
     Sky::Clear, Sky::Fair, Sky::Partly, Sky::Cloudy, Sky::Fog, Sky::Drizzle, Sky::Rain, Sky::Showers, Sky::Thunder, Sky::Snow, Sky::SnowShowers, Sky::Sleet,

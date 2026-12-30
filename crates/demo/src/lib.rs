@@ -393,7 +393,7 @@ impl Home {
 
     fn play(&mut self, order: Order, shell: &mut Shell, now: u32) {
         match order {
-            Order::PlayStation(_) => self.loading_until = Some(now + 600),
+            Order::PlayStation(_) | Order::PlaySound { .. } => self.loading_until = Some(now + 600),
             Order::PlayList(_) => {
                 self.loading_until = Some(now + 600);
                 self.song = 0;

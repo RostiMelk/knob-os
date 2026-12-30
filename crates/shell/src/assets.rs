@@ -39,9 +39,19 @@ pub const TICKS: Font = font!("ticks");
 pub static TICK_AT: [(i32, i32); 60] = include!("../baked/ticks.rs");
 
 pub fn app_icon(app: usize) -> Image {
-    const SIZE: usize = TILE as usize;
     static ALL: &[u16] = tiles!("apps");
-    Image::new(SIZE as u16, SIZE as u16, &ALL[app * SIZE * SIZE..][..SIZE * SIZE])
+    one_of(ALL, app)
+}
+
+/// Drawn by `assets/sounds/draw.py`.
+pub fn sound_picture(sound: usize) -> Image {
+    static ALL: &[u16] = tiles!("sounds");
+    one_of(ALL, sound)
+}
+
+fn one_of(all: &'static [u16], i: usize) -> Image {
+    const SIZE: usize = TILE as usize;
+    Image::new(SIZE as u16, SIZE as u16, &all[i * SIZE * SIZE..][..SIZE * SIZE])
 }
 
 // How large a tile and a thumbnail are, and the icons, which are characters in

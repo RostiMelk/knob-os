@@ -2,6 +2,7 @@
 //! the timer's sound.
 
 use alloc::borrow::Cow;
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -9,6 +10,7 @@ use alloc::vec::Vec;
 use embedded_io_async::{Read, Write};
 
 use crate::chime;
+use crate::sounds::Piece;
 
 /// How every page for phones starts, so that they look alike.
 const HEAD: &str = include_str!("../baked/head.html");
@@ -22,6 +24,8 @@ pub struct Request<'a> {
     /// What's after the `?`.
     pub query: &'a str,
     pub body: &'a str,
+    /// The byte they want it from. Speakers ask for the rest of a file.
+    pub from: usize,
 }
 
 #[derive(PartialEq, Debug)]
@@ -36,6 +40,8 @@ pub enum Reply {
     /// certain answer. This isn't it, so they show the one it leads to.
     Elsewhere(String),
     Chime,
+    /// From that byte on.
+    Sound(Piece, usize),
     Unknown,
 }
 
@@ -58,9 +64,18 @@ impl Reply {
             Reply::See(to) => ("303 See Other", HTML, 0, Some(to)),
             Reply::Elsewhere(to) => ("302 Found", HTML, 0, Some(to)),
             Reply::Chime => ("200 OK", "audio/wav", chime::LENGTH, None),
+            Reply::Sound(piece, 0) => ("200 OK", "audio/wav", piece.length(), None),
+            Reply::Sound(piece, from) => ("206 Partial Content", "audio/wav", piece.length() - from, None),
             Reply::Unknown => ("404 Not Found", HTML, 0, None),
         };
-        let to = to.map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
+        let to = match self {
+            Reply::Sound(piece, from @ 1..) => {
+                let of = piece.length();
+                format!("Content-Range: bytes {from}-{}/{of}\r\n", of - 1)
+            }
+            Reply::Sound(..) => "Accept-Ranges: bytes\r\n".into(),
+            _ => to.map(|to| format!("Location: {to}\r\n")).unwrap_or_default(),
+        };
         format!(
             "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\n{to}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         )
@@ -85,6 +100,21 @@ pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> 
                     io.write_all(&round).await?;
                 }
             }
+            Reply::Sound(piece, from) => {
+                let head = piece.head();
+                let ahead = head.get(*from..).unwrap_or_default();
+                io.write_all(ahead).await?;
+                let mut play = Box::new(piece.from(*from));
+                let mut some = alloc::vec![0; 1024];
+                // It could be from the middle of a sample.
+                let mut skip = if ahead.is_empty() { from & 1 } else { 0 };
+                loop {
+                    match play.fill(&mut some) {
+                        0 => break,
+                        n => io.write_all(&some[core::mem::take(&mut skip)..n]).await?,
+                    }
+                }
+            }
             Reply::See(_) | Reply::Elsewhere(_) | Reply::Unknown => {}
         }
     }
@@ -103,10 +133,13 @@ async fn read<'a, T: Read>(io: &mut T, buf: &'a mut Vec<u8>) -> Result<Option<Re
         }
     };
     let text = core::str::from_utf8(&buf[..head]).unwrap_or("");
-    let length = (text.lines().filter_map(|l| l.split_once(':')))
-        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, v)| v.trim().parse::<usize>().ok())
-        .unwrap_or(0);
+    let header = |wanted: &str| {
+        let mut all = text.lines().filter_map(|l| l.split_once(':'));
+        all.find(|(name, _)| name.eq_ignore_ascii_case(wanted)).map(|(_, v)| v.trim())
+    };
+    let length = header("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    // `bytes=1000-`
+    let from = header("range").and_then(|v| v.strip_prefix("bytes=")?.split('-').next()?.parse().ok()).unwrap_or(0);
     let end = head.saturating_add(length).min(buf.len());
     while n < end {
         match io.read(&mut buf[n..end]).await? {
@@ -118,5 +151,5 @@ async fn read<'a, T: Read>(io: &mut T, buf: &'a mut Vec<u8>) -> Result<Option<Re
     let mut words = text.split(' ');
     let (method, path) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
-    Ok(Some(Request { method, path, query, body: text.get(head..).unwrap_or("") }))
+    Ok(Some(Request { method, path, query, body: text.get(head..).unwrap_or(""), from }))
 }

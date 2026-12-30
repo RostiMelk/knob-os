@@ -22,6 +22,7 @@ pub mod power;
 pub mod preferences;
 pub mod qr;
 pub mod sonos;
+pub mod sounds;
 pub mod speakers;
 pub mod spotify;
 pub mod xml;

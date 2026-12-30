@@ -49,7 +49,6 @@ dependencies = [
  "png",
  "resvg",
  "serde_json",
- "shell",
  "sky",
 ]
 
@@ -843,7 +842,6 @@ name = "sky"
 version = "0.1.0"
 dependencies = [
  "gfx",
- "shell",
 ]
 
 [[package]]

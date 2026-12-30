@@ -4,6 +4,7 @@ use house::http::talk;
 use house::net::{Ask, Trouble, split};
 use house::pages::{Reply, answer};
 use house::chime;
+use house::sounds::{Piece, address};
 
 /// Answers with a script, a few bytes at a time.
 struct Wire {
@@ -122,4 +123,25 @@ fn speakers_get_as_much_sound_as_they_were_told() {
         wire.heard.len() - head
     };
     assert_eq!((of("HEAD"), of("GET")), (0, chime::LENGTH));
+}
+
+#[test]
+fn a_speaker_can_ask_for_the_rest_of_a_sound() {
+    let piece = Piece::parse(&address([10, 0, 0, 2].into(), shell::Sound::Rain, 1)).unwrap();
+    let of = |range: &str| {
+        let mut wire = wire(&format!("GET /sleep/rain-1.wav HTTP/1.1\r\n{range}\r\n"));
+        _ = block_on(answer(&mut wire, |r| Reply::Sound(piece, r.from)));
+        let head = wire.heard.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let sound = wire.heard.split_off(head);
+        (String::from_utf8(wire.heard).unwrap(), sound)
+    };
+    let (head, sound) = of("");
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n") && head.contains(&format!("Content-Length: {}\r\n", piece.length())));
+    assert_eq!((sound.len(), &sound[..4]), (piece.length(), &b"RIFF"[..]));
+    for from in [20, 1000, 1001] {
+        let (head, sound) = of(&format!("Range: bytes={from}-\r\n"));
+        assert!(head.starts_with("HTTP/1.1 206 "));
+        assert!(head.contains(&format!("Content-Range: bytes {from}-{}/{}\r\n", piece.length() - 1, piece.length())));
+        assert_eq!(sound.len(), piece.length() - from);
+    }
 }

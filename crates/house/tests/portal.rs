@@ -20,11 +20,11 @@ fn portal() -> Portal {
 }
 
 fn get(p: &Portal, path: &str) -> Reply {
-    p.answer(&Request { method: "GET", path, query: "", body: "" })
+    p.answer(&Request { method: "GET", path, query: "", body: "", from: 0 })
 }
 
 fn join(p: &Portal, body: &str) -> Reply {
-    p.answer(&Request { method: "POST", path: "/join", query: "", body })
+    p.answer(&Request { method: "POST", path: "/join", query: "", body, from: 0 })
 }
 
 fn typed(p: &Portal) -> Option<Network> {

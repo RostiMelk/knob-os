@@ -145,7 +145,7 @@ fn names(s: &Spotify<Web, &Notes>) -> Vec<String> {
 }
 
 fn ask(desk: &Desk, method: &str, path: &str, query: &str, body: &str) -> Reply {
-    desk.answer(&Request { method, path, query, body }, US)
+    desk.answer(&Request { method, path, query, body, from: 0 }, US)
 }
 
 fn see(desk: &Desk, path: &str) -> String {

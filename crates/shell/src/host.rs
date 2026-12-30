@@ -4,9 +4,11 @@
 
 use gfx::sky::Look;
 use gfx::{Code, Image};
+pub use sky::Sky;
 
 use crate::alarms::{MOST_ALARMS, Set};
 use crate::app::Module;
+use crate::sounds::Sound;
 use crate::stations::Station;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,6 +33,8 @@ pub enum Action {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Order {
     PlayStation(usize),
+    /// It fades out by itself.
+    PlaySound { sound: Sound, minutes: u16 },
     /// By its number in `Event::Playlists`, or an episode's. If the speakers turn
     /// it down, send `Event::Refused`.
     PlayList(u32),
@@ -326,6 +330,7 @@ pub enum Source {
     /// Music.
     Spotify,
     Podcast,
+    Sound(Sound),
     /// Something else is using the speaker: TV, AirPlay, another app.
     Other,
 }
@@ -339,22 +344,6 @@ pub struct Clock {
     pub day: u8,
     /// Days since 1970.
     pub date: u32,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Sky {
-    Clear,
-    Fair,
-    Partly,
-    Cloudy,
-    Fog,
-    Drizzle,
-    Rain,
-    Showers,
-    Thunder,
-    Snow,
-    SnowShowers,
-    Sleet,
 }
 
 /// How long a speaker rings when it's asked to once.

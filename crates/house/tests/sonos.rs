@@ -9,7 +9,7 @@ use house::xml::escape;
 use house::{Key, Memory};
 use shell::assets::STATIONS;
 use shell::knob::Host;
-use shell::{Event, Modules, Order, Shell, Source, State};
+use shell::{Event, Modules, Order, Shell, Sound, Source, State};
 
 fn in_kitchen() -> Notes {
     let notes = Notes::default();
@@ -146,6 +146,24 @@ fn a_station_fades_out_and_keeps_its_volume() {
     // It isn't shown going down, nor as still playing.
     assert!(volume(&news).is_none() && state(&news).is_none());
     assert_eq!(state(&t.wait(2_000)), Some(State::Paused));
+}
+
+#[test]
+fn a_sound_to_sleep_to_comes_from_the_knob_and_fades_out_like_a_station() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let mut t = Try::new(&home, &notes);
+    t.wait(100);
+    t.asked();
+    t.perform(Order::PlaySound { sound: Sound::Waves, minutes: 60 });
+    let asked = t.asked();
+    assert!(asked[0].starts_with("Kitchen SetAVTransportURI http://") && asked[0].ends_with("/sleep/waves-60.wav"), "{asked:?}");
+    assert_eq!(asked[1], "Kitchen Play");
+    let news = t.wait(2_000);
+    assert_eq!(track(&news), Some((Source::Sound(Sound::Waves), "Waves".into(), "".into())));
+    t.perform(Order::Pause);
+    t.asked();
+    t.wait(500);
+    assert!(t.asked().iter().any(|a| a.contains("SetGroupVolume")));
 }
 
 #[test]

@@ -6,9 +6,24 @@ mod clouds;
 
 use gfx::sky::{Clouds, Color, Falls, Glow, Look, color};
 use gfx::H;
-use shell::Sky;
 
 use clouds::{Layer, NONE, unit};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sky {
+    Clear,
+    Fair,
+    Partly,
+    Cloudy,
+    Fog,
+    Drizzle,
+    Rain,
+    Showers,
+    Thunder,
+    Snow,
+    SnowShowers,
+    Sleet,
+}
 
 struct Scene {
     /// The top, halfway down and the bottom.

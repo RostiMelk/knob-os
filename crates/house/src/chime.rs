@@ -29,14 +29,19 @@ const fn samples(ms: usize) -> usize {
 
 pub const LENGTH: usize = 44 + samples(ROUND_MS) * ROUNDS * 2;
 
-/// The start of the file, up to where the sound begins.
 pub fn head() -> [u8; 44] {
+    wav(RATE, LENGTH)
+}
+
+/// The start of a WAV of that many bytes, up to where the sound begins. One
+/// channel, 16 bits.
+pub fn wav(rate: usize, length: usize) -> [u8; 44] {
     let mut h = *b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\x02\0\x10\0data\0\0\0\0";
     let mut put = |at: usize, v: usize| h[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes());
-    put(4, LENGTH - 8);
-    put(24, RATE);
-    put(28, RATE * 2);
-    put(40, LENGTH - 44);
+    put(4, length - 8);
+    put(24, rate);
+    put(28, rate * 2);
+    put(40, length - 44);
     h
 }
 

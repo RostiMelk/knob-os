@@ -6,7 +6,6 @@ description = "What it looks like outside, for the whole screen"
 
 [dependencies]
 gfx = { path = "../gfx" }
-shell = { path = "../shell" }
 
 [lints]
 workspace = true
