@@ -205,6 +205,8 @@ pub struct Services {
     told_at: u32,
     pub weather: Option<Weather>,
     pub photo: Option<Photo>,
+    /// Shows in place of that while someone tries it.
+    pub trial: Option<Photo>,
     /// What its picture looks like from afar.
     pub shade: u16,
     pub queue: Queue,
@@ -246,6 +248,7 @@ impl Services {
             told_at: 0,
             weather: None,
             photo: None,
+            trial: None,
             shade: PLAIN,
             queue: Queue::EMPTY,
             go: None,
@@ -399,7 +402,8 @@ impl Services {
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
             Event::Time(clock) => (self.clock, self.told_at) = (Some(clock), now),
             Event::Weather(None) => self.weather = None,
-            Event::Photo(photo) => self.photo = Some(photo),
+            Event::Photo(photo) => (self.photo, self.trial) = (Some(photo), None),
+            Event::Trial(photo) => self.trial = Some(photo),
             Event::Queue { at, of } => {
                 if of != self.queue.of {
                     self.queue.count = 0;

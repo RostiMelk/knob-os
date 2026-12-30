@@ -35,5 +35,5 @@ pub use memory::{Key, Memory};
 
 /// How many connections all of this can have at once: for the covers of songs
 /// and of playlists, for that of what's on, to a speaker, for the weather, for
-/// timetables and for what's on a podcast.
-pub const CONNECTIONS: usize = covers::AT_ONCE + spotify::COVERS_AT_ONCE + 5;
+/// timetables, for a recording and for what's on a podcast.
+pub const CONNECTIONS: usize = covers::AT_ONCE + spotify::COVERS_AT_ONCE + 6;

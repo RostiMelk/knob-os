@@ -297,7 +297,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &S
     // Larger than it is, many rows come from the same two. Those are widened
     // once, and only the blend between them is done for every row.
     let grows = size > w * 16;
-    let mut wide = [kernels::Line::new(), kernels::Line::new()];
+    let mut wide = grows.then(|| [kernels::Line::new(), kernels::Line::new()]);
     let mut holds = [-1; 2];
     let (left, right) = (((cx - half) >> 4).max(area.x0), (((cx + half) >> 4) + 1).min(area.x1));
 
@@ -320,7 +320,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &S
             }
         }
         let span = lead + (x0 - area.x0) as usize..lead + (x1 - area.x0) as usize;
-        if grows {
+        if let Some(wide) = &mut wide {
             for i in [vi, (vi + 1).min(h - 1)] {
                 let slot = i as usize & 1;
                 if holds[slot] != i {

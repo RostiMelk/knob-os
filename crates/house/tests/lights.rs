@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use embassy_futures::block_on;
 use embassy_time::Timer;
 use house::lights::dtls::connect;
-use house::lights::{Bulb, Door, PAGE, bulb, dimmed, find, lamp, places};
+use house::lights::{Bulb, Door, PAGE, bulb, dimmed, find, lamp, places, Place, meant, rooms};
 use house::net::{Trouble, Wire};
 use house::pages::{Reply, Request};
 use shell::Dim;
@@ -138,7 +138,7 @@ fn numbered_lamps_are_one_and_the_rest_keep_their_names() {
         light(4, "Spot 1", 1, 127, ""),
     ];
     all.push(Bulb { level: None, ..light(5, "Spot 3", 1, 1, "") });
-    let there = places(&all);
+    let there = places(&all, &nowhere(&all));
     let names: Vec<_> = there.iter().map(|p| (p.name.as_str(), p.of.len(), p.all)).collect();
     assert_eq!(names, [("Floor 7", 1, false), ("Spot", 3, false), ("Spot 3", 1, false), ("All lights", 5, true)]);
 
@@ -146,9 +146,56 @@ fn numbered_lamps_are_one_and_the_rest_keep_their_names() {
     assert_eq!((spots.on, spots.level), (true, Some(75)), "the one that's off doesn't count");
     all[0].there = false;
     assert_eq!(lamp(&there[1], &all).level, Some(50), "nor does one that doesn't answer");
-    assert!(places(&all[..1]).iter().all(|p| !p.all), "there's nothing to add to one lamp");
+    assert!(places(&all[..1], &nowhere(&all[..1])).iter().all(|p| !p.all), "there's nothing to add to one lamp");
     all[..4].iter_mut().for_each(|b| b.on = false);
     assert_eq!(lamp(&there[3], &all).level, Some(31), "a plug that's on is no reason not to dim the rest");
+}
+
+fn nowhere(all: &[Bulb]) -> Vec<String> {
+    vec!["Elsewhere".into(); all.len()]
+}
+
+#[test]
+fn lamps_are_in_the_room_someone_says_or_their_name_or_their_group() {
+    let all = [
+        light(1, "Kitchen shelf", 1, 254, ""),
+        light(2, "Kitchen spot 1", 1, 254, ""),
+        light(3, "Kitchen spot 2", 1, 254, ""),
+        light(4, "Hallmark", 1, 254, ""),
+        light(5, "Door", 0, 254, ""),
+        light(6, "living room", 1, 127, ""),
+        light(7, "Ceiling 1", 1, 254, ""),
+    ];
+    let group = |text: &str| house::lights::group(text);
+    let bedroom = group(r#"{"9001":"Bedroom","9003":131075,"5850":0,"9108":0,"9018":{"15002":{"9003":[65540,5]}}}"#).unwrap();
+    assert_eq!(group(r#"{"9001":"SuperGroup","9003":131073,"9108":2,"9018":{"15002":{"9003":[1,2,3,4,5]}}}"#), None);
+    let rooms = rooms(&all, &[(7, "Kitchen".into())], &[bedroom]);
+    assert_eq!(rooms, ["Kitchen", "Kitchen", "Kitchen", "Elsewhere", "Bedroom", "Living room", "Kitchen"]);
+    let there = places(&all, &rooms);
+    let names: Vec<_> = there.iter().map(|p| (p.name.as_str(), p.of.len(), p.inside)).collect();
+    let expected = [
+        ("Bedroom", 1, false),
+        ("Kitchen", 4, false),
+        ("Ceiling 1", 1, true),
+        ("Shelf", 1, true),
+        ("Spot", 2, true),
+        ("Living room", 1, false),
+        ("Elsewhere", 1, false),
+        ("All lights", 7, false),
+    ];
+    assert_eq!(names, expected);
+}
+
+#[test]
+fn a_room_comes_back_the_way_it_was() {
+    let all = [light(1, "Desk", 1, 100, ""), light(2, "Fan", 0, 100, ""), light(3, "Shelf", 1, 100, "")];
+    let room = Place { name: "Office".into(), of: vec![0, 1, 2], all: false, inside: false };
+    assert_eq!(meant(&room, &all, &[], Dim::To(40)), [0, 2], "it only dims what's on");
+    assert_eq!(meant(&room, &all, &[], Dim::To(0)), [0, 1, 2]);
+    let off = all.map(|b| Bulb { on: false, ..b });
+    assert_eq!(meant(&room, &off, &[1, 3], Dim::On), [0, 2]);
+    assert_eq!(meant(&room, &off, &[], Dim::On), [0, 1, 2]);
+    assert_eq!(meant(&room, &off, &[], Dim::To(5)), [0, 1, 2]);
 }
 
 #[test]
@@ -169,7 +216,7 @@ fn a_phone_types_the_code() {
     let door = Door::new();
     let ask = |method, body: &str| door.answer(&Request { method, path: PAGE, query: "", body, bytes: body.as_bytes(), from: 0 });
     let shown = || match ask("GET", "") {
-        Reply::Page(text) => ["One moment", "That’s it", "Connect your lamps", "Capital letters"].map(|t| {
+        Reply::Page(text) => ["One moment", "Your lamps</h1>", "Connect your lamps", "Capital letters"].map(|t| {
             let at = text.find(t).unwrap_or(0);
             at > 0 && !text[..at].rsplit('<').take(2).any(|tag| tag.contains("hidden"))
         }),

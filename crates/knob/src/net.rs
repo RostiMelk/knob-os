@@ -3,6 +3,7 @@
 use alloc::string::String;
 
 use embassy_executor::Spawner;
+use embassy_futures::join;
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_net::{Config as NetConfig, Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
@@ -16,6 +17,7 @@ use house::lights::Door;
 use house::link::{News, sought, tell};
 use house::memory::networks;
 use house::photo::Studio;
+use house::sounds::SHELF;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
 use shell::{Seek, Station};
@@ -74,7 +76,7 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         spawner.spawn(playlists(web, store, &DESK).unwrap());
         spawner.spawn(departures(web, store, &BOARD).unwrap());
         spawner.spawn(lights(web, store, &DOOR).unwrap());
-        spawner.spawn(photo(web, store).unwrap());
+        spawner.spawn(photo_and_sounds(web, store).unwrap());
         crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO });
     })
 }
@@ -118,9 +120,10 @@ async fn lights(web: Web, store: &'static Store, door: &'static Door) {
     boxed(|| house::lights::run(&web, &line, store, door, || Rng::new().random())).await
 }
 
+/// Neither has much to do, and a task of its own takes from the stack.
 #[embassy_executor::task]
-async fn photo(web: Web, store: &'static Store) {
-    boxed(|| house::photo::run(&web, store, &STUDIO)).await
+async fn photo_and_sounds(web: Web, store: &'static Store) {
+    boxed(|| async move { join::join(house::photo::run(&web, store, &STUDIO), house::sounds::run(&web, &SHELF)).await.0 }).await
 }
 
 fn wait_s(tries: u32) -> u64 {

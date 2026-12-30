@@ -88,6 +88,10 @@ jobs:
           name: firmware
           path: site/firmware
       - run: cp -r docs/callback site/callback
+      # A phone fetches this for the depth effect of the photo clock.
+      - run: cp -r assets/cutout site/cutout
+      # Knobs fetch these when someone plays one.
+      - run: mkdir site/sounds && cp assets/sounds/*.mp3 site/sounds
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

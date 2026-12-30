@@ -47,10 +47,10 @@ impl<T: Read> Reader<'_, T> {
         Ok(line)
     }
 
-    async fn pass(&mut self, left: usize, body: &mut Body) -> Result<(), Trouble> {
-        let end = body.bytes.len().saturating_add(left);
-        while body.bytes.len() < end {
-            match self.some(end - body.bytes.len()).await? {
+    async fn pass(&mut self, left: usize, body: &mut Body<'_>) -> Result<(), Trouble> {
+        let end = body.length.saturating_add(left);
+        while body.length < end {
+            match self.some(end - body.length).await? {
                 [] => return Err(Trouble::Garbled),
                 some => body.take(some)?,
             }
@@ -59,17 +59,21 @@ impl<T: Read> Reader<'_, T> {
     }
 }
 
-struct Body {
+struct Body<'a> {
     bytes: Vec<u8>,
-    limit: usize,
+    length: usize,
+    status: u16,
+    ask: &'a Ask<'a>,
 }
 
-impl Body {
+impl Body<'_> {
     fn take(&mut self, some: &[u8]) -> Result<(), Trouble> {
-        if self.bytes.len() + some.len() > self.limit {
-            return Err(Trouble::TooLong);
+        self.length += some.len();
+        match self.ask.arrived {
+            Some(arrived) => arrived(self.status, some),
+            None if self.length > self.ask.limit => return Err(Trouble::TooLong),
+            None => self.bytes.extend_from_slice(some),
         }
-        self.bytes.extend_from_slice(some);
         Ok(())
     }
 }
@@ -114,7 +118,7 @@ pub async fn talk<T: Read + Write>(io: &mut T, host: &str, path: &str, ask: &Ask
         if (100..200).contains(&status) {
             continue;
         }
-        let mut body = Body { bytes: Vec::new(), limit: ask.limit };
+        let mut body = Body { bytes: Vec::new(), length: 0, status, ask };
         // These two never have one, whatever they say of it.
         if matches!(status, 204 | 304) {
             (length, chunked) = (Some(0), false);

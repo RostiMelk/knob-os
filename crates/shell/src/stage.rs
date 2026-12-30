@@ -13,7 +13,7 @@
 //!
 //! It's the layout of the LVGL radio, so that the two feel like one product.
 
-use gfx::{Align, Arc, Code, Image, List, Rect, Shine, W, rgb};
+use gfx::{Align, Arc, Code, Image, List, Rect, W, mix, rgb};
 
 use crate::anim::{Spring, Step, coast, lerp};
 use crate::app::Ability;
@@ -393,7 +393,6 @@ pub enum Tile<'a> {
     Picture(Image),
     Blank(Blank),
     People(&'a [Person]),
-    Lamp(Shine),
 }
 
 impl From<Image> for Tile<'_> {
@@ -433,7 +432,6 @@ pub fn tiles<'a, T: Into<Tile<'a>>>(l: &mut List, at: f32, gap: f32, small: f32,
                     icon(l, at.0 / 16, TILE_Y, ICONS_38, assets::MUSIC, WHITE, FAINT * alpha / 32);
                 }
             }
-            Tile::Lamp(shine) => l.shine(at.0, at.1, size, shine, alpha),
             Tile::People(people) => {
                 let n = people.len() as i32;
                 // A little wider than a tile.
@@ -619,6 +617,9 @@ pub enum End<'a> {
     Song { by: &'a str, cover: Result<Image, Blank>, on: bool },
     /// A line about it, below, and whether it's the one that's on.
     Episode { about: Str<48>, on: bool },
+    /// A line about it, below, and a switch that's so far on its way from off to
+    /// on. Nothing if there's nothing to switch.
+    Switch { about: Str<48>, on: Option<f32>, color: u16 },
     /// The line in its colors, in front, and when it leaves.
     Leaves { line: &'a str, color: u16, ink: u16, next: Str<48> },
 }
@@ -767,18 +768,35 @@ fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Result
             }
         }
     }
-    two_lines(l, left + THUMB + 17, y, lit, title, by, on);
+    two_lines(l, left + THUMB + 17, y, lit, title, by, if on { 42 } else { 14 });
+    playing_mark(l, y, on);
 }
 
-/// Up to the end of a row as wide as a song's.
-fn two_lines(l: &mut List, x: i32, y: i32, lit: f32, title: &str, by: &str, on: bool) {
-    let right = MID + SONG_W / 2;
-    let room = right - x - if on { 42 } else { 14 };
+/// Up to `end` before the end of a row as wide as a song's.
+fn two_lines(l: &mut List, x: i32, y: i32, lit: f32, title: &str, by: &str, end: i32) {
+    let room = MID + SONG_W / 2 - x - end;
     l.text_at(x, y - 11 - TEXT_18.line_height() / 2, Align::Left, TEXT_18, fit(&TEXT_18, title, room).as_str(), WHITE, lerp(SOFT as f32, 32.0, lit) as u32);
     l.text_at(x, y + 11 - TEXT_16.line_height() / 2, Align::Left, TEXT_16, fit(&TEXT_16, by, room).as_str(), WHITE, QUIET);
+}
+
+fn playing_mark(l: &mut List, y: i32, on: bool) {
     if on {
-        icon(l, right - 24, y, ICONS_18, assets::SOUND, WHITE, 32);
+        icon(l, MID + SONG_W / 2 - 24, y, ICONS_18, assets::SOUND, WHITE, 32);
     }
+}
+
+const SWITCH_X: i32 = MID + SONG_W / 2 - 60;
+
+/// Whether that's on the switch at the end of a row.
+pub fn on_switch(x: i32) -> bool {
+    x > SWITCH_X - 14
+}
+
+fn switch(l: &mut List, y: i32, on: f32, color: u16) {
+    let on = on.clamp(0.0, 1.0);
+    let back = mix(THIN, color, (on * 32.0) as u32);
+    l.round(Rect::sized(SWITCH_X, y - 14, 48, 28), 14, back, lerp(8.0, 32.0, on) as u32);
+    l.round(Rect::sized(SWITCH_X + 3 + (on * 20.0) as i32, y - 11, 22, 22), 11, WHITE, lerp(20.0, 32.0, on) as u32);
 }
 
 /// How wide the sign of a bus or a tram is.
@@ -812,7 +830,16 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
     if let End::Episode { about, on } = r.end {
         let left = MID - SONG_W / 2;
         veil(l, Rect::sized(left, y - 26, SONG_W, 52), 18, lerp(3.0, 7.0, lit) as u32);
-        return two_lines(l, left + 18, y, lit, r.name, about.as_str(), on);
+        two_lines(l, left + 18, y, lit, r.name, about.as_str(), if on { 42 } else { 14 });
+        return playing_mark(l, y, on);
+    }
+    if let End::Switch { about, on, color } = r.end {
+        let left = MID - SONG_W / 2;
+        veil(l, Rect::sized(left, y - 26, SONG_W, 52), 20, lerp(3.0, 7.0, lit) as u32);
+        if let Some(on) = on {
+            switch(l, y, on, color);
+        }
+        return two_lines(l, left + 18, y, lit, r.name, about.as_str(), 66);
     }
     if let End::Song { by, cover, on } = r.end {
         return song_row(l, y, lit, r.name, by, cover, on);
@@ -837,7 +864,7 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
                 icon(l, right - 25, y, ICONS_26, assets::RING, WHITE, FAINT);
             }
         }
-        End::Song { .. } | End::Episode { .. } | End::Leaves { .. } => {}
+        End::Song { .. } | End::Episode { .. } | End::Switch { .. } | End::Leaves { .. } => {}
         End::Value(v) => {
             // The longer one gives way, down to half the row.
             let room = right - 20 - x - 12;

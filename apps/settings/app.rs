@@ -154,6 +154,7 @@ impl App for AppMain {
     fn event(&mut self, e: &Event, s: &mut Services) {
         match *e {
             Event::PhotoAt(code) => self.code = Some(code),
+            Event::Trial(_) => self.page = Page::Scan,
             // It's what they came for.
             Event::Photo(_) if self.page == Page::Scan => {
                 s.prefer(Preferences { watch: Watch::Photo, ..s.preferences });
@@ -164,6 +165,7 @@ impl App for AppMain {
     }
 
     fn enter(&mut self, _asked: bool, s: &mut Services) {
+        s.trial = None;
         self.page = Page::List;
         // What they most likely came for.
         if !s.system.update.is_empty() {
@@ -221,7 +223,10 @@ impl App for AppMain {
                     }
                 };
             }
-            Page::Scan => self.page = Page::Clock,
+            Page::Scan => {
+                s.trial = None;
+                self.page = Page::Clock;
+            }
             Page::Offer => match stage::on_button(x, y, &stage::ANSWERS) {
                 Some(stage::RIGHT) => {
                     s.system.progress = Some(0);
@@ -339,6 +344,7 @@ impl App for AppMain {
                     CHANGE.draw(l, "", "Change photo", None);
                 }
             }
+            Page::Scan if s.trial.is_some() => faces::draw_trial(l, s, &self.hours),
             Page::Scan => match self.code {
                 Some(code) => {
                     stage::code(l, code, PAPER);

@@ -280,7 +280,7 @@ fn deliver(shell: &mut Shell, news: News) {
         News::Lamps(Bulbs::Locked) => shell.event(Event::Lamps(Lamps::Locked)),
         News::Lamps(Bulbs::Lost) => shell.event(Event::Lamps(Lamps::Lost)),
         News::Lamps(Bulbs::All(all)) => {
-            let none = shell::Lamp { name: "", on: false, level: None, color: 0, there: false, all: false };
+            let none = shell::Lamp { name: "", on: false, level: None, color: 0, there: false, all: false, inside: false };
             let (some, n) = borrow::<_, _, MAX_LAMPS>(all, none, |l| shell::Lamp {
                 name: &l.name,
                 on: l.on,
@@ -288,6 +288,7 @@ fn deliver(shell: &mut Shell, news: News) {
                 color: l.color,
                 there: l.there,
                 all: l.all,
+                inside: l.inside,
             });
             shell.event(Event::Lamps(Lamps::All(&some[..n])))
         }

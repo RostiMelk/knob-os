@@ -35,7 +35,7 @@ pub fn head() -> [u8; 44] {
 
 /// The start of a WAV of that many bytes, up to where the sound begins. One
 /// channel, 16 bits.
-pub fn wav(rate: usize, length: usize) -> [u8; 44] {
+fn wav(rate: usize, length: usize) -> [u8; 44] {
     let mut h = *b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\x02\0\x10\0data\0\0\0\0";
     let mut put = |at: usize, v: usize| h[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes());
     put(4, length - 8);

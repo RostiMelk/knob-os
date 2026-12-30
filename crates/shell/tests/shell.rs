@@ -2175,11 +2175,29 @@ fn snooze_is_hit_from_well_outside_of_it_but_not_from_the_middle() {
 }
 
 fn lamp(name: &'static str, on: bool, level: Option<u8>) -> Lamp<'static> {
-    Lamp { name, on, level, color: 0xf1e0b5, there: true, all: false }
+    Lamp { name, on, level, color: 0xf1e0b5, there: true, all: false, inside: false }
+}
+
+fn inside(lamp: Lamp<'static>) -> Lamp<'static> {
+    Lamp { inside: true, ..lamp }
+}
+
+fn with_lamps(all: &[Lamp]) -> Hand {
+    let mut h = Hand::new("lights");
+    h.shell.event(Event::LampsAt(&CODE));
+    h.shell.open(Module::Lights);
+    h.shell.event(Event::Lamps(Lamps::All(all)));
+    h.wait(300);
+    h.actions();
+    h
+}
+
+fn told(h: &mut Hand) -> Option<Action> {
+    h.actions().into_iter().find(|a| matches!(a, Action::Lamp(..)))
 }
 
 #[test]
-fn a_lamp_is_switched_with_a_tap_and_dimmed_with_a_turn() {
+fn a_room_is_switched_in_the_list_and_dimmed_with_a_turn() {
     let mut h = Hand::new("lights");
     h.shell.event(Event::LampsAt(&CODE));
     h.shell.open(Module::Lights);
@@ -2189,22 +2207,27 @@ fn a_lamp_is_switched_with_a_tap_and_dimmed_with_a_turn() {
     h.wait(16);
     h.find("Scan to add your lamps");
 
-    let all = [lamp("Desk", true, Some(40)), lamp("Fan", false, None), Lamp { there: false, ..lamp("Hall", false, Some(10)) }];
-    h.shell.event(Event::Lamps(Lamps::All(&all)));
-    h.wait(16);
+    let all = [lamp("Office", true, Some(40)), lamp("Fan", false, None), Lamp { there: false, ..lamp("Hall", false, Some(10)) }];
+    let mut h = with_lamps(&all);
     h.find("40%");
-    h.tap();
-    assert_eq!(h.actions(), [Action::Lamp(0, Dim::To(0))]);
-    h.tap();
-    assert!(h.actions().contains(&Action::Lamp(0, Dim::On)));
+    h.tap_at(270, 102);
+    assert_eq!(told(&mut h), Some(Action::Lamp(0, Dim::To(0))));
+    h.tap_at(270, 102);
+    assert_eq!(told(&mut h), Some(Action::Lamp(0, Dim::On)));
+    // One that's only on or off, and one nobody can reach.
+    h.tap_on("Fan");
+    assert_eq!(told(&mut h), Some(Action::Lamp(1, Dim::On)));
+    h.find("No answer");
+    h.tap_on("Hall");
+    h.tap_at(270, 218);
+    assert_eq!(told(&mut h), None);
 
     // Down to the least there is, off, and up from there.
-    h.tap_on("Dim");
-    h.actions();
+    h.tap_on("Office");
     let mut turn = |by| {
         h.shell.input(Input::Turn(by));
         h.wait(200);
-        h.actions().into_iter().find(|a| matches!(a, Action::Lamp(..)))
+        told(&mut h)
     };
     assert_eq!(turn(1), Some(Action::Lamp(0, Dim::To(45))));
     assert_eq!(turn(-12), Some(Action::Lamp(0, Dim::To(1))));
@@ -2212,33 +2235,52 @@ fn a_lamp_is_switched_with_a_tap_and_dimmed_with_a_turn() {
     assert_eq!(turn(-1), None);
     assert_eq!(turn(2), Some(Action::Lamp(0, Dim::To(10))));
     h.tap();
-
-    // One that's only on or off, and one nobody can reach.
-    h.shell.input(Input::Turn(1));
-    h.wait(300);
-    h.tap();
-    assert!(h.actions().contains(&Action::Lamp(1, Dim::On)));
-    h.shell.input(Input::Turn(1));
-    h.wait(300);
-    h.find("No answer. Is it switched off?");
-    h.tap();
-    assert!(!h.actions().iter().any(|a| matches!(a, Action::Lamp(..))));
+    assert_eq!(told(&mut h), Some(Action::Lamp(0, Dim::To(0))));
+    h.tap_on("Back");
+    h.find("Lights");
 }
 
 #[test]
-fn they_keep_looking_at_the_same_lamp() {
-    let mut h = Hand::new("lights");
-    h.shell.event(Event::LampsAt(&CODE));
-    h.shell.open(Module::Lights);
-    h.shell.event(Event::Lamps(Lamps::All(&[lamp("Desk", true, None), lamp("Shelf", true, None)])));
+fn a_room_opens_to_the_lamps_in_it() {
+    let all = [
+        lamp("Kitchen", true, Some(60)),
+        inside(lamp("Ceiling", true, Some(60))),
+        inside(lamp("Corner", false, Some(20))),
+        lamp("Office", false, Some(40)),
+        inside(lamp("Ceiling", false, Some(40))),
+        inside(lamp("Desk", false, Some(40))),
+    ];
+    let mut h = with_lamps(&all);
+    let mut l = Box::new(List::new());
+    h.shell.draw(&mut l);
+    let inner = hash("Corner");
+    assert!(!l.cmds().iter().any(|c| matches!(c.shape, Shape::Text { words, .. } if words.hash == inner)), "rooms come first");
+    h.tap_on("Kitchen");
     h.shell.input(Input::Turn(1));
     h.wait(300);
-    h.find("Shelf");
-    h.shell.event(Event::Lamps(Lamps::All(&[lamp("Bed", true, None), lamp("Desk", true, None), lamp("Shelf", true, None)])));
+    assert_eq!(told(&mut h), Some(Action::Lamp(0, Dim::To(65))));
+    h.tap_on("Lamps");
+    h.find("65%");
+    // Those that were off stay off.
+    h.find("Off");
+    h.tap_on("Corner");
+    h.find("Tap to switch on");
+    // Someone switches another room on: still the same lamp.
+    let more = [&[lamp("Bedroom", true, None)][..], &all[..]].concat();
+    h.shell.event(Event::Lamps(Lamps::All(&more)));
     h.wait(300);
-    h.actions();
     h.tap();
-    assert!(h.actions().contains(&Action::Lamp(2, Dim::To(0))));
+    assert_eq!(told(&mut h), Some(Action::Lamp(3, Dim::On)));
+    h.tap_on("Back");
+    h.tap_on("Back");
+    h.find("Tap to switch off");
+    h.tap_on("Back");
+    h.find("Lights");
+    h.find("Bedroom");
+    h.shell.input(Input::Turn(9));
+    h.wait(600);
+    h.tap_on("Arrange rooms");
+    h.find("Scan to arrange rooms");
 }
 
 fn preferred(h: &mut Hand) -> Option<Watch> {
@@ -2270,6 +2312,7 @@ fn a_photo_from_a_phone_becomes_the_clock() {
     const PLAIN: Image = Image::new(1, 1, &[0]);
     static PICTURE: Photo = Photo { full: PLAIN, half: PLAIN, front: None };
     let photo = Event::Photo(shell::Photo { picture: &PICTURE, ink: 0xffff, low: false });
+    let trial = Event::Trial(shell::Photo { picture: &PICTURE, ink: 0xffff, low: true });
     let mut h = Hand::new("radio");
     h.shell.event(Event::PhotoAt(&CODE));
     h.shell.open(Module::Settings);
@@ -2283,6 +2326,11 @@ fn a_photo_from_a_phone_becomes_the_clock() {
     // Long enough to look for one.
     h.wait(60_000);
     h.find("Scan to add a photo");
+    // Where they were a while ago doesn't matter: they look here now.
+    h.wait(600_000);
+    h.shell.event(trial);
+    h.wait(300);
+    assert_eq!((preferred(&mut h), h.shell.services.photo.is_none()), (None, true));
     h.shell.event(photo);
     h.wait(300);
     assert_eq!(preferred(&mut h), Some(Watch::Photo));

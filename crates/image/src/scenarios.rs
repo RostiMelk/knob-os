@@ -194,10 +194,10 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(600, PRESS), (660, Up)],
         ..BASE
     },
-    // On, dimmed, off again, and then all of them.
+    // A room off in the list, another one dimmed, and then a lamp in it.
     Scenario {
-        name: "lights", app: Lights, ms: 7600, from: 100, shots: &[400, 800, 1500, 2600, 3300, 3900, 4600, 5600, 6400, 7500],
-        input: &[(500, PRESS), (560, Up), (1200, down(180, 305)), (1260, Up), (1700, RIGHT), (1800, SPIN), (1900, SPIN), (2000, RIGHT), (2100, SPIN), (2800, Turn(-14)), (3000, LEFT), (3100, LEFT), (3400, SPIN), (3700, PRESS), (3760, Up), (4000, RIGHT), (4200, RIGHT), (4900, RIGHT), (5000, RIGHT), (5100, RIGHT), (5200, RIGHT), (5900, PRESS), (5960, Up), (6700, PRESS), (6860, DRAG_LEFT), (6870, Up)],
+        name: "lights", app: Lights, ms: 7600, from: 100, shots: &[400, 900, 1300, 1900, 2700, 3500, 4300, 5000, 5900, 7500],
+        input: &[(500, down(270, 160)), (560, Up), (1000, RIGHT), (1100, RIGHT), (1400, down(120, 218)), (1460, Up), (2000, SPIN), (2100, SPIN), (2200, SPIN), (2900, Turn(-14)), (3700, down(230, 256)), (3760, Up), (4400, RIGHT), (4500, down(120, 160)), (4560, Up), (5200, PRESS), (5260, Up), (6000, down(180, 256)), (6060, Up), (6600, down(180, 303)), (6660, Up)],
         ..BASE
     },
     Scenario {
@@ -206,7 +206,7 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "lights-crowded", data: Data::Crowded, app: Lights, ms: 1800, from: 100, shots: &[500, 1700],
-        input: &[(700, down(180, 305)), (760, Up)],
+        input: &[(700, down(120, 160)), (760, Up)],
         ..BASE
     },
     // One of them for a while, then another stop.

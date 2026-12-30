@@ -156,7 +156,7 @@ fn a_sound_to_sleep_to_comes_from_the_knob_and_fades_out_like_a_station() {
     t.asked();
     t.perform(Order::PlaySound { sound: Sound::Waves, minutes: 60 });
     let asked = t.asked();
-    assert!(asked[0].starts_with("Kitchen SetAVTransportURI http://") && asked[0].ends_with("/ambiance/waves-60.wav"), "{asked:?}");
+    assert!(asked[0].starts_with("Kitchen SetAVTransportURI http://") && asked[0].ends_with("/ambiance/waves-60.mp3"), "{asked:?}");
     assert_eq!(asked[1], "Kitchen Play");
     let news = t.wait(2_000);
     assert_eq!(track(&news), Some((Source::Sound(Sound::Waves), "Waves".into(), "".into())));

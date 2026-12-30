@@ -4,7 +4,7 @@ use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
 use crate::host::{Action, Dim, Event, Haptic, Lamp, Lamps, MAX_LAMPS};
 use crate::services::Services;
-use crate::stage::{self, Carousel, NEAR, SMALL, Tile, Way};
+use crate::stage::{self, Button, End, Row, Rows};
 use crate::text::{Str, fit};
 use crate::touch::Swipe;
 use crate::{WHITE, assets};
@@ -13,7 +13,10 @@ use crate::{WHITE, assets};
 const FRESH_MS: u32 = 10_000;
 /// A detent, in percent.
 const STEP: i32 = 5;
-const DIM: Way = Way { icon: assets::LIGHT, label: "Dim" };
+/// Under the light: back, and into a room.
+const LEFT: Button = Button::new(W / 2 - 50, 256, 92);
+const RIGHT: Button = Button::new(W / 2 + 50, 256, 92);
+const ALONE: Button = Button::new(W / 2, 256, 92);
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xFFE9B8), ink: rgb(0x46300A), around: rgb(0x1A1408) };
 
 #[derive(Clone, Copy)]
@@ -24,12 +27,28 @@ struct Place {
     color: u32,
     there: bool,
     all: bool,
+    /// It's in the room above it.
+    inside: bool,
     /// How much light it gives, 0 to 1, on its way to what it should be.
     shines: Spring,
 }
 
 impl Place {
-    const NONE: Place = Place { name: Str::new(), on: false, level: None, color: 0, there: false, all: false, shines: Spring::new(0.0, 16.0) };
+    const NONE: Place = Place { name: Str::new(), on: false, level: None, color: 0, there: false, all: false, inside: false, shines: Spring::new(0.0, 16.0) };
+
+    fn says(&self) -> Str<48> {
+        let mut out = Str::new();
+        match self {
+            Place { there: false, .. } => out.push("No answer"),
+            Place { on: false, .. } => out.push("Off"),
+            Place { level: None, .. } => out.push("On"),
+            _ => {
+                out.number(self.percent() as u32);
+                out.push("%");
+            }
+        }
+        out
+    }
 
     fn percent(&self) -> u8 {
         if self.on { self.level.unwrap_or(100) } else { 0 }
@@ -75,13 +94,27 @@ enum How {
     Here,
 }
 
-/// Lamps to turn through, where a tap switches one. Under them is a way to dim it.
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    /// All rooms.
+    Rooms,
+    /// What's in this one.
+    Room(usize),
+    /// How bright it is there.
+    Dim(usize),
+    /// A code, to say on a phone what's in which room.
+    Scan,
+}
+
+/// Rooms, each with a switch. One of them opens to dim it all at once, and from
+/// there to the lamps in it.
 pub struct AppMain {
     how: How,
     places: [Place; MAX_LAMPS],
     count: usize,
-    row: Carousel,
-    dims: bool,
+    page: Page,
+    rooms: Rows,
+    lamps: Rows,
     code: Option<&'static Code>,
     /// When it asked last.
     asked: Option<u32>,
@@ -89,52 +122,184 @@ pub struct AppMain {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { how: How::Unknown, places: [Place::NONE; MAX_LAMPS], count: 0, row: Carousel::new(), dims: false, code: None, asked: None }
+        AppMain {
+            how: How::Unknown,
+            places: [Place::NONE; MAX_LAMPS],
+            count: 0,
+            page: Page::Rooms,
+            rooms: Rows::new(102, 4),
+            lamps: Rows::new(102, 3),
+            code: None,
+            asked: None,
+        }
     }
 
-    fn nth(&self, i: i32) -> usize {
-        i.rem_euclid(self.count.max(1) as i32) as usize
+    fn all(&self) -> &[Place] {
+        &self.places[..self.count]
     }
 
-    fn at(&self) -> usize {
-        self.nth(self.row.points_at())
+    /// The room it's in.
+    fn above(&self, i: usize) -> Option<usize> {
+        self.all()[i].inside.then(|| self.all()[..i].iter().rposition(|p| !p.inside)).flatten()
     }
 
-    /// The one in the middle.
-    fn place(&self) -> Option<&Place> {
-        self.places[..self.count].get(self.at()).filter(|_| self.how == How::Here)
+    /// What one of the lists shows.
+    fn listed(&self, room: Option<usize>) -> impl Iterator<Item = usize> + '_ {
+        (0..self.count).filter(move |i| self.above(*i) == room)
+    }
+
+    fn same(&self, name: &(Str<32>, Option<Str<32>>)) -> Option<usize> {
+        (0..self.count).find(|i| self.named(*i) == *name)
+    }
+
+    /// There can be one of that name in every room.
+    fn named(&self, i: usize) -> (Str<32>, Option<Str<32>>) {
+        (self.places[i].name, self.above(i).map(|room| self.places[room].name))
     }
 
     fn know(&mut self, all: &[Lamp]) {
-        let on = self.place().map(|p| p.name);
         let first = self.count == 0;
+        let names = |i: Option<usize>| i.map(|i| self.named(i));
+        let looks = match self.page {
+            Page::Rooms | Page::Scan => None,
+            Page::Room(i) | Page::Dim(i) => Some(self.named(i)),
+        };
+        let inner = match self.page {
+            Page::Room(i) => Some(i),
+            Page::Dim(i) => self.above(i),
+            Page::Rooms | Page::Scan => None,
+        };
+        let last = self.rooms.at() == self.listed(None).count();
+        let chosen = names(self.listed(None).nth(self.rooms.at()));
+        let lamp = inner.and_then(|room| names(self.listed(Some(room)).nth(self.lamps.at())));
+        let before = self.places;
+        let known = self.count;
         self.count = all.len().min(MAX_LAMPS);
-        for (to, lamp) in self.places.iter_mut().zip(all) {
+        for (i, (to, lamp)) in self.places.iter_mut().zip(all).enumerate() {
             let name = Str::from(lamp.name);
-            let shines = if to.name == name { to.shines } else { Spring::new(0.0, 16.0) };
-            *to = Place { name, on: lamp.on, level: lamp.level, color: lamp.color, there: lamp.there, all: lamp.all, shines };
+            // Most of the time it's where it was.
+            let was = before[..known].get(i).filter(|p| p.name == name).or(before[..known].iter().find(|p| p.name == name));
+            let shines = was.map_or(Spring::new(0.0, 16.0), |p| p.shines);
+            let Lamp { on, level, color, there, all, inside, .. } = *lamp;
+            *to = Place { name, on, level, color, there, all, inside, shines };
             to.shines.to = shines_at(to);
             if first {
                 to.shines.jump(to.shines.to);
             }
         }
         // Someone may have named another one, before the one they look at.
-        let still = on.and_then(|name| self.places[..self.count].iter().position(|p| p.name == name));
-        if still != Some(self.at()) {
-            self.row.jump(still.unwrap_or(0) as i32);
+        if let Some(looks) = looks {
+            self.page = match (self.page, self.same(&looks)) {
+                (Page::Room(_), Some(i)) if self.holds(i) => Page::Room(i),
+                (Page::Dim(_), Some(i)) => Page::Dim(i),
+                _ => Page::Rooms,
+            };
+        }
+        let still = |name: Option<(Str<32>, Option<Str<32>>)>| name.and_then(|name| self.same(&name)).map(|i| (i, self.above(i)));
+        let at = |(i, room)| self.listed(room).position(|other| other == i);
+        let (room, lamp) = (still(chosen).and_then(at), still(lamp).and_then(at));
+        let room = room.or(last.then(|| self.listed(None).count()));
+        for (rows, to) in [(&mut self.rooms, room), (&mut self.lamps, lamp)] {
+            if to != Some(rows.at()) {
+                rows.jump(to.unwrap_or(0));
+            }
         }
     }
 
-    fn set(&mut self, dim: Dim, s: &mut Services) {
-        let at = self.at();
-        let place = &mut self.places[at];
-        match dim {
-            Dim::On => place.on = true,
-            Dim::To(0) => place.on = false,
-            Dim::To(level) => (place.on, place.level) = (true, Some(level)),
+    /// There's more than the room itself to see.
+    fn holds(&self, room: usize) -> bool {
+        self.listed(Some(room)).next().is_some()
+    }
+
+    /// The rows of that list. Under all rooms, one more leads to a phone.
+    fn rows(&self, room: Option<usize>) -> usize {
+        self.listed(room).count() + room.is_none() as usize
+    }
+
+    fn open(&mut self, i: usize, s: &mut Services) {
+        let place = &self.places[i];
+        if !place.there {
+            return;
         }
-        place.shines.to = shines_at(place);
-        s.act(Action::Lamp(at as u8, dim));
+        if place.level.is_some() {
+            self.page = Page::Dim(i);
+        } else if self.holds(i) {
+            self.enter_room(i);
+        } else {
+            self.flip(i, s);
+        }
+    }
+
+    fn scans(&self) -> bool {
+        self.how == How::Locked || self.how == How::Here && self.page == Page::Scan
+    }
+
+    fn enter_room(&mut self, i: usize) {
+        self.page = Page::Room(i);
+        self.lamps.jump(0);
+    }
+
+    fn back(&mut self) {
+        self.page = match self.page {
+            Page::Dim(i) => self.above(i).map_or(Page::Rooms, Page::Room),
+            Page::Room(i) if self.places[i].level.is_some() => Page::Dim(i),
+            _ => Page::Rooms,
+        };
+    }
+
+    fn flip(&mut self, i: usize, s: &mut Services) {
+        if self.places[i].there {
+            self.set(i, if self.places[i].on { Dim::To(0) } else { Dim::On }, s);
+            s.act(Haptic::Click);
+        }
+    }
+
+    /// How it'll be, until the gateway says how it is.
+    fn set(&mut self, i: usize, dim: Dim, s: &mut Services) {
+        let within = |o: &AppMain, other: usize| other == i || o.places[i].all || o.above(other) == Some(i);
+        // Dimming a room leaves off what is.
+        let some_on = self.places[i].on;
+        for other in 0..self.count {
+            if !within(self, other) {
+                continue;
+            }
+            let place = &mut self.places[other];
+            match dim {
+                Dim::On => place.on = true,
+                Dim::To(0) => place.on = false,
+                Dim::To(_) if some_on && !place.on => {}
+                Dim::To(level) => (place.on, place.level) = (true, place.level.map(|_| level)),
+            }
+            place.shines.to = shines_at(place);
+        }
+        if let Some(room) = self.above(i) {
+            let on = self.listed(Some(room)).any(|i| self.places[i].on);
+            self.places[room].on = on;
+            self.places[room].shines.to = shines_at(&self.places[room]);
+        }
+        s.act(Action::Lamp(i as u8, dim));
+    }
+
+    fn row(&self, i: usize) -> Row<'_> {
+        let place = &self.places[i];
+        let on = place.there.then(|| (place.shines.at / LEAST).min(1.0));
+        Row { icon: "", name: place.name.as_str(), end: End::Switch { about: place.says(), on, color: rgb(mixed(deep(place.color), 0xffffff, 0.12)) } }
+    }
+
+    fn draw_light(&self, l: &mut List, i: usize) {
+        let place = &self.places[i];
+        // It shines from the top, dark enough to read on.
+        l.shine(W * 8, W * 4, W * 16 * 9 / 5, place.shine(0.6), 32);
+        stage::ticks(l, place.shines.at.min(1.0) * place.percent() as f32 * 0.6, WHITE, 32);
+        stage::line(l, 94, assets::TEXT_22, fit(&assets::TEXT_22, place.name.as_str(), 210).as_str(), WHITE, 32);
+        stage::line(l, 156, if place.on { assets::DIGITS_84 } else { assets::TITLE_28 }, place.says().as_str(), WHITE, 32);
+        stage::line(l, 212, assets::TEXT_16, if place.on { "Tap to switch off" } else { "Tap to switch on" }, WHITE, stage::SOFT);
+        if self.holds(i) {
+            LEFT.draw(l, assets::BACK, "Back", None);
+            RIGHT.draw(l, "", "Lamps", None);
+        } else {
+            ALONE.draw(l, assets::BACK, "Back", None);
+        }
     }
 }
 
@@ -160,79 +325,104 @@ impl App for AppMain {
                         How::Here
                     }
                 };
-                self.dims &= self.how == How::Here;
             }
             _ => {}
         }
     }
 
+    /// Where they dimmed last is most likely where they are.
     fn enter(&mut self, _asked: bool, _s: &mut Services) {
-        self.dims = false;
+        self.page = match self.page {
+            Page::Room(i) => Page::Dim(i),
+            Page::Dim(i) => Page::Dim(self.above(i).unwrap_or(i)),
+            Page::Rooms | Page::Scan => Page::Rooms,
+        };
+        if matches!(self.page, Page::Dim(i) if self.places[i].level.is_none() || self.places[i].all) {
+            self.page = Page::Rooms;
+        }
         self.asked = None;
     }
 
     fn turn(&mut self, by: i32, s: &mut Services) -> bool {
-        let Some(place) = self.place() else { return true };
-        if !self.dims {
-            self.row.by(by);
-            s.act(Haptic::Tick);
+        if self.how != How::Here {
             return true;
         }
-        let now = place.percent();
+        let i = match self.page {
+            Page::Dim(i) => i,
+            Page::Rooms => {
+                let count = self.rows(None);
+                self.rooms.turn(by, count, s);
+                return true;
+            }
+            Page::Room(i) => {
+                let count = self.rows(Some(i));
+                self.lamps.turn(by, count, s);
+                return true;
+            }
+            Page::Scan => return true,
+        };
+        let now = self.places[i].percent();
         let to = match now as i32 / STEP * STEP + by * STEP {
             // The least there is, before it goes off.
             ..=0 if now > 1 => 1,
             to => to.clamp(0, 100),
         } as u8;
         if to != now {
-            self.set(Dim::To(to), s);
+            self.set(i, Dim::To(to), s);
             s.act(Haptic::Tick);
         }
         true
     }
 
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
-        let Some(place) = self.place().copied() else { return };
-        if self.dims {
-            self.dims = false;
-        } else if place.there && place.level.is_some() && stage::on_way(x, y, s, &[DIM]).is_some() {
-            self.dims = true;
-        } else if let Some(side) = stage::beside(x, y) {
-            self.turn(side, s);
-        } else if place.there {
-            self.set(if place.on { Dim::To(0) } else { Dim::On }, s);
-            s.act(Haptic::Click);
+        if self.how != How::Here {
+            return;
         }
-    }
-
-    fn drag(&mut self, dx: i32, _s: &mut Services) -> bool {
-        let browses = !self.dims && self.place().is_some();
-        if browses {
-            self.row.drag(dx, NEAR);
+        match self.page {
+            Page::Dim(i) => {
+                let holds = self.holds(i);
+                let buttons = if holds { &[LEFT, RIGHT][..] } else { &[ALONE] };
+                match stage::on_button(x, y, buttons) {
+                    Some(RIGHT) => self.enter_room(i),
+                    Some(_) => self.back(),
+                    None => self.flip(i, s),
+                }
+            }
+            Page::Room(_) if stage::BACK.holds(x, y) => self.back(),
+            Page::Rooms | Page::Room(_) => {
+                let room = if let Page::Room(i) = self.page { Some(i) } else { None };
+                let count = self.rows(room);
+                let Some(row) = if room.is_some() { &mut self.lamps } else { &mut self.rooms }.tap(y, count) else { return };
+                let found = self.listed(room).nth(row);
+                match found {
+                    Some(i) if stage::on_switch(x) => self.flip(i, s),
+                    Some(i) => self.open(i, s),
+                    None => self.page = Page::Scan,
+                }
+            }
+            Page::Scan => self.back(),
         }
-        browses
-    }
-
-    fn drop(&mut self, speed: f32, _s: &mut Services) {
-        self.row.drop(speed, NEAR, 6.0);
     }
 
     fn swipe(&mut self, to: Swipe, _s: &mut Services) {
-        self.dims &= to != Swipe::Right;
+        if to == Swipe::Right {
+            self.back();
+        }
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
-        if self.dims { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
+        if matches!(self.page, Page::Dim(_)) && self.how == How::Here { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
     }
 
     fn stays(&self, _s: &Services) -> Stays {
-        if self.how == How::Locked { Stays::Long } else { Stays::Briefly }
+        if self.scans() { Stays::Long } else { Stays::Briefly }
     }
 
     fn status(&self, _s: &Services) -> Str<48> {
         let mut out = Str::new();
         if self.how == How::Here {
-            match self.places[..self.count].iter().filter(|p| p.on && p.there && !p.all).count() {
+            // A room with something in it doesn't count besides that.
+            match (0..self.count).filter(|i| self.places[*i].on && self.places[*i].there && !self.places[*i].all && !self.holds(*i)).count() {
                 0 => out.push("All off"),
                 on => {
                     out.number(on as u32);
@@ -249,7 +439,7 @@ impl App for AppMain {
             self.asked = Some(now);
             s.act(Action::Lamps);
         }
-        let mut moving = self.row.step(by);
+        let mut moving = self.rooms.tick(by) | self.lamps.tick(by);
         for place in &mut self.places[..self.count] {
             moving |= place.shines.step(by);
         }
@@ -257,11 +447,11 @@ impl App for AppMain {
     }
 
     fn ground(&self, _s: &Services) -> Option<u16> {
-        Some(if self.how == How::Locked { PAPER.around } else { stage::PLAIN })
+        Some(if self.scans() { PAPER.around } else { stage::PLAIN })
     }
 
-    fn draw(&self, l: &mut List, s: &Services) {
-        let Some(place) = self.place() else {
+    fn draw(&self, l: &mut List, _s: &Services) {
+        if self.how != How::Here || self.count == 0 {
             let (title, about) = match (self.how, self.code) {
                 (_, None) => ("No network", ["Lights need Wi-Fi", ""]),
                 (How::Locked, Some(code)) => {
@@ -274,31 +464,27 @@ impl App for AppMain {
                 (How::Here, _) => ("No lamps", ["Add some in IKEA’s app", ""]),
             };
             return stage::note(l, 158, title, about);
-        };
-        let mut level = Str::<8>::new();
-        level.number(place.percent() as u32);
-        level.push("%");
-        if self.dims {
-            // It shines from the top, dark enough to read on.
-            l.shine(W * 8, W * 4, W * 16 * 9 / 5, place.shine(0.6), 32);
-            stage::ticks(l, place.shines.at.min(1.0) * place.percent() as f32 * 0.6, WHITE, 32);
-            let level = if place.on { level.as_str() } else { "Off" };
-            stage::line(l, stage::CLOCK_Y, if place.on { assets::DIGITS_84 } else { assets::TITLE_28 }, level, WHITE, 32);
-            return stage::line(l, 231, assets::TEXT_16, fit(&assets::TEXT_16, place.name.as_str(), 200).as_str(), WHITE, stage::SOFT);
         }
-        let tile = |i: i32| Some(Tile::Lamp(self.places[self.nth(i)].shine(1.0)));
-        stage::tiles(l, self.row.at.at, NEAR, SMALL, s.press, tile);
-        let about = match place {
-            Place { there: false, .. } => "No answer. Is it switched off?",
-            Place { on: false, .. } => "Tap to switch on",
-            Place { level: Some(_), .. } => level.as_str(),
-            _ => "On",
+        let list = |l: &mut List, title: &str, rows: &Rows, room: Option<usize>| {
+            stage::line(l, 46, assets::TEXT_22, fit(&assets::TEXT_22, title, 200).as_str(), WHITE, 32);
+            rows.draw(l, self.rows(room), |n| match self.listed(room).nth(n) {
+                Some(i) => self.row(i),
+                None => Row { icon: "", name: "Arrange rooms", end: End::Switch { about: Str::from("On your phone"), on: None, color: 0 } },
+            });
         };
-        stage::caption(l, place.name.as_str(), about);
-        if place.there && place.level.is_some() {
-            stage::ways(l, s, &[DIM]);
-        } else {
-            stage::countdown(l, s);
+        match self.page {
+            Page::Dim(i) => self.draw_light(l, i),
+            Page::Rooms => list(l, "Lights", &self.rooms, None),
+            Page::Room(i) => {
+                list(l, self.places[i].name.as_str(), &self.lamps, Some(i));
+                stage::back(l);
+            }
+            Page::Scan => {
+                if let Some(code) = self.code {
+                    stage::code(l, code, PAPER);
+                }
+                stage::code_caption(l, "Scan to arrange rooms", "From your phone");
+            }
         }
     }
 }

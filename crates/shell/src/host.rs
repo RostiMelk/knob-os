@@ -201,6 +201,8 @@ pub enum Event<'a> {
     /// Leads a phone to where people choose a photo.
     PhotoAt(&'static Code),
     Photo(Photo),
+    /// The one someone is choosing on their phone right now, to see how it looks.
+    Trial(Photo),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -214,9 +216,9 @@ pub enum Lamps<'a> {
     All(&'a [Lamp<'a>]),
 }
 
-pub const MAX_LAMPS: usize = 24;
+pub const MAX_LAMPS: usize = 32;
 
-/// One, or some that go together.
+/// One, or some that go together. A room comes right before what's inside.
 #[derive(Clone, Copy, Debug)]
 pub struct Lamp<'a> {
     pub name: &'a str,
@@ -229,6 +231,8 @@ pub struct Lamp<'a> {
     pub there: bool,
     /// It's all of the others.
     pub all: bool,
+    /// It's in the room above it.
+    pub inside: bool,
 }
 
 /// How far they are with signing in to Spotify.

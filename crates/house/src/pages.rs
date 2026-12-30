@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use embedded_io_async::{Read, Write};
 
 use crate::chime;
-use crate::sounds::Piece;
+use crate::sounds::{FRAME, Piece, SHELF};
 
 /// How every page for phones starts, so that they look alike.
 const HEAD: &str = include_str!("../baked/head.html");
@@ -68,8 +68,8 @@ impl Reply {
             Reply::See(to) => ("303 See Other", HTML, 0, Some(to)),
             Reply::Elsewhere(to) => ("302 Found", HTML, 0, Some(to)),
             Reply::Chime => ("200 OK", "audio/wav", chime::LENGTH, None),
-            Reply::Sound(piece, 0) => ("200 OK", "audio/wav", piece.length(), None),
-            Reply::Sound(piece, from) => ("206 Partial Content", "audio/wav", piece.length() - from, None),
+            Reply::Sound(piece, 0) => ("200 OK", "audio/mpeg", piece.length(), None),
+            Reply::Sound(piece, from) => ("206 Partial Content", "audio/mpeg", piece.length() - from, None),
             Reply::Unknown => ("404 Not Found", HTML, 0, None),
         };
         let to = match self {
@@ -105,18 +105,10 @@ pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> 
                 }
             }
             Reply::Sound(piece, from) => {
-                let head = piece.head();
-                let ahead = head.get(*from..).unwrap_or_default();
-                io.write_all(ahead).await?;
-                let mut play = Box::new(piece.from(*from));
-                let mut some = alloc::vec![0; 1024];
-                // It could be from the middle of a sample.
-                let mut skip = if ahead.is_empty() { from & 1 } else { 0 };
-                loop {
-                    match play.fill(&mut some) {
-                        0 => break,
-                        n => io.write_all(&some[core::mem::take(&mut skip)..n]).await?,
-                    }
+                let mut play = SHELF.play(*piece, *from);
+                let mut frame = Box::new([0; FRAME]);
+                while let Some(skip) = play.next(&mut frame).await {
+                    io.write_all(&frame[skip..]).await?;
                 }
             }
             Reply::See(_) | Reply::Elsewhere(_) | Reply::Unknown => {}

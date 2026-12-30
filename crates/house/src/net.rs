@@ -15,6 +15,9 @@ pub struct Ask<'a> {
     pub wait: Duration,
     /// Speakers sign for themselves, so there's nobody to check that with.
     pub anyone: bool,
+    /// Gets the body as it comes, with the status, for what's better not waited
+    /// for. The answer then has none.
+    pub arrived: Option<&'a dyn Fn(u16, &[u8])>,
 }
 
 impl<'a> Ask<'a> {
@@ -27,6 +30,7 @@ impl<'a> Ask<'a> {
             limit: 64 * 1024,
             wait: Duration::from_secs(8),
             anyone: false,
+            arrived: None,
         }
     }
 }

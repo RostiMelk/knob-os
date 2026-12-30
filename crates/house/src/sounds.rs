@@ -1,25 +1,45 @@
-//! Rain, waves and the like, made up as they go: nothing repeats, there's no
-//! gap, and nobody has to host them. A speaker gets one as a WAV of the length
-//! someone chose. It fades out by itself, so nothing here has to stop it.
+//! Rain, waves and the like: recordings from outside, two minutes each, that end
+//! where they begin. The knob gets one from the internet when it's first wanted
+//! and keeps it until another is. A speaker gets it as one MP3 of the length
+//! someone chose, over and over without a gap. It fades out by itself, so
+//! nothing here has to stop it.
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 use core::net::Ipv4Addr;
 
+use embassy_futures::select::{Either, select};
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
+use embassy_time::{Duration, Timer};
 use shell::Sound;
-use shell::gfx::trig::sin;
 
-use crate::chime;
+use crate::net::{Ask, Net};
 
 const FOLDER: &str = "/ambiance/";
-const RATE: u32 = 22_050;
-const HEAD: usize = 44;
-/// The most a speaker can be asked to play. A WAV can't be over 4 GB.
+const HOME: &str = "https://rostimelk.github.io/knob-os/sounds/";
+/// An MP3 is a row of frames. At 160 kbit/s and 48 kHz each is as large as the
+/// next, and 24 ms long. `assets/sounds/loop.py` makes them so that every one
+/// stands alone, else the end wouldn't go with the start.
+pub const FRAME: usize = 480;
+const FRAMES_A_MINUTE: usize = 2_500;
+/// In each recording.
+pub const FRAMES: usize = 2 * FRAMES_A_MINUTE;
+const LOOP: usize = FRAMES * FRAME;
+/// The most a speaker can be asked to play.
 const MOST_MINUTES: u16 = 12 * 60;
+/// It comes in over two seconds, and goes out over the last quarter, though no
+/// more than ten minutes.
+const IN: usize = 2_000 / 24;
+const OUT: usize = 10 * FRAMES_A_MINUTE;
+const TRIES: u32 = 4;
 
 /// Where a speaker gets it from a knob at that address.
 pub fn address(knob: Ipv4Addr, sound: Sound, minutes: u16) -> String {
-    format!("http://{knob}{FOLDER}{}-{minutes}.wav", sound.id())
+    format!("http://{knob}{FOLDER}{}-{minutes}.mp3", sound.id())
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,318 +51,183 @@ pub struct Piece {
 impl Piece {
     /// From what `address` gives, or just the end of it.
     pub fn parse(url: &str) -> Option<Piece> {
-        let (id, minutes) = url.split_once(FOLDER)?.1.strip_suffix(".wav")?.split_once('-')?;
+        let (id, minutes) = url.split_once(FOLDER)?.1.strip_suffix(".mp3")?.split_once('-')?;
         let sound = Sound::ALL.into_iter().find(|s| s.id() == id)?;
         let minutes = minutes.parse().ok().filter(|m| (1..=MOST_MINUTES).contains(m))?;
         Some(Piece { sound, minutes })
     }
 
-    /// In bytes, head and all.
+    fn frames(&self) -> usize {
+        self.minutes as usize * FRAMES_A_MINUTE
+    }
+
+    /// In bytes.
     pub fn length(&self) -> usize {
-        HEAD + self.samples() as usize * 2
+        self.frames() * FRAME
     }
 
-    fn samples(&self) -> u32 {
-        self.minutes as u32 * 60 * RATE
+    /// How much quieter that frame is, for a speaker that began at `from`.
+    fn hush(&self, frame: usize, from: usize) -> u8 {
+        let since = (frame - from) as f32 / IN as f32;
+        let left = (self.frames() - frame) as f32 / OUT.min(self.frames() / 4) as f32;
+        let part = since.min(left).clamp(0.0, 1.0);
+        // Frames know their loudness in steps of a quarter of a doubling.
+        let (mut loud, mut steps) = (part * part, 0);
+        while loud < 0.917 && steps < u8::MAX {
+            loud *= 1.189_207;
+            steps += 1;
+        }
+        steps
+    }
+}
+
+/// Makes a frame so many steps quieter, about 1.5 dB each, as it is.
+fn quieter(frame: &mut [u8; FRAME], steps: u8) {
+    if steps == 0 {
+        return;
+    }
+    // After the head of 32 bits come 20 more, and then two times two channels
+    // of 59 bits each, with the loudness in 8 of those.
+    for part in 0..4 {
+        let at = 32 + 20 + part * 59 + 21;
+        let (byte, shift) = (at / 8, 8 - at % 8);
+        let both = u16::from_be_bytes([frame[byte], frame[byte + 1]]);
+        let loud = ((both >> shift) as u8).saturating_sub(steps);
+        let both = both & !(0xff << shift) | (loud as u16) << shift;
+        [frame[byte], frame[byte + 1]] = both.to_be_bytes();
+    }
+}
+
+/// The recording that's here, or on its way.
+struct Take {
+    sound: Option<Sound>,
+    bytes: Vec<u8>,
+    /// It didn't come, and won't.
+    lost: bool,
+}
+
+/// Where the knob keeps the one it plays.
+pub static SHELF: Shelf = Shelf::new();
+
+/// Has one recording at a time.
+pub struct Shelf {
+    take: Mutex<CriticalSectionRawMutex, RefCell<Take>>,
+    wanted: Signal<CriticalSectionRawMutex, Sound>,
+}
+
+impl Default for Shelf {
+    fn default() -> Shelf {
+        Shelf::new()
+    }
+}
+
+impl Shelf {
+    pub const fn new() -> Shelf {
+        let take = Take { sound: None, bytes: Vec::new(), lost: false };
+        Shelf { take: Mutex::new(RefCell::new(take)), wanted: Signal::new() }
     }
 
-    pub fn head(&self) -> [u8; HEAD] {
-        chime::wav(RATE as usize, self.length())
+    fn with<T>(&self, f: impl FnOnce(&mut Take) -> T) -> T {
+        self.take.lock(|take| f(&mut take.borrow_mut()))
+    }
+
+    /// Has it fetched, unless it's here already. Whoever still listens to
+    /// another is out of luck.
+    pub fn want(&self, sound: Sound) {
+        let new = self.with(|take| {
+            let new = take.sound != Some(sound) || take.lost;
+            if new {
+                take.bytes.clear();
+                (take.sound, take.lost) = (Some(sound), false);
+            }
+            new
+        });
+        if new {
+            self.wanted.signal(sound);
+        }
+    }
+
+    /// Waits for that frame of it, if it still comes.
+    async fn frame(&self, sound: Sound, i: usize) -> Option<[u8; FRAME]> {
+        let at = i % FRAMES * FRAME;
+        loop {
+            let found = self.with(|take| match take.bytes.get(at..at + FRAME) {
+                _ if take.sound != Some(sound) => Err(true),
+                Some(frame) => frame.try_into().map_err(|_| true),
+                None => Err(take.lost),
+            });
+            match found {
+                Ok(frame) => return Some(frame),
+                Err(true) => return None,
+                Err(false) => Timer::after(Duration::from_millis(50)).await,
+            }
+        }
     }
 
     /// The sound itself, from this byte of the file on.
-    pub fn from(&self, byte: usize) -> Play {
-        let of = self.samples();
-        Play::new(self.sound, (byte.saturating_sub(HEAD) / 2) as u32, of)
+    pub fn play(&self, piece: Piece, byte: usize) -> Play<'_> {
+        self.want(piece.sound);
+        let from = byte / FRAME;
+        Play { shelf: self, piece, from, at: from, skip: byte % FRAME }
     }
 }
 
-/// How far a filter that lets through what's below `hz` goes with each sample.
-const fn pole(hz: f32) -> f32 {
-    let w = hz * core::f32::consts::TAU / RATE as f32;
-    w / (1.0 + w)
+pub struct Play<'a> {
+    shelf: &'a Shelf,
+    piece: Piece,
+    from: usize,
+    at: usize,
+    /// It could be from the middle of a frame.
+    skip: usize,
 }
 
-/// Lets through what's low.
-#[derive(Clone, Copy, Default)]
-struct Low(f32);
-
-impl Low {
-    #[inline(always)]
-    fn go(&mut self, x: f32, pole: f32) -> f32 {
-        self.0 += (x - self.0) * pole;
-        self.0
+impl Play<'_> {
+    /// The next of it, at the end of `out`: from the byte it says on. None once
+    /// it's over, or if there's no getting it.
+    pub async fn next(&mut self, out: &mut [u8; FRAME]) -> Option<usize> {
+        if self.at >= self.piece.frames() {
+            return None;
+        }
+        *out = self.shelf.frame(self.piece.sound, self.at).await?;
+        quieter(out, self.piece.hush(self.at, self.from));
+        self.at += 1;
+        Some(core::mem::take(&mut self.skip))
     }
 }
 
-/// Lets through what's around one pitch.
-#[derive(Clone, Copy, Default)]
-struct Band {
-    low: f32,
-    band: f32,
-}
-
-impl Band {
-    #[inline(always)]
-    fn go(&mut self, x: f32, hz: f32, damp: f32) -> f32 {
-        let f = hz * core::f32::consts::TAU / RATE as f32;
-        self.low += f * self.band;
-        self.band += f * (x - self.low - damp * self.band);
-        self.band
-    }
-}
-
-/// A drop or a bubble: a note that's gone at once.
-#[derive(Clone, Copy, Default)]
-struct Drop {
-    turn: u32,
-    step: u32,
-    /// It gets higher as it shrinks.
-    rise: u32,
-    loud: f32,
-    fades: f32,
-}
-
-/// The sea comes in and goes out.
-#[derive(Clone, Copy, Default)]
-struct Wave {
-    /// 0..1, and by how much it goes on in a sample.
-    at: f32,
-    step: f32,
-    height: f32,
-    water: Low,
-    foam: Low,
-}
-
-const DROPS: usize = 10;
-/// Whatever changes slowly does so this often.
-const SLOW: u32 = 64;
-
-pub struct Play {
-    sound: Sound,
-    at: u32,
-    from: u32,
-    of: u32,
-    seed: u32,
-    lows: [Low; 5],
-    bands: [Band; 2],
-    drops: [Drop; DROPS],
-    waves: [Wave; 2],
-    /// Wander between 0 and 1, and where they're on their way to.
-    drift: [f32; 3],
-    toward: [f32; 3],
-    loud: f32,
-    crackle: f32,
-    dies: f32,
-}
-
-impl Play {
-    fn new(sound: Sound, at: u32, of: u32) -> Play {
-        let mut play = Play {
-            sound,
-            at,
-            from: at,
-            of,
-            seed: 0x2545_f491 ^ at.wrapping_mul(0x9e37_79b9) | 1,
-            lows: Default::default(),
-            bands: Default::default(),
-            drops: Default::default(),
-            waves: Default::default(),
-            drift: [0.5; 3],
-            toward: [0.5; 3],
-            loud: 0.0,
-            crackle: 0.0,
-            dies: 0.0,
+/// Fetches what's wanted.
+pub async fn run(net: &impl Net, shelf: &Shelf) -> ! {
+    let mut sound = shelf.wanted.wait().await;
+    loop {
+        sound = match select(fetch(net, shelf, sound), shelf.wanted.wait()).await {
+            Either::First(()) => shelf.wanted.wait().await,
+            Either::Second(other) => other,
         };
-        for (i, wave) in play.waves.iter_mut().enumerate() {
-            (wave.at, wave.step, wave.height) = (i as f32 * 0.55, 1.0 / (10.0 * RATE as f32), 0.8);
+    }
+}
+
+async fn fetch(net: &impl Net, shelf: &Shelf, sound: Sound) {
+    let url = format!("{HOME}{}.mp3", sound.id());
+    let here = || shelf.with(|take| take.bytes.len());
+    let arrived = |status: u16, some: &[u8]| {
+        if status == 206 {
+            shelf.with(|take| {
+                // All of it at once, or it's moved about as it grows.
+                take.bytes.reserve_exact(LOOP - take.bytes.len());
+                let room = LOOP - take.bytes.len();
+                take.bytes.extend_from_slice(&some[..some.len().min(room)]);
+            });
         }
-        play
-    }
-
-    /// -1..1, and all that's in between is as likely.
-    #[inline(always)]
-    fn noise(&mut self) -> f32 {
-        self.bits() as i32 as f32 * (1.0 / 2_147_483_648.0)
-    }
-
-    #[inline(always)]
-    fn bits(&mut self) -> u32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed
-    }
-
-    fn chance(&mut self) -> f32 {
-        self.bits() as f32 * (1.0 / 4_294_967_296.0)
-    }
-
-    /// The next of it, as 16-bit samples. Says how many bytes that is: none
-    /// once it's over.
-    pub fn fill(&mut self, out: &mut [u8]) -> usize {
-        let n = ((out.len() / 2) as u32).min(self.of.saturating_sub(self.at));
-        for to in out.as_chunks_mut::<2>().0.iter_mut().take(n as usize) {
-            if self.at.is_multiple_of(SLOW) || self.at == self.from {
-                self.slowly();
-            }
-            let v = match self.sound {
-                Sound::Rain => self.rain(),
-                Sound::Waves => self.sea(),
-                Sound::Stream => self.stream(),
-                Sound::Wind => self.wind(),
-                Sound::Fire => self.fire(),
-                Sound::Noise => self.brown(),
-            };
-            *to = (((v * self.loud).clamp(-1.0, 1.0) * 32_767.0) as i16).to_le_bytes();
-            self.at += 1;
+    };
+    for _ in 0..TRIES {
+        // From where it broke off, if it did.
+        let range = format!("bytes={}-{}", here(), LOOP - 1);
+        let ask = Ask { headers: &[("Range", &range)], wait: Duration::from_secs(90), arrived: Some(&arrived), ..Ask::get(&url) };
+        _ = net.fetch(&ask).await;
+        if here() == LOOP {
+            return;
         }
-        n as usize * 2
+        Timer::after(Duration::from_secs(1)).await;
     }
-
-    fn slowly(&mut self) {
-        const HERE: f32 = SLOW as f32 / RATE as f32;
-        // In over two seconds, and out over the last quarter.
-        let since = (self.at - self.from) as f32 / (2 * RATE) as f32;
-        let left = (self.of - self.at) as f32 / (self.of / 4).min(10 * 60 * RATE) as f32;
-        let part = since.min(left).clamp(0.0, 1.0);
-        self.loud = part * part;
-        for i in 0..self.drift.len() {
-            // Somewhere else every few seconds, and never in a hurry.
-            if self.chance() < HERE / 4.0 {
-                self.toward[i] = self.chance();
-            }
-            self.drift[i] += (self.toward[i] - self.drift[i]) * HERE * 0.7;
-        }
-        // How many of them fall in a second.
-        let drops = match self.sound {
-            Sound::Rain => 70.0 + 50.0 * self.drift[0],
-            Sound::Stream => 26.0 + 22.0 * self.drift[0],
-            _ => 0.0,
-        };
-        if self.chance() < drops * HERE {
-            self.drip();
-        }
-        if self.sound == Sound::Fire {
-            // They come in flurries.
-            let many = 2.0 + 26.0 * self.drift[1] * self.drift[1] * self.drift[1];
-            if self.chance() < many * HERE {
-                let hard = self.chance();
-                self.crackle = 0.10 + 1.5 * hard * hard * hard * hard;
-                self.dies = 1.0 - pole(90.0 + 500.0 * self.chance());
-            }
-        }
-    }
-
-    /// Another one falls, in the place of one that's gone.
-    fn drip(&mut self) {
-        let (pitch, size, long) = (self.chance(), self.chance(), self.chance());
-        let step = |hz: f32| (hz * (4_294_967_296.0 / RATE as f32)) as u32;
-        let new = match self.sound {
-            Sound::Rain => Drop {
-                turn: 0,
-                step: step(900.0 + 4200.0 * pitch * pitch),
-                rise: 0,
-                loud: 0.015 + 0.11 * size * size * size,
-                fades: 1.0 - pole(35.0 + 90.0 * long),
-            },
-            _ => Drop {
-                turn: 0,
-                step: step(330.0 + 1100.0 * pitch * pitch),
-                rise: step(0.05 + 0.22 * long),
-                loud: 0.02 + 0.12 * size * size,
-                fades: 1.0 - pole(4.0 + 12.0 * long),
-            },
-        };
-        if let Some(drop) = self.drops.iter_mut().find(|d| d.loud < 0.002) {
-            *drop = new;
-        }
-    }
-
-    #[inline(always)]
-    fn drops(&mut self) -> f32 {
-        let mut sum = 0.0;
-        for d in &mut self.drops {
-            if d.loud >= 0.002 {
-                sum += sin((d.turn >> 16) as u16) as f32 * (1.0 / 16_384.0) * d.loud;
-                d.turn = d.turn.wrapping_add(d.step);
-                d.step = d.step.wrapping_add(d.rise);
-                d.loud *= d.fades;
-            }
-        }
-        sum
-    }
-
-    #[inline(always)]
-    fn rain(&mut self) -> f32 {
-        let x = self.noise();
-        let [a, b, c, d, _] = &mut self.lows;
-        let top = d.go(a.go(x, const { pole(6500.0) }), const { pole(6500.0) });
-        let hiss = top - b.go(top, const { pole(700.0) });
-        let body = c.go(x, const { pole(420.0) });
-        hiss * (0.24 + 0.08 * self.drift[1]) + body * 0.42 + self.drops()
-    }
-
-    #[inline(always)]
-    fn sea(&mut self) -> f32 {
-        let x = self.noise();
-        let mut sum = self.lows[0].go(x, const { pole(130.0) }) * 0.85;
-        for i in 0..self.waves.len() {
-            let mut w = self.waves[i];
-            w.at += w.step;
-            if w.at >= 1.0 {
-                // No two of them are the same.
-                (w.at, w.step) = (0.0, 1.0 / ((8.0 + 6.0 * self.chance()) * RATE as f32));
-                w.height = 0.55 + 0.45 * self.chance();
-            }
-            // It takes a third of the time to come in.
-            let up = if w.at < 0.34 { w.at / 0.34 } else { (1.0 - w.at) / 0.66 };
-            let up = if w.at < 0.34 { up * up * (3.0 - 2.0 * up) } else { up * up };
-            let swell = up * w.height;
-            let y = self.noise();
-            let water = w.water.go(y, 0.03 + 0.10 * swell);
-            let foam = w.foam.go(y, 0.72) - water;
-            sum += (water * 1.15 + foam * 0.20 * swell) * swell;
-            self.waves[i] = w;
-        }
-        sum
-    }
-
-    #[inline(always)]
-    fn stream(&mut self) -> f32 {
-        let x = self.noise();
-        let [a, b, c, ..] = &mut self.lows;
-        let top = a.go(x, const { pole(2200.0) });
-        let bed = top - b.go(top, const { pole(500.0) });
-        bed * (0.20 + 0.08 * self.drift[1]) + c.go(x, const { pole(260.0) }) * 0.30 + self.drops()
-    }
-
-    #[inline(always)]
-    fn wind(&mut self) -> f32 {
-        let x = self.noise();
-        let [gust, high, whistle] = self.drift;
-        let low = self.lows[0].go(x, const { pole(170.0) });
-        let main = self.bands[0].go(x, 210.0 + 420.0 * gust, 0.45);
-        let thin = self.bands[1].go(x, 560.0 + 620.0 * high, 0.16);
-        low * (0.35 + 0.5 * gust) + main * (0.05 + 0.32 * gust * gust) + thin * 0.045 * whistle * gust
-    }
-
-    #[inline(always)]
-    fn fire(&mut self) -> f32 {
-        let x = self.noise();
-        let [a, b, c, d, _] = &mut self.lows;
-        let roar = a.go(x, const { pole(110.0) }) * (0.9 + 0.7 * self.drift[0]);
-        let mid = b.go(x, const { pole(900.0) });
-        let breath = (mid - c.go(mid, const { pole(250.0) })) * (0.10 + 0.14 * self.drift[2]);
-        self.crackle *= self.dies;
-        let snap = d.go(x * self.crackle, const { pole(5200.0) });
-        roar + breath + snap
-    }
-
-    #[inline(always)]
-    fn brown(&mut self) -> f32 {
-        let x = self.noise();
-        let [a, b, ..] = &mut self.lows;
-        a.go(x, const { pole(55.0) }) * 1.9 + b.go(x, const { pole(420.0) }) * 0.30
-    }
+    shelf.with(|take| take.lost = true);
 }

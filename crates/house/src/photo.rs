@@ -4,7 +4,8 @@
 //! to size and finds what's in front, which takes more than the knob has. What
 //! gets here is a byte, 1 if anything is and 2 if the clock goes at the bottom, the
 //! color for the clock as red, green and blue, how much of each pixel is in front
-//! if anything is, and a JPEG as large as the screen.
+//! if anything is, and a JPEG as large as the screen. While they still move it around, it comes with `?try`:
+//! that one only shows.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -37,7 +38,8 @@ pub trait Album {
 
 /// Where phones leave theirs.
 pub struct Studio {
-    sent: Signal<CriticalSectionRawMutex, Vec<u8>>,
+    /// And whether it's one to keep.
+    sent: Signal<CriticalSectionRawMutex, (Vec<u8>, bool)>,
 }
 
 impl Default for Studio {
@@ -55,7 +57,7 @@ impl Studio {
         match ask.method {
             "GET" => Reply::Page(page(include_str!("../baked/photo.html"))),
             "POST" if ask.bytes.len() < MOST && Sent::read(ask.bytes).is_some() => {
-                self.sent.signal(ask.bytes.into());
+                self.sent.signal((ask.bytes.into(), ask.query != "try"));
                 Reply::Json("{}".into())
             }
             "POST" => Reply::Bad("That isn\u{2019}t a photo.".into()),
@@ -84,7 +86,7 @@ impl Sent<'_> {
     }
 }
 
-/// Where one is drawn, and drawn over once another one shows.
+/// Where one is drawn, and drawn over once others show.
 struct Sheet {
     full: Frame,
     half: Frame,
@@ -112,25 +114,29 @@ impl Sheet {
 }
 
 pub async fn run(net: &impl Net, album: &impl Album, studio: &Studio) -> ! {
-    // The one that shows stays as it is while the next one is drawn.
-    let mut sheets = [const { None::<Sheet> }; 2];
-    let mut develop = |kept: &[u8]| {
-        sheets.swap(0, 1);
-        sheets[0].get_or_insert_with(Sheet::new).develop(kept)
+    // The one they keep, the one they tried last, and one to draw the next on:
+    // what shows stays as it is meanwhile.
+    let mut sheets = [const { None::<Sheet> }; 3];
+    let mut develop = |sent: &[u8], keep: bool| {
+        let photo = sheets[2].get_or_insert_with(Sheet::new).develop(sent)?;
+        sheets.swap(if keep { 0 } else { 1 }, 2);
+        Some(photo)
     };
     let mut lead = qr::Lead::new(PAGE);
-    if let Some(photo) = album.load().and_then(|kept| develop(&kept)) {
+    if let Some(photo) = album.load().and_then(|kept| develop(&kept, true)) {
         tell(Event::Photo(photo)).await;
     }
     loop {
         if let Some(code) = lead.new_one(net) {
             tell(Event::PhotoAt(code)).await;
         }
-        if let Either::First(new) = select(studio.sent.wait(), Timer::after(Duration::from_secs(5))).await
-            && let Some(photo) = develop(&new)
+        if let Either::First((new, keep)) = select(studio.sent.wait(), Timer::after(Duration::from_secs(5))).await
+            && let Some(photo) = develop(&new, keep)
         {
-            tell(Event::Photo(photo)).await;
-            album.save(&new).await;
+            tell(if keep { Event::Photo(photo) } else { Event::Trial(photo) }).await;
+            if keep {
+                album.save(&new).await;
+            }
         }
     }
 }

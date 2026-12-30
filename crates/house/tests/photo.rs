@@ -31,7 +31,11 @@ impl Album for Drawer {
 }
 
 fn post(studio: &Studio, bytes: &[u8]) -> bool {
-    let ask = Request { method: "POST", path: PAGE, query: "", body: "", bytes, from: 0 };
+    send(studio, bytes, "")
+}
+
+fn send(studio: &Studio, bytes: &[u8], query: &str) -> bool {
+    let ask = Request { method: "POST", path: PAGE, query, body: "", bytes, from: 0 };
     match studio.answer(&ask) {
         Reply::Json(_) => true,
         Reply::Bad(_) => false,
@@ -45,11 +49,15 @@ fn sent(front: Option<&[u8]>) -> Vec<u8> {
 
 /// What the knob shows after a while.
 fn after(album: &Drawer, studio: &Studio) -> Option<shell::Photo> {
+    shown(album, studio).services.photo
+}
+
+fn shown(album: &Drawer, studio: &Studio) -> Box<Shell> {
     let home = Household::usual();
     block_on(select(run(&home, album, studio), Timer::after_millis(400)));
     let mut shell = Box::new(Shell::new(Modules::from_ids("radio")));
     Front::new().tick(&mut shell, 0);
-    shell.services.photo
+    shell
 }
 
 #[test]
@@ -77,6 +85,12 @@ fn a_photo_shows_and_is_still_there_after_a_restart() {
         let photo = after(&album, &studio).unwrap();
         assert_eq!((photo.picture.front.is_none(), photo.low), (true, low));
     }
+    // One they only try takes nothing's place.
+    plain[0] = 0;
+    assert!(send(&studio, &plain, "try"));
+    let shell = shown(&album, &studio);
+    assert_eq!([shell.services.trial, shell.services.photo].map(|p| p.unwrap().low), [false, true]);
+    assert!(after(&album, &Studio::new()).unwrap().low);
 }
 
 #[test]

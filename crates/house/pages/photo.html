@@ -27,7 +27,7 @@
 .switch:checked::before{translate:20px}
 .option:has(:disabled){color:var(--quiet)}
 .switch:disabled{opacity:.5}
-input[type=file]{position:absolute;opacity:0;pointer-events:none}
+input[type=file]{position:absolute;width:1px;opacity:0;pointer-events:none}
 #pick:focus-visible+label{outline:2px solid var(--text);outline-offset:2px}
 label.main,label.quiet{font-size:17px}
 label.main{color:var(--ground)}
@@ -51,10 +51,10 @@ const $ = (q) => document.querySelector(q)
 const SIDE = 360, MOST = 75000
 /** Where the digits are: rows of the screen, and columns of each of them. `BAND` in the renderer. */
 const TOP = 62, END = 154, DIGITS = [[60, 118], [120, 176], [186, 242], [244, 302]]
-/** How deep a photo is seen, and how far down one can go. */
-const DEEP = 308, DOWN = 140
+/** How large the finder sees a photo, and how far down one can go. */
+const DEEP = 320, DOWN = 140
 const RUNTIME = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/'
-const MODEL = 'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_q4f16.onnx'
+const MODEL = 'https://rostimelk.github.io/knob-os/cutout/u2netp.onnx'
 
 const sheet = (side) => {
   const canvas = document.createElement('canvas')
@@ -68,7 +68,7 @@ const pen = (canvas) => {
 }
 const under = pen($('#photo')), over = pen($('#front')), few = pen(sheet(36)), deep = pen(sheet(SIDE))
 const lens = $('.lens'), send = $('button.main'), pick = $('label[for=pick]'), wrong = $('.wrong'), wanted = $('.switch')
-/** `depth` is a canvas, brighter where the photo is nearer. `low` puts the clock at the bottom. */
+/** `depth` is a canvas, bright where someone is in front. `low` puts the clock at the bottom. */
 let photo, depth, tall, low = false, moved, zoom = 1, x = 0, y = 0, ink = [255, 255, 255], front
 
 const say = (title, about) => { $('#title').textContent = title; $('#about').textContent = about }
@@ -215,6 +215,27 @@ const show = () => {
     }
   }
   lens.style.setProperty('--ink', `rgb(${ink})`)
+  clearTimeout(rested)
+  rested = setTimeout(attempt, 200)
+}
+
+const post = async (path) => {
+  let jpeg
+  for (let quality = .92; !jpeg || jpeg.size > MOST; quality -= .08)
+    jpeg = await new Promise((done) => under.canvas.toBlob(done, 'image/jpeg', quality))
+  const body = new Blob([new Uint8Array([low ? 2 : front ? 1 : 0, ...ink]), ...(front && !low ? [front] : []), jpeg])
+  const answer = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body })
+  if (!answer.ok) throw new Error(answer.status)
+}
+let rested, trying = Promise.resolve(), waits
+/** The knob shows it too, whenever it's been still for a moment. One at a time. */
+const attempt = async () => {
+  if (waits || send.hidden || send.disabled) return
+  waits = true
+  await trying
+  waits = false
+  if (send.hidden || send.disabled) return
+  trying = post('/photo?try').then(() => say('Looks good?', 'Also on your knob. Drag or pinch it.'), () => {})
 }
 
 /** Carries on above the photo with what's behind, never with what's in front. */
@@ -240,7 +261,7 @@ const extend = (px, mask, first, rows) => {
   }
 }
 
-/** Finds how near everything is, away from the page: it can take a while. */
+/** Finds what's in front, away from the page: it can take a while. */
 const looker = async (RUNTIME, MODEL, side) => {
   const shelf = new Promise((done) => {
     const ask = indexedDB.open('knob', 1)
@@ -259,7 +280,7 @@ const looker = async (RUNTIME, MODEL, side) => {
   const download = async () => {
     const answer = await fetch(MODEL)
     if (!answer.ok) throw new Error(answer.status)
-    const all = +answer.headers.get('Content-Length') || 19e6, parts = []
+    const all = +answer.headers.get('Content-Length') || 2.4e6, parts = []
     let size = 0
     for (const from = answer.body.getReader(); ;) {
       const { done, value } = await from.read()
@@ -308,8 +329,7 @@ const see = (photo) => new Promise((done, fail) => {
     if (data.id !== id) return
     clearTimeout(quiet)
     if (!data.near) return fail(new Error(data.wrong))
-    const [low, high] = data.near.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity])
-    data.near.forEach((v, i) => image.data.fill((v - low) / (high - low || 1) * 255, i * 4, i * 4 + 3))
+    data.near.forEach((v, i) => image.data.fill(v * 255, i * 4, i * 4 + 3))
     page.putImageData(image, 0, 0)
     done(canvas)
   }
@@ -317,7 +337,7 @@ const see = (photo) => new Promise((done, fail) => {
 })
 const stop = () => { clearTimeout(quiet); worker?.terminate(); worker = null }
 
-let about = 'People and pets stand in front of the clock. A 22 MB download, once.'
+let about = 'People and pets stand in front of the clock. A 5 MB download, once.'
 const hint = (text) => { $('#depth').textContent = text }
 hint(about)
 /** Only once they ask, as it's a lot to download. */
@@ -385,7 +405,7 @@ $('#pick').onchange = async ({ target }) => {
   send.hidden = $('.options').hidden = false
   pick.className = 'quiet'
   pick.textContent = 'Choose another'
-  say('Looks good?', 'Drag to move it, pinch to make it larger.')
+  say('Looks good?', 'Drag or pinch it to fit.')
   look()
 }
 
@@ -429,12 +449,8 @@ $('form').onsubmit = async (e) => {
   send.textContent = 'Sending…'
   fail('')
   try {
-    let jpeg
-    for (let quality = .92; !jpeg || jpeg.size > MOST; quality -= .08)
-      jpeg = await new Promise((done) => under.canvas.toBlob(done, 'image/jpeg', quality))
-    const body = new Blob([new Uint8Array([low ? 2 : front ? 1 : 0, ...ink]), ...(front ? [front] : []), jpeg])
-    const answer = await fetch('/photo', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body })
-    if (!answer.ok) throw new Error(answer.status)
+    await trying
+    await post('/photo')
     say('It’s on your knob', 'You can close this page now.')
     send.hidden = $('.options').hidden = true
   } catch {

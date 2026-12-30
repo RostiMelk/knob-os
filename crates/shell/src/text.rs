@@ -1,14 +1,16 @@
 use gfx::Font;
 
-/// Text that needs no heap. What doesn't fit is dropped, whole characters only.
+/// Text that needs no heap, up to 255 bytes of it. What doesn't fit is dropped,
+/// whole characters only.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Str<const N: usize> {
     bytes: [u8; N],
-    len: usize,
+    len: u8,
 }
 
 impl<const N: usize> Str<N> {
     pub const fn new() -> Str<N> {
+        const { assert!(N < 256) };
         Str { bytes: [0; N], len: 0 }
     }
 
@@ -20,7 +22,7 @@ impl<const N: usize> Str<N> {
 
     pub fn as_str(&self) -> &str {
         // Only `push` writes, and it copies whole characters.
-        unsafe { core::str::from_utf8_unchecked(&self.bytes[..self.len]) }
+        unsafe { core::str::from_utf8_unchecked(&self.bytes[..self.len as usize]) }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -32,12 +34,13 @@ impl<const N: usize> Str<N> {
     }
 
     pub fn push(&mut self, s: &str) {
-        let mut n = s.len().min(N - self.len);
+        let len = self.len as usize;
+        let mut n = s.len().min(N - len);
         while !s.is_char_boundary(n) {
             n -= 1;
         }
-        self.bytes[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.len += n;
+        self.bytes[len..len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len = (len + n) as u8;
     }
 
     pub fn number(&mut self, v: u32) {

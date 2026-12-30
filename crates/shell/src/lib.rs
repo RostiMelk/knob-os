@@ -305,6 +305,13 @@ impl Shell {
     pub fn event(&mut self, e: Event) {
         let playing = |s: &Services| s.playback.shows().then(|| s.music_app()).flatten();
         let before = playing(&self.services);
+        if matches!(e, Event::Trial(_)) {
+            // They're at their phone, and look here to see it.
+            if self.view() != View::App || self.front != Module::Settings {
+                self.open(Module::Settings);
+            }
+            self.used_at = self.now;
+        }
         self.services.event(e);
         self.apps.event(&e, &mut self.services);
         let now = playing(&self.services);
@@ -703,6 +710,9 @@ impl Shell {
     /// away again.
     fn rest(&mut self, by: Step) -> bool {
         let left = self.left();
+        if left {
+            self.services.trial = None;
+        }
         let stays = self.apps.get(self.front).stays(&self.services);
         let s = &self.services;
         if !left {

@@ -215,18 +215,28 @@ const DOWNTOWN: [Line; 7] = [
 ];
 
 const fn lamp(name: &'static str, on: bool, level: Option<u8>, color: u32) -> Lamp<'static> {
-    Lamp { name, on, level, color, there: true, all: false }
+    Lamp { name, on, level, color, there: true, all: false, inside: false }
 }
 
-const LAMPS: [Lamp; 7] = [
-    lamp("Bedside", false, Some(20), 0xefd275),
-    lamp("Ceiling", true, Some(80), 0xf1e0b5),
-    lamp("Coffee maker", false, None, 0xf1e0b5),
-    lamp("Desk", true, Some(100), 0xf5faf6),
-    Lamp { there: false, ..lamp("Hall", false, Some(60), 0xf1e0b5) },
-    lamp("Shelf", true, Some(45), 0xd9337c),
-    Lamp { all: true, ..lamp("All lights", true, Some(75), 0xf1e0b5) },
+/// Rooms, with what's inside right after them.
+const LAMPS: [Lamp; 12] = [
+    lamp("Bedroom", false, Some(20), 0xefd275),
+    lamp("Hall", true, Some(60), 0xf1e0b5),
+    lamp("Kitchen", true, Some(80), 0xf1e0b5),
+    inside(lamp("Ceiling", true, Some(80), 0xf1e0b5)),
+    inside(lamp("Coffee maker", false, None, 0xf1e0b5)),
+    inside(Lamp { there: false, ..lamp("Window", false, Some(60), 0xf1e0b5) }),
+    lamp("Living room", true, Some(45), 0xefd275),
+    inside(lamp("Couch", true, Some(45), 0xefd275)),
+    inside(lamp("Floor lamp", true, Some(45), 0xefd275)),
+    inside(lamp("Shelf", true, Some(45), 0xd9337c)),
+    lamp("Office", false, Some(100), 0xf5faf6),
+    Lamp { all: true, ..lamp("All lights", true, Some(65), 0xf1e0b5) },
 ];
+
+const fn inside(lamp: Lamp<'static>) -> Lamp<'static> {
+    Lamp { inside: true, ..lamp }
+}
 
 const LONG_LAMPS: [Lamp; MAX_LAMPS] = [lamp("Reading lamp by the window upstairs", true, Some(100), 0xffffff); MAX_LAMPS];
 
@@ -419,8 +429,11 @@ impl Home {
     }
 
     fn switch(&mut self, which: usize, dim: Dim, shell: &mut Shell) {
-        let all = LAMPS.get(which).is_some_and(|l| l.all);
-        for (_, lamp) in self.lamps.iter_mut().enumerate().filter(|(i, _)| all || *i == which) {
+        let Some(Lamp { all, inside, .. }) = LAMPS.get(which) else {
+            return;
+        };
+        let within = if *inside { 0 } else { LAMPS[which + 1..].iter().take_while(|l| l.inside).count() };
+        for (_, lamp) in self.lamps.iter_mut().enumerate().filter(|(i, _)| *all || (which..=which + within).contains(i)) {
             lamp.on = dim != Dim::To(0);
             if let Dim::To(to @ 1..) = dim {
                 lamp.level = lamp.level.map(|_| to);

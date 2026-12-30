@@ -1,8 +1,24 @@
 {tries}<title>Your lamps</title>
+<style>
+#rooms{padding-bottom:96px}
+#rooms h2{margin:28px 0 8px}
+#rooms ul{padding:0 6px 0 16px;border-radius:26px;background:var(--fill);list-style:none}
+#rooms li{display:flex;align-items:center}
+#rooms li+li{border-top:1px solid var(--line)}
+#rooms label{flex:1;display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;color:var(--text);font-size:17px;cursor:pointer}
+#rooms label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rooms input{flex:none;width:24px;height:24px;min-height:0;padding:0;margin:0;accent-color:var(--text);box-shadow:none}
+#rooms button{flex:none;width:auto;min-height:44px;padding:0 14px;background:none;color:var(--quiet);font-size:15px}
+#rooms button:disabled{opacity:.5}
+#move{position:fixed;inset:auto 16px calc(16px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:440px;margin:auto;padding:8px 8px 8px 22px;border-radius:99px;background:var(--text);color:var(--ground);font-size:17px;box-shadow:0 12px 32px #0004}
+#move select{appearance:none;min-width:0;min-height:44px;padding:0 20px;border:0;border-radius:99px;background:var(--ground);color:var(--text);font:inherit;font-weight:600;text-align:center;cursor:pointer}
+</style>
 <div class="stage"><div class="knob lights"></div></div>
 <main>
 <div {busy}><h1>One moment</h1><p>The knob is introducing itself to the gateway.</p></div>
-<div {done}><h1>That’s it</h1><p>Your lamps are on the knob. You can close this page.</p></div>
+<div {done}><h1>Your lamps</h1><p id="about">They’re on the knob. You can close this page, or say which rooms they’re in.</p>
+<div id="rooms"></div>
+<label id="move" hidden><span></span><select aria-label="Move to"></select></label></div>
 <div {asks}><h1>Connect your lamps</h1>
 <p>Turn your IKEA gateway over. The Security Code is on the sticker, under the QR code.</p>
 <form method="post" action="/lights">
@@ -11,3 +27,44 @@
 <button class="main">Connect</button>
 </form></div>
 </main>
+<script>
+const $ = (q) => document.querySelector(q)
+const lamps = {lamps}.map(([id, name, room]) => ({ id, name, room, chosen: false }))
+const make = (tag, props, ...inside) => { const it = Object.assign(document.createElement(tag), props); it.append(...inside); return it }
+const post = (how, body) => fetch('/lights?' + how, { method: 'POST', body }).then((a) => { if (!a.ok) throw a.status })
+const rooms = () => [...new Set(lamps.map((l) => l.room))].sort((a, b) => (a === 'Elsewhere') - (b === 'Elsewhere') || a.localeCompare(b))
+const wrong = () => { $('#about').textContent = 'That didn’t reach the knob. Is the phone on the same Wi-Fi?' }
+
+const bar = () => {
+  const n = lamps.filter((l) => l.chosen).length
+  $('#move').hidden = !n
+  $('#move span').textContent = n === 1 ? '1 lamp' : n + ' lamps'
+}
+const show = () => {
+  $('#rooms').replaceChildren(...rooms().flatMap((room) => [
+    make('h2', { textContent: room }),
+    make('ul', {}, ...lamps.filter((l) => l.room === room).map((lamp) => {
+      const box = make('input', { type: 'checkbox', checked: lamp.chosen, onchange: () => { lamp.chosen = box.checked; bar() } })
+      const blink = make('button', { type: 'button', textContent: 'Blink', onclick: async () => {
+        blink.disabled = true
+        await post('blink', String(lamp.id)).catch(wrong)
+        setTimeout(() => { blink.disabled = false }, 3000)
+      } })
+      return make('li', {}, make('label', {}, box, make('span', { textContent: lamp.name })), blink)
+    })),
+  ]))
+  const usual = ['Kitchen', 'Living room', 'Bedroom', 'Bathroom', 'Hall', 'Office']
+  const names = [...new Set([...rooms(), ...usual])].filter((r) => r !== 'Elsewhere')
+  $('#move select').replaceChildren(make('option', { value: '', textContent: 'Move to…' }), ...names.map((r) => make('option', { textContent: r })), make('option', { value: '+', textContent: 'Another room…' }))
+  bar()
+}
+$('#move select').onchange = async ({ target }) => {
+  const room = (target.value === '+' ? prompt('What’s the room called?') ?? '' : target.value).trim().slice(0, 24)
+  target.value = ''
+  if (!room) return
+  for (const lamp of lamps) if (lamp.chosen) Object.assign(lamp, { room, chosen: false })
+  show()
+  await post('rooms', new URLSearchParams(lamps.map((l) => [l.id, l.room]))).then(() => { $('#about').textContent = 'The knob has them in these rooms now.' }, wrong)
+}
+if (lamps.length) show()
+</script>

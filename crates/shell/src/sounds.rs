@@ -8,6 +8,7 @@ use crate::assets::sound_picture;
 pub enum Sound {
     Rain,
     Waves,
+    Surf,
     Stream,
     Wind,
     Fire,
@@ -15,12 +16,13 @@ pub enum Sound {
 }
 
 impl Sound {
-    pub const ALL: [Sound; 6] = [Sound::Rain, Sound::Waves, Sound::Stream, Sound::Wind, Sound::Fire, Sound::Noise];
+    pub const ALL: [Sound; 7] = [Sound::Rain, Sound::Waves, Sound::Surf, Sound::Stream, Sound::Wind, Sound::Fire, Sound::Noise];
 
     pub fn name(self) -> &'static str {
         match self {
             Sound::Rain => "Rain",
             Sound::Waves => "Waves",
+            Sound::Surf => "Surf",
             Sound::Stream => "Stream",
             Sound::Wind => "Wind",
             Sound::Fire => "Fireplace",
@@ -33,6 +35,7 @@ impl Sound {
         match self {
             Sound::Rain => "rain",
             Sound::Waves => "waves",
+            Sound::Surf => "surf",
             Sound::Stream => "stream",
             Sound::Wind => "wind",
             Sound::Fire => "fire",

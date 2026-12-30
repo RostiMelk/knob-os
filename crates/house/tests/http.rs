@@ -129,19 +129,27 @@ fn speakers_get_as_much_sound_as_they_were_told() {
 fn a_speaker_can_ask_for_the_rest_of_a_sound() {
     let piece = Piece::parse(&address([10, 0, 0, 2].into(), shell::Sound::Rain, 1)).unwrap();
     let of = |range: &str| {
-        let mut wire = wire(&format!("GET /ambiance/rain-1.wav HTTP/1.1\r\n{range}\r\n"));
+        let mut wire = wire(&format!("HEAD /ambiance/rain-1.mp3 HTTP/1.1\r\n{range}\r\n"));
         _ = block_on(answer(&mut wire, |r| Reply::Sound(piece, r.from)));
-        let head = wire.heard.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-        let sound = wire.heard.split_off(head);
-        (String::from_utf8(wire.heard).unwrap(), sound)
+        String::from_utf8(wire.heard).unwrap()
     };
-    let (head, sound) = of("");
+    let head = of("");
     assert!(head.starts_with("HTTP/1.1 200 OK\r\n") && head.contains(&format!("Content-Length: {}\r\n", piece.length())));
-    assert_eq!((sound.len(), &sound[..4]), (piece.length(), &b"RIFF"[..]));
-    for from in [20, 1000, 1001] {
-        let (head, sound) = of(&format!("Range: bytes={from}-\r\n"));
-        assert!(head.starts_with("HTTP/1.1 206 "));
-        assert!(head.contains(&format!("Content-Range: bytes {from}-{}/{}\r\n", piece.length() - 1, piece.length())));
-        assert_eq!(sound.len(), piece.length() - from);
-    }
+    let head = of("Range: bytes=1001-\r\n");
+    assert!(head.starts_with("HTTP/1.1 206 ") && head.contains(&format!("Content-Length: {}\r\n", piece.length() - 1001)));
+    assert!(head.contains(&format!("Content-Range: bytes 1001-{}/{}\r\n", piece.length() - 1, piece.length())));
+}
+
+#[test]
+fn what_is_long_can_be_had_as_it_comes() {
+    let got = std::cell::RefCell::new((0, String::new()));
+    let arrived = |status: u16, some: &[u8]| {
+        let mut got = got.borrow_mut();
+        got.0 = status;
+        got.1.push_str(core::str::from_utf8(some).unwrap());
+    };
+    let get = Ask { limit: 4, arrived: Some(&arrived), ..Ask::get("") };
+    let (status, body, _) = ask("HTTP/1.1 206 Partial Content\r\nContent-Length: 21\r\n\r\nhello, this is longer", &get);
+    assert_eq!((status, body.as_str()), (Ok(206), ""));
+    assert_eq!(got.into_inner(), (206, "hello, this is longer".into()));
 }

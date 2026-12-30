@@ -2,12 +2,13 @@
 //!
 //! The gateway wants to know the code that's printed on it once. A phone types
 //! that at `/lights`, where a code on the knob leads it. For that the gateway
-//! makes a key, which is what's remembered.
+//! makes a key, which is what's remembered. After that the same page says which
+//! room each lamp is in.
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_futures::select::{Either3, select3};
@@ -32,6 +33,7 @@ pub mod find;
 pub const PAGE: &str = "/lights";
 const PORT: u16 = 5684;
 const DEVICES: &str = "15001";
+const GROUPS: &str = "15004";
 /// What it goes by until it has a key of its own.
 const NEW: &str = "Client_identity";
 
@@ -88,33 +90,108 @@ pub struct Place {
     pub name: String,
     pub of: Vec<usize>,
     pub all: bool,
+    /// It's in the room that comes before it.
+    pub inside: bool,
+}
+
+/// What a lamp's name starts with often says where it is.
+const ROOMS: [&str; 32] = [
+    "living room", "dining room", "guest room", "laundry room", "kitchen", "bedroom", "bathroom", "hallway", "hall", "office", "entrance",
+    "garage", "garden", "balcony", "terrace", "basement", "attic", "nursery", "kjøkken", "stue", "spisestue", "soverom", "barnerom", "gjesterom",
+    "bad", "gang", "kontor", "entré", "garasje", "hage", "balkong", "kjeller",
+];
+
+/// The room in front of a name, and the rest of it.
+fn room_in(name: &str) -> Option<(&str, &str)> {
+    let name = name.trim();
+    let at = ROOMS.iter().find_map(|room| {
+        let end = name.char_indices().map(|(i, _)| i).chain([name.len()]).nth(room.chars().count())?;
+        (name[..end].to_lowercase() == **room && (end == name.len() || name[end..].starts_with(' '))).then_some(end)
+    })?;
+    Some((&name[..at], name[at..].trim()))
+}
+
+/// Of the gateway's own groups, those that aren't just everything.
+pub fn group(answer: &str) -> Option<(String, Vec<u32>)> {
+    let own = |name| json::own(answer, name);
+    if own("9108").is_some_and(|kind| kind.trim() == "2") {
+        return None;
+    }
+    let ids = json::own(json::own(own("9018")?, "15002")?, "9003")?;
+    Some((own("9001").and_then(json::plain)?, json::items(ids).filter_map(|id| id.trim().parse().ok()).collect()))
+}
+
+/// The room of each bulb: what someone chose, what its name says, or the group
+/// that it's in.
+pub fn rooms(bulbs: &[Bulb], chosen: &[(u32, String)], groups: &[(String, Vec<u32>)]) -> Vec<String> {
+    let of = |b: &Bulb| {
+        let said = chosen.iter().find(|c| c.0 == b.id).map(|c| c.1.clone());
+        let named = || room_in(&b.name).map(|(room, _)| capital(room));
+        let grouped = || groups.iter().find(|g| g.1.contains(&b.id)).map(|g| g.0.trim().to_string());
+        said.or_else(named).or_else(grouped).filter(|r| !r.is_empty()).unwrap_or_else(|| ELSEWHERE.into())
+    };
+    bulbs.iter().map(of).collect()
+}
+
+const ELSEWHERE: &str = "Elsewhere";
+
+fn capital(text: &str) -> String {
+    let mut all = text.chars();
+    all.next().map_or(String::new(), |c| c.to_uppercase().chain(all).collect())
+}
+
+/// Each room and then what's in it, and everything together at the end.
+pub fn places(bulbs: &[Bulb], rooms: &[String]) -> Vec<Place> {
+    let mut names: Vec<&String> = rooms.iter().collect();
+    names.sort_by_key(|r| (*r == ELSEWHERE, r.to_lowercase()));
+    names.dedup();
+    let mut all = Vec::new();
+    for name in &names {
+        let of: Vec<_> = (0..bulbs.len()).filter(|i| rooms[*i] == **name).collect();
+        let inside = numbered(bulbs, &of, name);
+        if names.len() == 1 {
+            all = inside;
+            break;
+        }
+        all.push(Place { name: name.to_string(), of, all: false, inside: false });
+        if inside.len() > 1 {
+            all.extend(inside.into_iter().map(|p| Place { inside: true, ..p }));
+        }
+    }
+    all.truncate(MAX_LAMPS - 1);
+    if all.len() > 1 {
+        all.push(Place { name: "All lights".into(), of: (0..bulbs.len()).collect(), all: true, inside: false });
+    }
+    all
 }
 
 /// People number what's in one place: `Ceiling`, `Ceiling 2`, `Ceiling 3`.
-/// Those are one here, and everything together is one more, at the end.
-pub fn places(bulbs: &[Bulb]) -> Vec<Place> {
+/// Those are one here.
+fn numbered(bulbs: &[Bulb], of: &[usize], room: &str) -> Vec<Place> {
+    // In the kitchen, `Kitchen shelf` is the shelf.
+    let own = |b: &Bulb| match room_in(&b.name) {
+        Some((there, rest)) if !rest.is_empty() && there.to_lowercase() == room.to_lowercase() => capital(rest),
+        _ => b.name.trim().into(),
+    };
     let base = |b: &Bulb| {
-        let short = b.name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
-        String::from(if short.is_empty() { b.name.trim() } else { short })
+        let name = own(b);
+        let short = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
+        String::from(if short.is_empty() { &name } else { short })
     };
     let mut all = Vec::<Place>::new();
-    for (i, b) in bulbs.iter().enumerate() {
+    for (i, b) in of.iter().map(|i| (*i, &bulbs[*i])) {
         let name = base(b);
         let same = |p: &&mut Place| p.name.to_lowercase() == name.to_lowercase() && bulbs[p.of[0]].level.is_some() == b.level.is_some();
         match all.iter_mut().find(same) {
             Some(place) => place.of.push(i),
-            None => all.push(Place { name, of: Vec::from([i]), all: false }),
+            None => all.push(Place { name, of: Vec::from([i]), all: false, inside: false }),
         }
     }
     // The number of the only one there is means something.
     for place in all.iter_mut().filter(|p| p.of.len() == 1) {
-        place.name = bulbs[place.of[0]].name.trim().to_string();
+        place.name = own(&bulbs[place.of[0]]);
     }
     all.sort_by_key(|p| p.name.to_lowercase());
-    all.truncate(MAX_LAMPS - 1);
-    if all.len() > 1 {
-        all.push(Place { name: "All lights".into(), of: (0..bulbs.len()).collect(), all: true });
-    }
     all
 }
 
@@ -127,6 +204,7 @@ pub struct Lamp {
     pub color: u32,
     pub there: bool,
     pub all: bool,
+    pub inside: bool,
 }
 
 /// How a place is doing, from the bulbs in it that answer.
@@ -149,7 +227,20 @@ pub fn lamp(place: &Place, bulbs: &[Bulb]) -> Lamp {
         color: lit().next().map_or(WARM, |b| b.color),
         there,
         all: place.all,
+        inside: place.inside,
     }
+}
+
+/// Which of a place's bulbs that's for. Dimming leaves off what is, and on brings
+/// back those that were, if they went off together.
+pub fn meant(place: &Place, bulbs: &[Bulb], rested: &[u32], dim: Dim) -> Vec<usize> {
+    let those = |f: &dyn Fn(&Bulb) -> bool| place.of.iter().copied().filter(|i| f(&bulbs[*i])).collect::<Vec<_>>();
+    let some = match dim {
+        Dim::To(0) => Vec::new(),
+        Dim::To(_) => those(&|b| b.on),
+        Dim::On => those(&|b| rested.contains(&b.id)),
+    };
+    if some.is_empty() { place.of.clone() } else { some }
 }
 
 /// What to say to a bulb, and how it'll be then.
@@ -165,6 +256,18 @@ pub fn dimmed(bulb: &Bulb, dim: Dim) -> (Bulb, String) {
     (Bulb { on, level: level.or(bulb.level), ..bulb.clone() }, body)
 }
 
+/// For a script on the page.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' | '<' | '\0'..='\x1f' | '\u{2028}' | '\u{2029}' => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out + "\""
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum How {
     Asks,
@@ -174,10 +277,21 @@ enum How {
     Knows,
 }
 
+/// What someone does on the page.
+enum Typed {
+    Code(String),
+    /// The room of each lamp.
+    Rooms(Vec<(u32, String)>),
+    /// Has it show which one it is.
+    Blink(u32),
+}
+
 /// Where the phone's page and the gateway meet.
 pub struct Door {
     how: Mutex<CriticalSectionRawMutex, Cell<How>>,
-    typed: Signal<CriticalSectionRawMutex, String>,
+    typed: Signal<CriticalSectionRawMutex, Typed>,
+    /// Every lamp and its room, for the page.
+    lamps: Mutex<CriticalSectionRawMutex, RefCell<String>>,
 }
 
 impl Default for Door {
@@ -188,7 +302,7 @@ impl Default for Door {
 
 impl Door {
     pub const fn new() -> Door {
-        Door { how: Mutex::new(Cell::new(How::Asks)), typed: Signal::new() }
+        Door { how: Mutex::new(Cell::new(How::Asks)), typed: Signal::new(), lamps: Mutex::new(RefCell::new(String::new())) }
     }
 
     fn set(&self, how: How) {
@@ -212,14 +326,32 @@ impl Door {
                         .replace("{done}", hidden(how == How::Knows))
                         .replace("{asks}", hidden(!matches!(how, How::Tries | How::Knows)))
                         .replace("{hidden}", hidden(!wrong.is_empty()))
-                        .replace("{wrong}", wrong),
+                        .replace("{wrong}", wrong)
+                        .replace("{lamps}", &self.lamps.lock(|l| format!("[{}]", l.borrow()))),
                 ))
             }
+            ("POST", PAGE) if ask.query == "rooms" => {
+                // A longer name wouldn't fit on the knob.
+                let rooms = ask.body.split('&').filter_map(|pair| {
+                    let id = pair.split('=').next()?;
+                    let room = field(pair, id)?.trim().chars().filter(|c| !c.is_control()).take(24).collect::<String>();
+                    Some((id.parse().ok()?, room)).filter(|r| !r.1.is_empty())
+                });
+                self.typed.signal(Typed::Rooms(rooms.collect()));
+                Reply::Json("{}".into())
+            }
+            ("POST", PAGE) if ask.query == "blink" => match ask.body.parse() {
+                Ok(id) => {
+                    self.typed.signal(Typed::Blink(id));
+                    Reply::Json("{}".into())
+                }
+                Err(_) => Reply::Bad("Which one?".into()),
+            },
             ("POST", PAGE) => {
                 let code = field(ask.body, "code").map(|c| c.trim().to_string());
                 if let Some(code) = code.filter(|c| (8..=32).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric())) {
                     self.set(How::Tries);
-                    self.typed.signal(code);
+                    self.typed.signal(Typed::Code(code));
                 } else {
                     self.set(How::Wrong);
                 }
@@ -248,6 +380,11 @@ struct Lights<'a, N, W, M, R> {
     used: Instant,
     bulbs: Vec<Bulb>,
     places: Vec<Place>,
+    door: &'a Door,
+    chosen: Vec<(u32, String)>,
+    groups: Vec<(String, Vec<u32>)>,
+    /// What went off with a whole place.
+    rested: Vec<u32>,
 }
 
 impl<'a, N: Net, W: Wire, M: Memory, R: Fn() -> u32> Lights<'a, N, W, M, R> {
@@ -323,9 +460,50 @@ impl<'a, N: Net, W: Wire, M: Memory, R: Fn() -> u32> Lights<'a, N, W, M, R> {
                 Err(trouble) => return Err(trouble),
             }
         }
-        self.places = places(&bulbs);
+        // Groups only change when someone rearranges their lamps.
+        if !bulbs.iter().map(|b| b.id).eq(self.bulbs.iter().map(|b| b.id)) {
+            self.groups = self.grouped().await.unwrap_or_default();
+        }
+        self.rested.retain(|id| bulbs.iter().any(|b| b.id == *id && !b.on));
         self.bulbs = bulbs;
+        self.arrange();
         Ok(true)
+    }
+
+    async fn grouped(&mut self) -> Result<Vec<(String, Vec<u32>)>, Trouble> {
+        let ids = self.ask(Method::Get, GROUPS, "").await?;
+        let mut groups = Vec::new();
+        for id in json::items(&ids) {
+            groups.extend(group(&self.ask(Method::Get, &format!("{GROUPS}/{}", id.trim()), "").await?));
+        }
+        Ok(groups)
+    }
+
+    fn arrange(&mut self) {
+        let rooms = rooms(&self.bulbs, &self.chosen, &self.groups);
+        self.places = places(&self.bulbs, &rooms);
+        let each = self.bulbs.iter().zip(&rooms).map(|(b, room)| format!("[{},{},{}]", b.id, quoted(b.name.trim()), quoted(room)));
+        let all = each.collect::<Vec<_>>().join(",");
+        self.door.lamps.lock(|l| *l.borrow_mut() = all);
+    }
+
+    async fn settle(&mut self, chosen: Vec<(u32, String)>) {
+        self.memory.set(Key::Rooms, &pack(chosen.iter().map(|(id, room)| [id.to_string(), room.clone()])));
+        self.chosen = chosen;
+        self.arrange();
+        self.show().await;
+    }
+
+    /// Off and on, twice, and then as it was.
+    async fn blink(&mut self, id: u32) {
+        let Some(bulb) = self.bulbs.iter().find(|b| b.id == id).cloned() else { return };
+        for on in [!bulb.on, bulb.on, !bulb.on, bulb.on] {
+            let (_, body) = dimmed(&bulb, if on { Dim::On } else { Dim::To(0) });
+            if self.ask(Method::Put, &format!("{DEVICES}/{id}"), &body).await.is_err() {
+                return;
+            }
+            Timer::after(Duration::from_millis(700)).await;
+        }
     }
 
     async fn show(&self) {
@@ -357,7 +535,13 @@ impl<'a, N: Net, W: Wire, M: Memory, R: Fn() -> u32> Lights<'a, N, W, M, R> {
 
     async fn switch(&mut self, which: u8, dim: Dim) {
         let Some(place) = self.places.get(which as usize).cloned() else { return };
-        for i in place.of {
+        let of = meant(&place, &self.bulbs, &self.rested, dim);
+        if dim == Dim::To(0) {
+            let on = of.iter().map(|i| &self.bulbs[*i]).filter(|b| b.on).map(|b| b.id).collect::<Vec<_>>();
+            self.rested.retain(|id| !of.iter().any(|i| self.bulbs[*i].id == *id));
+            self.rested.extend(on);
+        }
+        for i in of {
             // A newer wish for the same ones covers this one.
             if WISHES.any(|w| matches!(w, Wish::Lamp(again, Dim::To(_)) if *again == which)) {
                 return;
@@ -378,8 +562,23 @@ impl<'a, N: Net, W: Wire, M: Memory, R: Fn() -> u32> Lights<'a, N, W, M, R> {
 pub async fn run(net: &impl Net, wire: &impl Wire, memory: impl Memory, door: &Door, random: impl Fn() -> u32) -> ! {
     let pass = unpack(&memory.get(Key::Ikea).unwrap_or_default()).into_iter().next();
     let pass = pass.and_then(|[at, who, key]| Some(Pass { at: at.parse().ok()?, who, key }));
-    let mut lights =
-        Lights { net, wire, memory, random, pass, line: None, used: Instant::now(), bulbs: Vec::new(), places: Vec::new() };
+    let chosen = unpack(&memory.get(Key::Rooms).unwrap_or_default());
+    let chosen = chosen.into_iter().filter_map(|[id, room]| Some((id.parse().ok()?, room))).collect();
+    let mut lights = Lights {
+        net,
+        wire,
+        memory,
+        random,
+        pass,
+        line: None,
+        used: Instant::now(),
+        bulbs: Vec::new(),
+        places: Vec::new(),
+        door,
+        chosen,
+        groups: Vec::new(),
+        rested: Vec::new(),
+    };
     let mut lead = qr::Lead::new(PAGE);
     // When to look again, whether or not anyone asks.
     let mut next = None;
@@ -403,7 +602,9 @@ pub async fn run(net: &impl Net, wire: &impl Wire, memory: impl Memory, door: &D
                 lights.switch(which, dim).await;
                 next = Some(Instant::now() + SETTLED);
             }
-            Either3::Second(code) => {
+            Either3::Second(Typed::Rooms(chosen)) => lights.settle(chosen).await,
+            Either3::Second(Typed::Blink(id)) => lights.blink(id).await,
+            Either3::Second(Typed::Code(code)) => {
                 let how = lights.meet(&code).await;
                 door.set(how);
                 if how == How::Knows {

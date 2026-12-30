@@ -251,13 +251,14 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
             hands(l, time, second, c, &Hands { hour: 74, minute: 112, wide: 12, second: 114, shadow: false });
         }
         Watch::Photo => {
-            let ink = s.photo.map_or(c.ink, |p| p.ink);
+            let photo = s.trial.or(s.photo);
+            let ink = photo.map_or(c.ink, |p| p.ink);
             at(l, MID);
             // The clock comes once the photo is there, and goes before it: seen
             // through, neither would hide the other.
             let seen = l.alpha;
             l.alpha = (seen * 2).min(32);
-            match s.photo {
+            match photo {
                 Some(photo) => l.photo(photo.picture, false, 32),
                 None => l.scaled(MID * 16, MID * 16, W * 16, assets::sound_picture(SOFT).round(), 32),
             }
@@ -266,12 +267,12 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
                 at(l, y);
                 l.alpha = (l.alpha * 2).saturating_sub(32);
             };
-            let low = s.photo.is_some_and(|p| p.low);
+            let low = photo.is_some_and(|p| p.low);
             let place = |y: i32| if low { W - y } else { y };
             beside(l, s, time, place(48), ink, &at);
             digital(l, time, place(108), ink, &at);
             l.alpha = (seen * 2).min(32);
-            if let Some(photo) = s.photo {
+            if let Some(photo) = photo {
                 l.photo(photo.picture, true, 32);
             }
             if c.dark {
@@ -344,6 +345,12 @@ fn percent(of: u8) -> Str<12> {
     text.number(of as u32);
     text.push("%");
     text
+}
+
+/// How the photo someone tries looks.
+pub fn draw_trial(l: &mut List, s: &Services, hours: &Hours) {
+    let time = s.time().unwrap_or(36_576_000);
+    draw(Watch::Photo, l, s, time, hours, &PHOTO_DAY, &|_: &mut List, _| {});
 }
 
 /// One of them smaller, to choose from. `zoom` says where.

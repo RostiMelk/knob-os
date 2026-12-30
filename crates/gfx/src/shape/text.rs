@@ -19,6 +19,8 @@ pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, 
     // Glyph pixels per screen pixel, 16.16. A multiple of 16, for `origin` to
     // come out the same wherever a tile starts.
     let step = (1 << 20) / zoom << 4;
+    // One row of a glyph in between two, with nothing on either side.
+    let mut row = Row([0; 256 + 8]);
     let mut pen = 0;
     for ch in s.chars() {
         let g = font.glyph(ch);
@@ -36,8 +38,6 @@ pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, 
         // Where a pixel's middle is in the glyph, counted from its first
         // pixel's middle.
         let origin = |p: i32, at: i32| (p * 16 + 8 - at) * (step >> 4) - 32768;
-        // One row of the glyph in between two, with nothing on either side.
-        let mut row = Row([0; 256 + 8]);
         let from = origin(x0, gx) + (LEAD << 16);
         for row_y in y0.max(area.y0)..y1.min(area.y1) {
             let v = origin(row_y, gy);
