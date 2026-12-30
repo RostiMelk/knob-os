@@ -1,6 +1,7 @@
 name = "Radio"
 tagline = "Live stations"
-about = "The stations you choose, one turn apart. Turn to browse, tap to play."
+about = "Your stations, one turn apart."
+group = "listen"
 order = 10
 shows = "stations"
 needs = ["speakers"]

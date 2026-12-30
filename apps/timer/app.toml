@@ -1,6 +1,7 @@
 name = "Timer"
 tagline = "Turn to set"
-about = "A kitchen timer. Rings over whatever app is open."
+about = "Rings over whatever app is open."
+group = "time"
 order = 40
 role = "timer"
 

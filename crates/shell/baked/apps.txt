@@ -1,7 +1,8 @@
 # radio
 name = "Radio"
 tagline = "Live stations"
-about = "The stations you choose, one turn apart. Turn to browse, tap to play."
+about = "Your stations, one turn apart."
+group = "listen"
 order = 10
 shows = "stations"
 needs = ["speakers"]
@@ -15,7 +16,8 @@ parameters = { station = "Name of the station" }
 # sonos
 name = "Sonos"
 tagline = "Speakers"
-about = "Plays the other apps on your Sonos speakers, one room or several, and turns the volume."
+about = "Plays the other apps on your speakers."
+group = "listen"
 screen = false
 order = 20
 gives = ["speakers"]
@@ -38,7 +40,8 @@ about = "Pause whatever is playing"
 # spotify
 name = "Spotify"
 tagline = "Your music"
-about = "Turn through everyone’s playlists and tap to play one on your speakers. Sign in with your phone."
+about = "Everyone’s playlists on one knob."
+group = "listen"
 order = 30
 shows = "spotify"
 needs = ["speakers"]
@@ -71,7 +74,8 @@ about = "Go to the next song"
 # podcasts
 name = "Podcasts"
 tagline = "What’s new"
-about = "The podcasts you follow on Spotify, newest episode first. Sign in with your phone."
+about = "What’s new in your podcasts on Spotify."
+group = "listen"
 order = 32
 shows = "podcasts"
 needs = ["speakers"]
@@ -81,7 +85,8 @@ shares = "spotify"
 # sleep
 name = "Sleep"
 tagline = "Rain and waves"
-about = "Rain, waves, wind and more to fall asleep to, for as long as you like. The knob makes them itself, so they never repeat and need no internet."
+about = "Rain, waves and wind that never repeat."
+group = "listen"
 order = 34
 shows = "sounds"
 needs = ["speakers"]
@@ -89,7 +94,8 @@ needs = ["speakers"]
 # timer
 name = "Timer"
 tagline = "Turn to set"
-about = "A kitchen timer. Rings over whatever app is open."
+about = "Rings over whatever app is open."
+group = "time"
 order = 40
 role = "timer"
 
@@ -105,15 +111,25 @@ about = "Stop the countdown"
 # alarm
 name = "Alarm"
 tagline = "Wakes you up"
-about = "Up to four alarms, for whoever lives there. Rings on the speakers in the knob's room."
+about = "Up to four. Rings on your speakers."
+group = "time"
 order = 45
 role = "alarm"
+
+# departures
+name = "Departures"
+tagline = "Next one out"
+about = "Your next bus, tram or train in Norway."
+group = "around"
+order = 50
+permissions = ["network"]
 
 # assistant
 name = "Assistant"
 tagline = "Ask out loud"
-about = "Talk to your knob. It can use every other app you install."
-order = 50
+about = "Talk to your knob."
+group = "around"
+order = 60
 role = "assistant"
 pretends = true
 permissions = ["network", "microphone"]
@@ -123,13 +139,6 @@ key = "api_key"
 label = "OpenAI key"
 kind = "secret"
 help = "Stays on the knob"
-
-# departures
-name = "Departures"
-tagline = "Next one out"
-about = "When the next bus, tram, train or boat leaves from your stops in Norway. Choose them with your phone."
-order = 50
-permissions = ["network"]
 
 # settings
 name = "Settings"

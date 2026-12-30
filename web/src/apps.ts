@@ -1,5 +1,4 @@
 import baked from "../../crates/shell/baked/apps.json";
-import { recall, remember } from "./storage";
 
 export interface Setting {
   key: string;
@@ -22,6 +21,7 @@ export interface AppManifest {
   about: string;
   /** A `data:` picture. */
   icon: string;
+  group: string | null;
   system: boolean;
   /** Not finished, so a real knob doesn't get it. */
   pretends: boolean;
@@ -44,7 +44,13 @@ export const optional = apps.filter((a) => !a.system);
 export const inWords = new Intl.ListFormat("en");
 /** What the list of stations is for. */
 export const radio = apps.find((a) => a.shows === "stations");
-export const system = apps.filter((a) => a.system);
+
+/** Those there's a choice about, the way the page lists them. */
+export const groups = [
+  { id: "listen", name: "Listen" },
+  { id: "time", name: "Time" },
+  { id: "around", name: "Around you" },
+].map((g) => ({ ...g, apps: optional.filter((a) => a.group === g.id) }));
 
 /** The app with the settings that `a` goes by, if a real knob gets it and there are any. */
 export function setUpIn(a: AppManifest): AppManifest | undefined {
@@ -56,19 +62,6 @@ export const isSetUp = (owner: AppManifest, answers: Answers) => owner.settings.
 
 /** What was typed for the settings, by `app.key`, the way the knob reads them. */
 export type Answers = Record<string, string>;
-
-const KEPT = "settings";
-
-export function keptAnswers(): Answers {
-  const all = recall(KEPT);
-  return all && typeof all === "object" ? (all as Answers) : {};
-}
-
-/** Secrets only last as long as the page. */
-export function keepAnswers(answers: Answers) {
-  const open = apps.flatMap((a) => a.settings.filter((s) => s.kind !== "secret").map((s) => `${a.id}.${s.key}`));
-  remember(KEPT, Object.fromEntries(Object.entries(answers).filter(([id]) => open.includes(id))));
-}
 
 export function inRole(role: string): AppManifest {
   const app = apps.find((a) => a.role === role);

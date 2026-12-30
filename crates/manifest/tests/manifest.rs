@@ -32,11 +32,13 @@ fn mistakes_are_named_with_their_file() {
     assert!(e.contains("lamp/app.toml") && e.contains("tagLine"), "{e}");
     let e = error("long", &[("lamp", &GOOD.replace("Lamp", "Living room lamp"))]);
     assert!(e.contains("12 characters"), "{e}");
+    let e = error("nowhere", &[("lamp", &GOOD.replace("system = true", ""))]);
+    assert!(e.contains("a group"), "{e}");
 }
 
 #[test]
 fn apps_have_to_fit_together() {
-    let needy = GOOD.replace("system = true", "needs = [\"speakers\"]");
+    let needy = GOOD.replace("system = true", "group = \"listen\"\nneeds = [\"speakers\"]");
     assert!(error("needs", &[("lamp", GOOD), ("needy", &needy)]).contains("no app gives"));
     let tool = format!("{GOOD}\n[[tools]]\nname = \"dim\"\nabout = \"Dim it\"\n");
     assert!(error("tools", &[("lamp", &tool), ("other", &tool)]).contains("two apps"));

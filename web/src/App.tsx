@@ -1,8 +1,9 @@
 import { Button } from "@astryxdesign/core/Button";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Switch } from "@astryxdesign/core/Switch";
-import { Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type Config, type Finish, type Installed, recall, remember } from "./config";
+import { Check, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AppIcon } from "./AppIcon";
 import {
@@ -10,30 +11,25 @@ import {
   type AppManifest,
   apps,
   bits,
+  groups,
   inRole,
   inWords,
   isSetUp,
-  keepAnswers,
-  keptAnswers,
   missing,
   optional,
   radio,
   setUpIn,
-  system,
 } from "./apps";
 import type { RingHandle } from "./Ring";
 import { Guide } from "./Guide";
 import { Install } from "./Install";
 import { type Gesture, Knob, type KnobHandle } from "./Knob";
 import { Settings } from "./Settings";
-import { COMES_WITH, keep, kept, pack } from "./stations";
+import { COMES_WITH, pack } from "./stations";
 import { Tuner } from "./Tuner";
 import { Wall } from "./Wall";
 import { Wheel } from "./Wheel";
 
-const START = "radio,sonos,timer";
-/** Of the ring. `page.css` has their colors. */
-type Finish = "blue" | "black";
 const FINISHES: { value: Finish; label: string }[] = [
   { value: "blue", label: "Blue" },
   { value: "black", label: "Black" },
@@ -45,65 +41,41 @@ const PULLS = inRole("timer");
 const GESTURES = ["Turn", "Tap", "Hold", "Swipe"] as const;
 type Shown = (typeof GESTURES)[number];
 
-const address = new URLSearchParams(location.search);
-
-function chosenInAddress(): Set<string> {
-  const asked = address.get("apps") ?? START;
-  return new Set(asked.split(",").filter((id) => optional.some((a) => a.id === id)));
-}
-
-function keepInAddress(chosen: ReadonlySet<string>, finish: Finish) {
-  const ids = optional.filter((a) => chosen.has(a.id)).map((a) => a.id);
-  try {
-    history.replaceState(null, "", `?apps=${ids.join(",")}${finish === "black" ? "&finish=black" : ""}`);
-  } catch {
-    // Some embedded previews don't allow it.
-  }
-}
-
 export function App() {
   const knob = useRef<KnobHandle>(null);
   const wheel = useRef<RingHandle>(null);
-  const [chosen, setChosen] = useState(chosenInAddress);
-  const [finish, setFinish] = useState<Finish>(address.get("finish") === "black" ? "black" : "blue");
+  const [{ config, installed }, setAll] = useState(recall);
+  const change = (part: Partial<Config>) => setAll((all) => ({ ...all, config: { ...all.config, ...part } }));
+  useEffect(() => remember(config, installed), [config, installed]);
+
+  const { finish, stations, settings } = config;
+  const chosen = useMemo(() => new Set(config.apps), [config.apps]);
 
   const choose = (id: string, on: boolean) => {
-    const next = new Set(chosen);
-    if (on) next.add(id);
-    else next.delete(id);
-    setChosen(next);
-    keepInAddress(next, finish);
+    change({ apps: optional.map((a) => a.id).filter((other) => (other === id ? on : chosen.has(other))) });
     const at = apps.findIndex((a) => a.id === id);
     if (on && apps[at]?.screen) knob.current?.open(at);
   };
 
-  const paint = (next: Finish) => {
-    setFinish(next);
-    keepInAddress(chosen, next);
-  };
-
-  const [stations, setStations] = useState(kept);
   const [packed, setPacked] = useState<Uint8Array>();
   const [tuning, setTuning] = useState(false);
 
   useEffect(() => {
     if (!stations) return;
-    keep(stations);
     let old = false;
     void pack(stations).then((list) => old || setPacked(list));
     return () => void (old = true);
   }, [stations]);
 
-  const [answers, setAnswers] = useState(keptAnswers);
   const [asking, setAsking] = useState<{ app: AppManifest; install?: (answers: Answers) => void }>();
 
   /** What there is to choose in an app besides whether to have it. */
   const more = (app: AppManifest): More | undefined => {
-    if (app === radio) return { label: "Choose stations", open: () => setTuning(true) };
+    if (app === radio) return { label: "Stations", name: "Choose stations", open: () => setTuning(true) };
     const owner = setUpIn(app);
     if (!owner) return;
-    const done = isSetUp(owner, answers);
-    return { label: done ? `${owner.name} is set up` : `Set up ${owner.name}`, done, open: () => setAsking({ app: owner }) };
+    const done = isSetUp(owner, settings);
+    return { label: "Set up", name: done ? `${owner.name} is set up` : `Set up ${owner.name}`, done, open: () => setAsking({ app: owner }) };
   };
 
   const tuned = () => {
@@ -116,7 +88,6 @@ export function App() {
   const shows = useRef(0);
   /** Up and down take turns. */
   const swipes = useRef(0);
-
 
   /** What to do on the knob as it is now, and what that's for. */
   const explain = (what: Shown): [string, Gesture?] => {
@@ -202,7 +173,7 @@ export function App() {
                   name="finish"
                   className="hidden"
                   checked={finish === value}
-                  onChange={() => paint(value)}
+                  onChange={() => change({ finish: value })}
                 />
                 <span className="swatch" data-finish={value} />
                 {label}
@@ -217,23 +188,23 @@ export function App() {
           <h2 className="title">Choose your apps</h2>
           <p>Switch one on and it opens on the knob. The home it’s in is made up.</p>
         </header>
-        <List density="spacious">
-          {optional.map((a) => (
-            <AppRow key={a.id} app={a} chosen={chosen} choose={choose} more={more(a)} />
-          ))}
-          {system.map((a) => (
-            <ListItem
-              key={a.id}
-              className="app"
-              align="start"
-              startContent={<AppIcon app={a} />}
-              label={<span className="app-name">{a.name}</span>}
-              description={<p className="app-about">{a.about}</p>}
-              endContent={<span className="always">Always on</span>}
-            />
-          ))}
-        </List>
-        <Install chosen={chosen} stations={packed} answers={answers} ask={(app, install) => setAsking({ app, install })} />
+        {groups.map((g) => (
+          <section key={g.id} className="group" aria-labelledby={`group-${g.id}`}>
+            <h3 id={`group-${g.id}`}>{g.name}</h3>
+            <List>
+              {g.apps.map((a) => (
+                <AppRow key={a.id} app={a} chosen={chosen} choose={choose} more={more(a)} />
+              ))}
+            </List>
+          </section>
+        ))}
+        <Install
+          packed={packed}
+          config={config}
+          installed={installed}
+          done={(now) => setAll((all) => ({ ...all, installed: now }))}
+          ask={(app, install) => setAsking({ app, install })}
+        />
       </section>
       </div>
 
@@ -241,21 +212,20 @@ export function App() {
       {asking && (
         <Settings
           {...asking}
-          answers={answers}
-          save={(now) => {
-            setAnswers(now);
-            keepAnswers(now);
-          }}
+          answers={settings}
+          save={(now) => change({ settings: now })}
           close={() => setAsking(undefined)}
         />
       )}
-      {tuning && <Tuner stations={stations ?? COMES_WITH} change={setStations} close={tuned} />}
+      {tuning && <Tuner stations={stations ?? COMES_WITH} change={(list) => change({ stations: list })} close={tuned} />}
     </main>
   );
 }
 
 interface More {
   label: string;
+  /** The label for someone who doesn’t see which row it’s in. */
+  name: string;
   /** They've been through it. */
   done?: boolean;
   open: () => void;
@@ -274,11 +244,10 @@ function AppRow({ app, chosen, choose, more }: RowProps) {
   const fix = on ? missing(app, chosen) : undefined;
   /** What it would take if nothing else were chosen. */
   const fallback = missing(app, new Set([app.id]));
-  const asks = app.settings.filter((s) => !s.optional).map((s) => s.label);
-  const facts = [
-    app.permissions.includes("microphone") && "Uses the microphone.",
-    asks.length > 0 && `Asks for your ${inWords.format(asks)}.`,
-  ].filter(Boolean);
+  const uses = [
+    ...(app.permissions.includes("microphone") ? ["the microphone"] : []),
+    ...app.settings.filter((s) => !s.optional).map((s) => `your ${s.label}`),
+  ];
 
   return (
     <ListItem
@@ -288,33 +257,34 @@ function AppRow({ app, chosen, choose, more }: RowProps) {
       startContent={<AppIcon app={app} />}
       label={<span className="app-name">{app.name}</span>}
       description={
-        <>
-          {/* The two share a place, so nothing moves when they swap. */}
-          <div className="swap" aria-live="polite">
-            <p className="app-about" data-away={fix !== undefined}>
-              {app.about}
-            </p>
-            {fallback && (
-              <div data-away={fix === undefined}>
-                <Button label={`Add ${fallback.name} for sound`} size="sm" onClick={() => choose(fallback.id, true)} />
-              </div>
-            )}
-          </div>
+        /* The two share a place, so nothing moves when they swap. */
+        <div className="swap" aria-live="polite">
+          <p className="app-about" data-away={fix !== undefined}>
+            {app.about}
+            {uses.length > 0 && ` Uses ${inWords.format(uses)}.`}
+          </p>
+          {fallback && (
+            <div data-away={fix === undefined}>
+              <Button label={`Add ${fallback.name} for sound`} size="sm" onClick={() => choose(fallback.id, true)} />
+            </div>
+          )}
+        </div>
+      }
+      endContent={
+        <div className="app-end">
           {more && (
             <Button
               className="app-more"
-              label={more.label}
-              icon={more.done && <Check size={14} strokeWidth={2.5} />}
+              label={more.name}
+              icon={more.done ? <Check size={16} strokeWidth={2.5} /> : <SlidersHorizontal size={16} />}
               size="sm"
               variant="secondary"
+              data-away={!on}
               onClick={more.open}
-            />
+            >
+              <span className="app-more-label">{more.label}</span>
+            </Button>
           )}
-          {facts.length > 0 && <p className="app-about">{facts.join(" ")}</p>}
-        </>
-      }
-      endContent={
-        <div className="app-switch">
           <Switch ref={input} label={app.name} isLabelHidden value={on} onChange={(v) => choose(app.id, v)} />
         </div>
       }

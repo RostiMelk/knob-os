@@ -1,6 +1,7 @@
 name = "Spotify"
 tagline = "Your music"
-about = "Turn through everyone’s playlists and tap to play one on your speakers. Sign in with your phone."
+about = "Everyone’s playlists on one knob."
+group = "listen"
 order = 30
 shows = "spotify"
 needs = ["speakers"]

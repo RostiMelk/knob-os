@@ -1,7 +1,8 @@
 name = "Assistant"
 tagline = "Ask out loud"
-about = "Talk to your knob. It can use every other app you install."
-order = 50
+about = "Talk to your knob."
+group = "around"
+order = 60
 role = "assistant"
 pretends = true
 permissions = ["network", "microphone"]

@@ -24,8 +24,11 @@ pub struct Manifest {
     pub name: String,
     /// Under the name in the launcher, when the app has nothing to report.
     pub tagline: String,
-    /// On the installer page.
+    /// On the installer page, where one line has space for about 40 characters.
     pub about: String,
+    /// What it stands under there. Only an app that can be left out has one.
+    #[serde(default)]
+    pub group: Option<Group>,
     /// Lower comes first in the launcher.
     #[serde(default = "last")]
     pub order: u32,
@@ -67,6 +70,15 @@ pub struct Manifest {
     pub folder: PathBuf,
     #[serde(skip)]
     text: String,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Group {
+    Listen,
+    Time,
+    /// The home and what's outside it.
+    Around,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
@@ -217,6 +229,9 @@ impl Manifest {
         }
         if self.tagline.is_empty() || self.tagline.chars().count() > 16 {
             return Err("tagline has to be 1 to 16 characters".into());
+        }
+        if self.group.is_none() != self.system {
+            return Err("needs either a group or system = true".into());
         }
         for file in ["icon.png", "app.rs"] {
             if (self.screen || file != "app.rs") && !self.folder.join(file).is_file() {

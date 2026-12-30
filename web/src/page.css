@@ -263,8 +263,9 @@ h1 {
 
 /* About in the middle, but it stays there when something at the end opens. */
 .setup {
+  container-type: inline-size;
   align-self: start;
-  padding-block: max(40px, 50dvh - 420px) 40px;
+  padding-block: max(24px, 50dvh - 430px) 24px;
 }
 .setup p {
   margin: 0;
@@ -272,7 +273,15 @@ h1 {
   text-wrap: pretty;
 }
 .setup header {
-  margin-bottom: 28px;
+  margin-bottom: 20px;
+}
+.group + .group {
+  margin-top: 20px;
+}
+.group h3 {
+  margin-bottom: 4px;
+  color: var(--color-text-secondary);
+  font-size: 14px;
 }
 .title {
   margin: 0 0 8px;
@@ -291,45 +300,46 @@ h1 {
   margin-inline: -16px;
 }
 .setup .app {
-  padding: 14px 16px;
+  padding: 6px 16px;
   align-items: center;
-  border-radius: 24px;
+  border-radius: 16px;
 }
 .app-icon {
   display: block;
   margin-right: 8px;
 }
-.app-switch {
-  margin-left: 16px;
+.app-end {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: 12px;
+}
+.app-more[data-away="true"] {
+  visibility: hidden;
 }
 .app-name {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .app-about {
-  font-size: 15px;
-  line-height: 1.4;
-}
-.swap + .app-about {
-  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.35;
 }
 .swap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
 .swap > * {
   grid-area: 1 / 1;
 }
+/* Uses the space around the row, so it isn't higher than the others. */
 .swap > div {
-  padding-top: 3px;
+  margin: 2px 0 -12px;
 }
 .swap > [data-away="true"] {
   visibility: hidden;
-}
-.always {
-  font-size: 15px;
-  color: var(--color-text-secondary);
 }
 
 .install {
@@ -338,8 +348,8 @@ h1 {
   align-items: center;
   justify-content: space-between;
   gap: 32px;
-  margin-top: 28px;
-  padding-top: 28px;
+  margin-top: 20px;
+  padding-top: 24px;
   border-top: 1px solid var(--line);
 }
 .page .install-button {
@@ -357,13 +367,13 @@ h1 {
   position: relative;
   flex: none;
   align-self: flex-start;
-  width: 60px;
-  height: 72px;
+  width: 44px;
+  height: 64px;
   margin-right: -16px;
   overflow: clip;
 }
 .plug .knob {
-  width: 48px;
+  width: 40px;
   margin-inline: auto;
 }
 .plug .knob::before {
@@ -371,7 +381,7 @@ h1 {
 }
 .plug-screen {
   position: absolute;
-  inset: 8px;
+  inset: 6px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -446,10 +456,6 @@ h1 {
   opacity: 0.6;
 }
 
-/* Lines up with the text above it. */
-.page .app-more {
-  margin-top: 10px;
-}
 /* As high with few results as with many. */
 .tuner {
   min-height: min(648px, 100dvh - 192px);
@@ -659,6 +665,22 @@ main[data-finish="blue"] {
   }
   .title {
     font-size: 34px;
+  }
+}
+@container (max-width: 480px) {
+  .app-end {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .page .app-more {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .app-more[data-away="true"],
+  .app-more span:has(> .app-more-label) {
+    display: none;
   }
 }
 @media (max-width: 370px) {

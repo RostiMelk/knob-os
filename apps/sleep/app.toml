@@ -1,6 +1,7 @@
 name = "Sleep"
 tagline = "Rain and waves"
-about = "Rain, waves, wind and more to fall asleep to, for as long as you like. The knob makes them itself, so they never repeat and need no internet."
+about = "Rain, waves and wind that never repeat."
+group = "listen"
 order = 34
 shows = "sounds"
 needs = ["speakers"]

@@ -1,6 +1,7 @@
 name = "Podcasts"
 tagline = "What’s new"
-about = "The podcasts you follow on Spotify, newest episode first. Sign in with your phone."
+about = "What’s new in your podcasts on Spotify."
+group = "listen"
 order = 32
 shows = "podcasts"
 needs = ["speakers"]
