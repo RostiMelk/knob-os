@@ -1012,6 +1012,19 @@ fn without_anyone_signed_in_there_is_a_code_and_it_stays_a_while() {
 }
 
 #[test]
+fn signing_in_is_a_tap_away_from_a_song() {
+    let mut h = signed_in(&[]);
+    h.shell.event(SONG);
+    h.wait(500);
+    assert!(!shows_code(&mut h));
+    h.tap_on("Sign in");
+    assert!(shows_code(&mut h));
+    h.tap();
+    assert!(!shows_code(&mut h));
+    assert_eq!(h.actions(), []);
+}
+
+#[test]
 fn someone_else_signs_in_after_the_last_playlist() {
     let mut h = signed_in(&["A", "B"]);
     h.shell.input(Input::Turn(2));

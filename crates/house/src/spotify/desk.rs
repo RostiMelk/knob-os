@@ -15,7 +15,7 @@ use embassy_time::{Duration, Instant};
 use shell::Account;
 
 use super::List;
-use super::api::{Failed, authorize};
+use super::api::{Failed, authorize, shared};
 use crate::form::field;
 use crate::pages::{Reply, Request, page};
 use crate::sonos::Playable;
@@ -62,6 +62,17 @@ pub(super) enum Task {
     Welcome(String),
     /// This was started here.
     Started(List),
+    /// Someone pasted a link to it.
+    Add(String),
+}
+
+/// What came of a link someone pasted.
+enum Link {
+    None,
+    Wrong,
+    Here(String),
+    Busy,
+    In(String),
 }
 
 pub(super) struct State {
@@ -77,6 +88,7 @@ pub(super) struct State {
     /// What they were until just now. Someone may still be looking at these.
     before: Vec<List>,
     started: Option<List>,
+    link: Link,
 }
 
 pub struct Desk {
@@ -101,6 +113,7 @@ impl Desk {
             lists: Vec::new(),
             before: Vec::new(),
             started: None,
+            link: Link::None,
         };
         Desk { state: Mutex::new(RefCell::new(state)), bell: Signal::new() }
     }
@@ -126,6 +139,11 @@ impl Desk {
             Guest::None | Guest::In(_) if s.signed_in => Account::Someone,
             Guest::None | Guest::In(_) => Account::Nobody,
         })
+    }
+
+    /// By the name it has, if Spotify knows it.
+    pub(super) fn added(&self, title: Option<String>) {
+        self.with(|s| s.link = title.map_or(Link::Wrong, Link::In));
     }
 
     pub(super) fn offer(&self, lists: Vec<List>) {
@@ -161,7 +179,7 @@ impl Desk {
                 App::Known(app) => said(
                     "spotify",
                     "Sign in to Spotify",
-                    "Your knob gets to see your playlists and what you played lately. It can\u{2019}t change anything.",
+                    "Your knob gets to see your playlists, your podcasts and what you played lately. It can\u{2019}t change anything.",
                     &format!("<a class=\"main\" href=\"{}\">Continue to Spotify</a>", authorize(app, &s.secret, us).replace('&', "&amp;")),
                 ),
             }),
@@ -176,7 +194,7 @@ impl Desk {
             }
             ("GET", BACK) => match field(ask.query, "code").filter(|c| !c.is_empty()) {
                 Some(code) => {
-                    self.with(|s| s.guest = Guest::Here(code));
+                    self.with(|s| (s.guest, s.link) = (Guest::Here(code), Link::None));
                     self.bell.signal(());
                     Reply::See(GUEST.into())
                 }
@@ -185,12 +203,20 @@ impl Desk {
             ("GET", GUEST) => self.with(|s| match &s.guest {
                 Guest::None => Reply::See(PAGE.into()),
                 Guest::Here(_) | Guest::Busy => wait("Signing you in", "Your playlists are on their way to the knob."),
-                Guest::In(name) => said(
-                    "done",
-                    &format!("Hi, {}", html(name)),
-                    "Your playlists are on the knob. Someone else at home can sign in too: turn past the last one.",
-                    "",
-                ),
+                Guest::In(_) if matches!(s.link, Link::Here(_) | Link::Busy) => wait("Adding it", "This takes a moment."),
+                Guest::In(name) => {
+                    let title = match &s.link {
+                        Link::In(title) => format!("{} is on the knob", html(title)),
+                        _ => format!("Hi, {}", html(name)),
+                    };
+                    let hidden = if matches!(s.link, Link::Wrong) { "" } else { "hidden" };
+                    said(
+                        "done",
+                        &title,
+                        "What you play shows up on the knob, the latest first. Someone else at home can sign in too: turn past the last playlist.",
+                        &LINK_FORM.replace("{hidden}", hidden),
+                    )
+                }
                 Guest::Out(Failed::Uninvited) => said(
                     "sorry",
                     "You\u{2019}re not invited yet",
@@ -199,6 +225,12 @@ impl Desk {
                 ),
                 Guest::Out(_) => Reply::Page(again("Spotify didn\u{2019}t let the knob in.")),
             }),
+            ("POST", GUEST) if self.with(|s| matches!(s.guest, Guest::In(_))) => {
+                let uri = field(ask.body, "link").and_then(|l| shared(&l));
+                self.with(|s| s.link = uri.map_or(Link::Wrong, Link::Here));
+                self.bell.signal(());
+                Reply::See(GUEST.into())
+            }
             _ => Reply::Unknown,
         }
     }
@@ -214,11 +246,17 @@ impl State {
             self.guest = Guest::Busy;
             return Some(Task::Welcome(code));
         }
+        if let Link::Here(uri) = &mut self.link {
+            let uri = core::mem::take(uri);
+            self.link = Link::Busy;
+            return Some(Task::Add(uri));
+        }
         self.started.take().map(Task::Started)
     }
 }
 
 const APP_PAGE: &str = include_str!("../../pages/app.html");
+const LINK_FORM: &str = include_str!("../../pages/link.html");
 const AGAIN: &str = "<a class=\"main\" href=\"/spotify\">Try again</a>";
 
 fn form(hidden: &str) -> Reply {

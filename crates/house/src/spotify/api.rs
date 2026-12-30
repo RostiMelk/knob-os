@@ -9,7 +9,7 @@ use embassy_time::Duration;
 use sha2::{Digest, Sha256};
 
 use super::desk::{Desk, RETURN};
-use super::{List, about, kind};
+use super::{List, kind};
 use crate::art::Size;
 use crate::form::escape;
 use crate::json;
@@ -17,14 +17,15 @@ use crate::net::{Answer, Ask, Net, Trouble};
 use crate::sonos::Kind;
 use crate::zone::days;
 
-const MAY: &str = "playlist-read-private%20playlist-read-collaborative%20user-read-recently-played";
+/// What the knob asks people for. The last is where their podcasts are.
+pub(super) const MAY: [&str; 4] = ["playlist-read-private", "playlist-read-collaborative", "user-read-recently-played", "user-library-read"];
 const TOKEN: &str = "https://accounts.spotify.com/api/token";
 const API: &str = "https://api.spotify.com/v1";
 const WAIT: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Failed {
-    /// They took back what they allowed.
+    /// They took back what they allowed, or the knob asks for more by now.
     Gone,
     /// The app's owner hasn't added them.
     Uninvited,
@@ -35,9 +36,10 @@ pub enum Failed {
 /// page on the web knows which knob it was.
 pub(super) fn authorize(app: &str, secret: &str, us: Ipv4Addr) -> String {
     format!(
-        "https://accounts.spotify.com/authorize?client_id={app}&response_type=code&redirect_uri={}&scope={MAY}\
+        "https://accounts.spotify.com/authorize?client_id={app}&response_type=code&redirect_uri={}&scope={}\
          &code_challenge_method=S256&code_challenge={}&state={us}&show_dialog=true",
         escape(RETURN),
+        MAY.join("%20"),
         challenge(secret)
     )
 }
@@ -79,6 +81,15 @@ pub(super) fn checked(answer: Result<Answer, Trouble>) -> Result<Answer, Failed>
         403 => Err(Failed::Uninvited),
         _ => Err(Failed::Later),
     }
+}
+
+/// What someone copied from Spotify's Share menu, as Spotify itself calls it.
+pub fn shared(text: &str) -> Option<String> {
+    let rest = text.split_once("open.spotify.com/")?.1;
+    let mut parts = rest.split(['/', '?', '#', ' ']).skip_while(|p| p.starts_with("intl-"));
+    let kind = parts.next().filter(|k| ["playlist", "album"].contains(k))?;
+    let id = parts.next().filter(|id| id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()))?;
+    Some(format!("spotify:{kind}:{id}"))
 }
 
 /// Title and picture, as anyone gets to know them, also of playlists Spotify
@@ -147,14 +158,13 @@ fn lighter(url: &str, size: Size) -> String {
 }
 
 /// From what Spotify says of someone's playlists.
-pub fn parse(answer: &str, whose: &str) -> Vec<List> {
+pub fn parse(answer: &str) -> Vec<List> {
     let Some(all) = json::own(answer, "items") else { return Vec::new() };
     json::items(all)
         .filter_map(|item| {
             let own = |name| json::own(item, name).and_then(json::plain);
             let uri = own("uri").filter(|u| u.starts_with("spotify:playlist:"))?;
-            let about = about(Kind::Playlist, &uri, Some(whose));
-            Some(List { kind: Kind::Playlist, title: own("name")?, uri, about, cover: cover(item) })
+            Some(List { kind: Kind::Playlist, title: own("name")?, uri, about: String::new(), cover: cover(item) })
         })
         .collect()
 }

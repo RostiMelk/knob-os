@@ -10,7 +10,7 @@ use embassy_time::Duration;
 use house::net::{Answer, Ask, Net, Trouble};
 use house::pages::{Reply, Request};
 use house::sonos::{Kind, LIKED};
-use house::spotify::{Desk, Failed, List, Spotify, challenge, parse};
+use house::spotify::{Desk, Failed, List, Spotify, challenge, parse, shared};
 use house::{Key, Memory};
 
 const US: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 200);
@@ -26,6 +26,8 @@ struct Web {
     /// Where the songs Ida heard last were played from, the latest first, and
     /// on which day of December.
     heard: RefCell<Vec<(u8, &'static str)>>,
+    /// They signed in when the knob asked for less.
+    long_ago: RefCell<bool>,
 }
 
 fn lists(of: &str) -> String {
@@ -56,7 +58,9 @@ impl Net for Web {
                 return said(status, text.into());
             }
             let who = body.split(['&', '=']).find(|w| w.starts_with("Ida") || w.starts_with("Jonas")).unwrap();
-            return said(200, format!(r#"{{"access_token":"{who}","refresh_token":"{who}","expires_in":3600}}"#));
+            let more = if *self.long_ago.borrow() { "" } else { "user-read-recently-played user-library-read " };
+            let may = format!("{more}playlist-read-collaborative playlist-read-private");
+            return said(200, format!(r#"{{"access_token":"{who}","refresh_token":"{who}","scope":"{may}","expires_in":3600}}"#));
         }
         let who = ask.headers[0].1.strip_prefix("Bearer ").unwrap();
         if *self.uninvited.borrow() {
@@ -98,7 +102,7 @@ impl Net for Web {
     }
 }
 
-const WEEKLY: &str = "spotify:playlist:37i9dQZEVXcAbc";
+const WEEKLY: &str = "spotify:playlist:37i9dQZEVXcAbcdefghijk";
 
 /// Without the songs they liked, which always come first.
 fn titles(all: &[List]) -> Vec<String> {
@@ -240,6 +244,8 @@ fn everyone_at_home_finds_theirs() {
     block_on(s.welcome("Ida")).unwrap();
     assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 1 (Playlist · Ida)", "Ida 2 (Playlist · Ida)"]);
     block_on(s.welcome("Jonas")).unwrap();
+    let theirs = ["Ida 1 (Playlist · Ida)", "Jonas 1 (Playlist · Jonas)", "Ida 2 (Playlist)"];
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), theirs, "in turn");
     // Once more is still the same person.
     block_on(s.welcome("Ida")).unwrap();
     let all = block_on(s.lists()).unwrap();
@@ -252,6 +258,53 @@ fn everyone_at_home_finds_theirs() {
     let mut s = Spotify::new(&net, &notes, &desk, || 7);
     assert_eq!(block_on(s.lists()).unwrap().len(), 4);
     assert_eq!(ask(&desk, "POST", "/spotify", "", &format!("id={APP}")), Reply::Unknown, "nobody can swap the app now");
+}
+
+#[test]
+fn nobody_crowds_out_the_others() {
+    let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
+    let mut s = signing_in(&net, &notes, &desk);
+    *net.heard.borrow_mut() = (0..40).map(|n| (2, &*format!("spotify:album:{n}").leak())).collect();
+    block_on(s.welcome("Ida")).unwrap();
+    block_on(s.welcome("Jonas")).unwrap();
+    let all = titles(&block_on(s.lists()).unwrap());
+    assert!(all.contains(&"Jonas 1 (Playlist · Jonas)".into()), "{all:?}");
+    assert!(all.iter().filter(|t| t.contains("Ida")).count() > 10);
+    let all = titles(&block_on(s.lists()).unwrap());
+    assert!(all.contains(&"Jonas 1 (Playlist · Jonas)".into()), "nor later on");
+}
+
+#[test]
+fn whoever_allowed_less_than_it_takes_is_asked_again() {
+    let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
+    let mut s = signing_in(&net, &notes, &desk);
+    block_on(s.welcome("Ida")).unwrap();
+    *net.long_ago.borrow_mut() = true;
+    assert_eq!(block_on(s.lists()), Ok(vec![]));
+    assert_eq!(s.names(), "");
+}
+
+#[test]
+fn a_pasted_link_goes_first() {
+    let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
+    let mut s = signing_in(&net, &notes, &desk);
+    let id = WEEKLY.strip_prefix("spotify:playlist:").unwrap();
+    let link = format!("https://open.spotify.com/intl-no/playlist/{id}?si=abc");
+    assert_eq!(shared(&link).as_deref(), Some(WEEKLY));
+    for wrong in ["", "https://open.spotify.com/track/37i9dQZEVXcAbcdefghijk", "https://open.spotify.com/playlist/1%22", "https://example.com"] {
+        assert_eq!(shared(wrong), None, "{wrong}");
+    }
+    assert_eq!(ask(&desk, "POST", "/signed-in", "", &format!("link={link}")), Reply::Unknown, "not from just anyone");
+    ask(&desk, "GET", "/callback", "code=Ida", "");
+    block_on(s.welcome("Ida")).unwrap();
+    assert!(!complains(&see(&desk, "/signed-in")));
+    ask(&desk, "POST", "/signed-in", "", "link=nothing");
+    assert!(complains(&see(&desk, "/signed-in")));
+    ask(&desk, "POST", "/signed-in", "", &format!("link={link}"));
+    assert!(see(&desk, "/signed-in").contains("Adding it"));
+    assert_eq!(block_on(s.add(WEEKLY)).as_deref(), Some("Discover Weekly"));
+    assert_eq!(titles(&block_on(s.lists()).unwrap())[0], "Discover Weekly (Made for Ida)");
+    assert_eq!(block_on(s.add("spotify:playlist:unknown")), None);
 }
 
 #[test]
@@ -276,7 +329,6 @@ fn only_someone_who_left_is_forgotten() {
 fn a_playlist_without_a_cover_or_with_a_strange_name_is_fine() {
     let all = parse(
         r#"{"items":[null,{"images":null,"name":"\"a, b\" ]}","uri":"spotify:playlist:1"},{"images":[{"height":null,"url":"http://i/1","width":null}],"name":"c","uri":"spotify:playlist:2"},{"name":"d","uri":"spotify:album:3"}]}"#,
-        "Ida",
     );
     let got: Vec<_> = all.iter().map(|l| (l.title.as_str(), l.cover.as_str())).collect();
     assert_eq!(got, [("\"a, b\" ]}", ""), ("c", "http://i/1")]);

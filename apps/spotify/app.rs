@@ -106,11 +106,14 @@ impl AppMain {
         if !AppMain::has_song(s) {
             return &[];
         }
-        match (s.queue.of > 1, self.count > 0) {
-            (true, true) => &[Way::Songs, Way::Lists],
-            (true, false) => &[Way::Songs],
-            (false, true) => &[Way::Lists],
-            (false, false) => &[],
+        let nobody = self.code.is_some() && matches!(self.account, Account::Nobody | Account::Failed | Account::Uninvited);
+        match (s.queue.of > 1, self.count > 0, nobody) {
+            (true, true, _) => &[Way::Songs, Way::Lists],
+            (false, true, _) => &[Way::Lists],
+            (true, false, true) => &[Way::Songs, Way::SignIn],
+            (false, false, true) => &[Way::SignIn],
+            (true, false, false) => &[Way::Songs],
+            (false, false, false) => &[],
         }
     }
 
@@ -267,6 +270,7 @@ impl App for AppMain {
                         self.choice.jump(0);
                         self.looking = Some(s.now());
                     }
+                    Way::SignIn => self.adding = true,
                 }
             } else if let Some(side) = stage::beside(x).filter(|_| AppMain::has_song(s)) {
                 self.row.by(side);
@@ -441,6 +445,7 @@ const WAYS_Y: i32 = 314;
 enum Way {
     Songs,
     Lists,
+    SignIn,
 }
 
 impl Way {
@@ -448,6 +453,7 @@ impl Way {
         match self {
             Way::Songs => "Songs",
             Way::Lists => "Playlists",
+            Way::SignIn => "Sign in",
         }
     }
 
@@ -455,6 +461,7 @@ impl Way {
         match self {
             Way::Songs => assets::MUSIC,
             Way::Lists => assets::LIST,
+            Way::SignIn => assets::PERSON,
         }
     }
 
