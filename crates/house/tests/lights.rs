@@ -140,13 +140,15 @@ fn numbered_lamps_are_one_and_the_rest_keep_their_names() {
     all.push(Bulb { level: None, ..light(5, "Spot 3", 1, 1, "") });
     let there = places(&all);
     let names: Vec<_> = there.iter().map(|p| (p.name.as_str(), p.of.len(), p.all)).collect();
-    assert_eq!(names, [("Floor 7", 1, false), ("Spot", 3, false), ("Spot 3", 1, false), ("All lights", 4, true)]);
+    assert_eq!(names, [("Floor 7", 1, false), ("Spot", 3, false), ("Spot 3", 1, false), ("All lights", 5, true)]);
 
     let spots = lamp(&there[1], &all);
     assert_eq!((spots.on, spots.level), (true, Some(75)), "the one that's off doesn't count");
     all[0].there = false;
     assert_eq!(lamp(&there[1], &all).level, Some(50), "nor does one that doesn't answer");
     assert!(places(&all[..1]).iter().all(|p| !p.all), "there's nothing to add to one lamp");
+    all[..4].iter_mut().for_each(|b| b.on = false);
+    assert_eq!(lamp(&there[3], &all).level, Some(31), "a plug that's on is no reason not to dim the rest");
 }
 
 #[test]
@@ -165,7 +167,7 @@ fn a_lamp_is_told_what_to_do() {
 #[test]
 fn a_phone_types_the_code() {
     let door = Door::new();
-    let ask = |method, body: &str| door.answer(&Request { method, path: PAGE, query: "", body, from: 0 });
+    let ask = |method, body: &str| door.answer(&Request { method, path: PAGE, query: "", body, bytes: body.as_bytes(), from: 0 });
     let shown = || match ask("GET", "") {
         Reply::Page(text) => ["One moment", "That’s it", "Connect your lamps", "Capital letters"].map(|t| {
             let at = text.find(t).unwrap_or(0);

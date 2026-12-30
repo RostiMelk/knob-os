@@ -6,17 +6,21 @@
 //!
 //! Fonts are as `gfx::font` reads them, and pictures bare little-endian RGB565.
 
+mod faces;
+
 use std::fs;
 use std::path::Path;
 
 use base64::Engine;
+use gfx::W;
 use gfx::font::{Drawn, pack};
+use gfx::photo::BAND;
 use gfx::sky::{ACROSS, Clouds, DOWN, Glow};
 use resvg::{tiny_skia, usvg};
 use sky::Sky;
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 29] = [
+const ICONS: [(&str, &str); 30] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
@@ -46,6 +50,7 @@ const ICONS: [(&str, &str); 29] = [
     ("BACKWARD", "backward"),
     ("FORWARD", "forward"),
     ("NIGHT", "moon"),
+    ("CLOCK", "clock"),
 ];
 
 /// And the ones that say what it's like outside.
@@ -118,6 +123,8 @@ fn main() {
     // While nothing plays: a clock face, and how warm it is outside. The
     // larger, the lighter.
     save("numerals.font", text_font(&ttf("GoogleSansFlex-Numerals.ttf"), NUMERALS, 0.0, "12369"));
+    // And the time over a photo.
+    save("hours.font", text_font(&ttf("GoogleSansFlex-Hours.ttf"), 120.0, -2.4, "0123456789∶"));
     save("degrees.font", text_font(&ttf("GoogleSansFlex-Degrees.ttf"), 132.0, -4.0, "0123456789-°"));
 
     for size in [18, 26, 38] {
@@ -132,6 +139,12 @@ fn main() {
     let (font, places) = ticks();
     save("ticks.font", font);
     save("ticks.rs", places.into_bytes());
+
+    save("track.dial", faces::track());
+    save("sunburst.dial", faces::sunburst());
+    let (far, places) = faces::contour();
+    save("contour.far", far);
+    save("contour.rs", places.into_bytes());
 
     let apps = manifest::load(&root.join("apps")).unwrap_or_else(|e| panic!("{e}"));
     let icons: Vec<_> = apps.iter().map(|a| Picture::load(&a.folder.join("icon.png"))).collect();
@@ -190,13 +203,16 @@ fn main() {
         fs::write(demo.join(format!("{name}.clouds")), bytes.collect::<Vec<_>>()).unwrap();
         fs::write(demo.join(format!("{name}.glow")), glow.0.as_flattened()).unwrap();
     }
-    save("liked.565", Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap()).to_565());
+    save("liked.565", Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap(), TILE).to_565());
 
     // Pages for phones share everything up to their title.
     let pages = root.join("crates/house/pages");
     let read = |name: &str| fs::read_to_string(pages.join(name)).unwrap();
-    let font = fs::read(root.join("assets/fonts/GoogleSansFlex-Page.woff2")).unwrap();
-    let style = read("page.css").replace("{font}", &base64::engine::general_purpose::STANDARD.encode(font));
+    let font = |name: &str| {
+        let bytes = fs::read(root.join("assets/fonts").join(name)).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    };
+    let style = read("page.css").replace("{font}", &font("GoogleSansFlex-Page.woff2"));
     let head = format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<style>\n{style}</style>\n"
@@ -204,10 +220,24 @@ fn main() {
     fs::create_dir_all(root.join("crates/house/baked")).unwrap();
     fs::write(root.join("docs/callback/index.html"), format!("{head}{}", read("callback.html"))).unwrap();
     fs::write(root.join("crates/house/baked/head.html"), head).unwrap();
+    let photo = read("photo.html").replace("{hours}", &font("GoogleSansFlex-Hours.woff2"));
+    fs::write(root.join("crates/house/baked/photo.html"), photo).unwrap();
 
     // Album art arrives over the network on a real one, too. One under the other.
     let (covers, shows) = (pictures("assets/covers"), pictures("assets/shows"));
-    let face = Picture::draw(&fs::read_to_string(root.join("assets/faces/ida.svg")).unwrap());
+    let face = Picture::draw(&fs::read_to_string(root.join("assets/faces/ida.svg")).unwrap(), TILE);
+    // A photo, with something in it for the clock to stand behind.
+    let drawn = |name: &str| fs::read_to_string(root.join("assets/photos").join(name)).unwrap();
+    let front = drawn("balloon.svg");
+    let photo = Picture::draw(&drawn("dusk.svg").replace("</svg>", &format!("{front}</svg>")), W as usize);
+    fs::write(demo.join("photo.565"), photo.to_565()).unwrap();
+    fs::write(demo.join("small_photo.565"), photo.shrink(W as usize / 2).to_565()).unwrap();
+    let rows = |y: i32| (y * W) as usize;
+    let map = svg(&front, W as usize);
+    let levels = &map.pixels()[rows(BAND.y0)..rows(BAND.y1)];
+    let level = |p: &tiny_skia::PremultipliedColorU8| (p.alpha() as u32 * 15 + 127) / 255;
+    let packed: Vec<u8> = levels.as_chunks().0.iter().map(|[a, b]| (level(a) << 4 | level(b)) as u8).collect();
+    fs::write(demo.join("photo.front"), packed).unwrap();
     for (name, size) in [("face", TILE), ("small_face", THUMB)] {
         fs::write(demo.join(format!("{name}.565")), face.shrink(size).to_565()).unwrap();
     }
@@ -362,6 +392,14 @@ struct Picture {
     px: Vec<[f32; 3]>,
 }
 
+fn svg(drawing: &str, size: usize) -> tiny_skia::Pixmap {
+    let tree = usvg::Tree::from_str(drawing, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let mut map = tiny_skia::Pixmap::new(size as u32, size as u32).unwrap();
+    let scale = size as f32 / tree.size().width();
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut map.as_mut());
+    map
+}
+
 impl Picture {
     fn load(path: &Path) -> Picture {
         let wrong = |e: &dyn std::fmt::Display| -> ! { panic!("{}: {e}", path.display()) };
@@ -384,13 +422,10 @@ impl Picture {
         Picture { size: info.width as usize, px }
     }
 
-    fn draw(svg: &str) -> Picture {
-        let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
-        let mut map = tiny_skia::Pixmap::new(TILE as u32, TILE as u32).unwrap();
-        let scale = TILE as f32 / tree.size().width();
-        resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut map.as_mut());
+    fn draw(drawing: &str, size: usize) -> Picture {
+        let map = svg(drawing, size);
         let px = map.pixels().iter().map(|p| [p.red(), p.green(), p.blue()].map(|v| (v as f32 / 255.0).powf(2.2))).collect();
-        Picture { size: TILE, px }
+        Picture { size, px }
     }
 
     fn shrink(&self, size: usize) -> Picture {

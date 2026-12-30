@@ -15,6 +15,7 @@ use house::departures::Board;
 use house::lights::Door;
 use house::link::{News, sought, tell};
 use house::memory::networks;
+use house::photo::Studio;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
 use shell::{Seek, Station};
@@ -26,6 +27,9 @@ use crate::setup::{End, choose};
 use crate::store::Store;
 use crate::web::{Line, Web, roots};
 use crate::wifi::{Wifi, bars, join, stations};
+
+/// Where phones leave a photo.
+static STUDIO: Studio = Studio::new();
 
 /// And one to get an address, one to look up others, and one for the lamps.
 const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 3;
@@ -70,7 +74,8 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         spawner.spawn(playlists(web, store, &DESK).unwrap());
         spawner.spawn(departures(web, store, &BOARD).unwrap());
         spawner.spawn(lights(web, store, &DOOR).unwrap());
-        crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR });
+        spawner.spawn(photo(web, store).unwrap());
+        crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO });
     })
 }
 
@@ -111,6 +116,11 @@ async fn departures(web: Web, store: &'static Store, board: &'static Board) {
 async fn lights(web: Web, store: &'static Store, door: &'static Door) {
     let line = Line::new(web.stack);
     boxed(|| house::lights::run(&web, &line, store, door, || Rng::new().random())).await
+}
+
+#[embassy_executor::task]
+async fn photo(web: Web, store: &'static Store) {
+    boxed(|| house::photo::run(&web, store, &STUDIO)).await
 }
 
 fn wait_s(tries: u32) -> u64 {

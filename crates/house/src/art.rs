@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use shell::gfx::Image;
+use shell::gfx::{BAYER, Image, rgb};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -154,6 +154,20 @@ impl Sleeves {
     }
 }
 
+/// One as large as each frame, for looking at from up close: the few colors the
+/// screen has are mixed, or a sky would show stripes.
+pub fn photo(jpeg: &[u8], frames: [&mut Frame; 2]) -> Option<()> {
+    let picture = decode(jpeg)?;
+    for frame in frames {
+        picture.fill(frame, |x, y, c| {
+            let dot = BAYER[y & 3][x & 3] as u32;
+            let [r, g, b] = [(c[0], 2), (c[1], 4), (c[2], 2)].map(|(v, part)| (v + dot / part).min(255));
+            rgb(r << 16 | g << 8 | b)
+        });
+    }
+    Some(())
+}
+
 struct Picture {
     rgb: Vec<u8>,
     w: usize,
@@ -171,8 +185,13 @@ fn decode(jpeg: &[u8]) -> Option<Picture> {
 }
 
 impl Picture {
-    /// Its middle, as large as the frame.
     fn shrink(&self, frame: &mut Frame) {
+        self.fill(frame, |_, _, [r, g, b]| rgb(r << 16 | g << 8 | b));
+    }
+
+    /// Its middle, as large as the frame. `color` gets where each pixel goes, and
+    /// how much there is of red, green and blue.
+    fn fill(&self, frame: &mut Frame, color: impl Fn(usize, usize, [u32; 3]) -> u16) {
         let to = frame.side;
         let Picture { rgb, w, h } = self;
         let (w, h) = (*w, *h);
@@ -194,8 +213,7 @@ impl Picture {
                         weight += part;
                     }
                 }
-                let [r, g, b] = sum.map(|c| c / weight.max(1));
-                *px = shell::gfx::rgb(r << 16 | g << 8 | b);
+                *px = color(x, y, sum.map(|c| c / weight.max(1)));
             }
         }
     }

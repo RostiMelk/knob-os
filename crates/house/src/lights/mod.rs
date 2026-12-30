@@ -91,7 +91,7 @@ pub struct Place {
 }
 
 /// People number what's in one place: `Ceiling`, `Ceiling 2`, `Ceiling 3`.
-/// Those are one here, and all that can be dimmed are one more, at the end.
+/// Those are one here, and everything together is one more, at the end.
 pub fn places(bulbs: &[Bulb]) -> Vec<Place> {
     let base = |b: &Bulb| {
         let short = b.name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
@@ -112,9 +112,8 @@ pub fn places(bulbs: &[Bulb]) -> Vec<Place> {
     }
     all.sort_by_key(|p| p.name.to_lowercase());
     all.truncate(MAX_LAMPS - 1);
-    let lamps: Vec<_> = (0..bulbs.len()).filter(|i| bulbs[*i].level.is_some()).collect();
-    if all.iter().filter(|p| bulbs[p.of[0]].level.is_some()).count() > 1 {
-        all.push(Place { name: "All lights".into(), of: lamps, all: true });
+    if all.len() > 1 {
+        all.push(Place { name: "All lights".into(), of: (0..bulbs.len()).collect(), all: true });
     }
     all
 }
@@ -138,11 +137,15 @@ pub fn lamp(place: &Place, bulbs: &[Bulb]) -> Lamp {
     let on = some().any(|b| b.on);
     // Those that are off don't count while others are on.
     let lit = || some().filter(|b| b.on || !on);
-    let (sum, count) = lit().filter_map(|b| b.level).fold((0, 0), |(sum, n), level| (sum + level as u32, n + 1));
+    let average = |levels: &mut dyn Iterator<Item = u8>| {
+        let (sum, count) = levels.fold((0, 0), |(sum, n), level| (sum + level as u32, n + 1));
+        (count > 0).then(|| (((sum / count.max(1)) * 100 + 127) / 254).max(1) as u8)
+    };
     Lamp {
         name: place.name.clone(),
         on,
-        level: (count > 0).then(|| (((sum / count.max(1)) * 100 + 127) / 254).max(1) as u8),
+        // With only a plug on, the lamps can still be dimmed.
+        level: average(&mut lit().filter_map(|b| b.level)).or_else(|| average(&mut some().filter_map(|b| b.level))),
         color: lit().next().map_or(WARM, |b| b.color),
         there,
         all: place.all,

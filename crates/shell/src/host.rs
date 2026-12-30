@@ -198,6 +198,9 @@ pub enum Event<'a> {
     /// Leads a phone to where people type the gateway's code.
     LampsAt(&'static Code),
     Lamps(Lamps<'a>),
+    /// Leads a phone to where people choose a photo.
+    PhotoAt(&'static Code),
+    Photo(Photo),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -433,6 +436,40 @@ impl Power {
     }
 }
 
+/// For behind a clock.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Photo {
+    pub picture: &'static gfx::Photo,
+    /// The color of a clock that goes with it.
+    pub ink: u16,
+}
+
+/// What the clock looks like while nothing plays; see `faces`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Watch {
+    Quarters,
+    Track,
+    Sunburst,
+    Contour,
+    /// Over one they chose.
+    Photo,
+}
+
+impl Watch {
+    pub const ALL: [Watch; 5] = [Watch::Quarters, Watch::Track, Watch::Sunburst, Watch::Contour, Watch::Photo];
+
+    /// On screen, and where it's kept.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Watch::Quarters => "Quarters",
+            Watch::Track => "Track",
+            Watch::Sunburst => "Sunburst",
+            Watch::Contour => "Contour",
+            Watch::Photo => "Photo",
+        }
+    }
+}
+
 /// How they like it, and what they used last.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Preferences {
@@ -440,6 +477,7 @@ pub struct Preferences {
     pub light: u8,
     /// Things change place at once instead of moving there.
     pub calm: bool,
+    pub watch: Watch,
     /// Whose music was on.
     pub app: Option<Module>,
     pub station: u8,
@@ -449,5 +487,5 @@ pub struct Preferences {
 }
 
 impl Preferences {
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, app: None, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, app: None, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
 }

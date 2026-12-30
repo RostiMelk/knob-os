@@ -5,7 +5,7 @@ use common::Notes;
 use house::preferences::{read, save};
 use house::{Key, Memory};
 use shell::alarms::{Alarm, Days};
-use shell::{Module, Preferences};
+use shell::{Module, Preferences, Watch};
 use shell::assets::STATIONS;
 
 #[test]
@@ -13,7 +13,7 @@ fn what_they_like_outlives_a_restart() {
     let memory = Notes::default();
     assert_eq!(read(&memory, STATIONS), Preferences::DEFAULT);
     let alarms = [Some(Alarm { minute: 0, days: Days::ONCE, on: false }), Some(Alarm { minute: 1435, days: Days::WEEKENDS, on: true }), None, None];
-    let theirs = Preferences { light: 35, calm: true, app: Some(Module::Spotify), station: 7, minutes: 12, alarms };
+    let theirs = Preferences { light: 35, calm: true, watch: Watch::Contour, app: Some(Module::Spotify), station: 7, minutes: 12, alarms };
     save(&memory, theirs, STATIONS);
     assert_eq!(read(&memory, STATIONS), theirs);
 }

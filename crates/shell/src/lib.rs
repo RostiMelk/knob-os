@@ -22,6 +22,7 @@ pub mod assets;
 mod color;
 mod drawer;
 mod host;
+mod faces;
 mod idle;
 pub mod knob;
 mod launcher;

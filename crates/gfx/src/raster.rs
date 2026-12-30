@@ -9,14 +9,37 @@ use crate::effects::Effects;
 use crate::kernels::blend_color;
 use crate::list::{Cmd, List, Shape};
 use crate::shape::squircle::Source;
+use crate::shape::shade::Faded;
 use crate::shape::swarm::Dots;
-use crate::shape::{arc, bar, code, round, sky, squircle, swarm, text};
+use crate::shape::{arc, bar, code, dial, mark, photo, round, shade, sky, squircle, swarm, text};
 use crate::tile::Target;
+
+/// What every tile needs, worked out once for each frame.
+pub struct Ready {
+    dots: Dots,
+    faded: Faded,
+}
+
+impl Ready {
+    pub const fn new() -> Ready {
+        Ready { dots: Dots::new(), faded: Faded::new() }
+    }
+
+    pub fn place(&mut self, cmds: &[Cmd]) {
+        for c in cmds {
+            match &c.shape {
+                Shape::Swarm(s) => self.dots.place(s),
+                Shape::Shade { shade, over: Some(over), .. } if c.alpha < 32 => self.faded.place(shade.metal, *over, c.alpha as u32),
+                _ => {}
+            }
+        }
+    }
+}
 
 /// Without `fx`, glass is left out: it isn't seen through other glass.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&Effects>) {
+pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], ready: &Ready, fx: Option<&Effects>) {
     // Whatever an opaque thing fully covers needs no drawing.
     let first = cmds.iter().rposition(|c| hides(c, t.rect)).unwrap_or(0);
     if first == 0 && !cmds.first().is_some_and(|c| hides(c, t.rect)) {
@@ -41,16 +64,20 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&
             Shape::Squircle { cx, cy, size } => squircle::draw(t, area, cx, cy, size, c.color, a),
             Shape::Shine { cx, cy, size, shine } => squircle::shine(t, area, cx, cy, size, shine, a),
             Shape::Sky { sky, over, part } => sky::draw(t, area, &sky, (over, part as i32), a),
+            Shape::Shade { shade, at, r, over } => shade::draw(t, area, &shade, at, r, over, a, &ready.faded),
+            Shape::Mark { x, y, zoom, width, mark } => mark::draw(t, area, &mark, x, y, zoom, width, c.color, a),
+            Shape::Dial { at, zoom, dial } => dial::draw(t, area, &dial, at, zoom, c.color, a),
             Shape::Bar(bar) => bar::draw(t, area, &bar, c.color, a),
             Shape::Picture { x, y, image } => squircle::picture(t, area, x, y, image, a),
-            Shape::Scaled { cx, cy, size, image } => squircle::scaled(t, area, cx, cy, size, &Source::Image(image), a),
-            Shape::SmallSky { cx, cy, size, sky } => squircle::scaled(t, area, cx, cy, size, &Source::Sky(sky), a),
+            Shape::Scaled { cx, cy, size, image } => squircle::scaled(t, area, cx, cy, size, &Source::Image(image), None, a),
+            Shape::SmallSky { cx, cy, size, sky } => squircle::scaled(t, area, cx, cy, size, &Source::Sky(sky), None, a),
+            Shape::Photo { cx, cy, size, photo, front } => photo::draw(t, area, cx, cy, size, photo, front, a),
             Shape::Text { x, y, words } => text::draw(t, area, words.font, x, y, list.text(words), c.color, a),
             Shape::SmallText { x, y, zoom, words } => {
                 text::small(t, area, words.font, x, y, zoom, list.text(words), c.color, a)
             },
             Shape::Arc { arc, at } => arc::draw(t, area, &arc, at, c.color, a),
-            Shape::Swarm(_) => swarm::draw(t, area, dots, c.color, a),
+            Shape::Swarm(_) => swarm::draw(t, area, &ready.dots, c.color, a),
             Shape::Code { x, y, dot, code } => code::draw(t, area, x, y, dot, code, c.color, a),
             Shape::Frost { rect, radius } => fx.into_iter().for_each(|fx| fx.draw_frost(t, area, rect, radius)),
             Shape::Rim(_) => fx.into_iter().for_each(|fx| fx.draw_rim(t)),
@@ -62,7 +89,8 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn hides(c: &Cmd, tile: Rect) -> bool {
     let inside = match c.shape {
-        Shape::Fill { .. } | Shape::Sky { .. } => Rect::SCREEN,
+        Shape::Fill { .. } | Shape::Sky { .. } | Shape::Shade { r: None, .. } => Rect::SCREEN,
+        Shape::Photo { size: photo::WHOLE, front: false, .. } => Rect::SCREEN,
         Shape::Round { rect, radius } | Shape::Frost { rect, radius } => {
             let across = Rect { y0: rect.y0 + radius, y1: rect.y1 - radius, ..rect };
             if across.contains(tile) { across } else { Rect { x0: rect.x0 + radius, x1: rect.x1 - radius, ..rect } }
@@ -71,5 +99,6 @@ fn hides(c: &Cmd, tile: Rect) -> bool {
         _ => return false,
     };
     // Its bounds can be smaller, where a layer was cut off.
-    c.alpha == 32 && inside.contains(tile) && c.bounds.contains(tile)
+    let whole = c.alpha == 32 || matches!(c.shape, Shape::Shade { over: Some(_), .. });
+    whole && inside.contains(tile) && c.bounds.contains(tile)
 }

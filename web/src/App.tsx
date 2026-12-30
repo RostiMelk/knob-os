@@ -261,7 +261,9 @@ function AppRow({ app, chosen, choose, more }: RowProps) {
         <div className="swap" aria-live="polite">
           <p className="app-about" data-away={fix !== undefined}>
             {app.about}
-            {uses.length > 0 && ` Uses ${inWords.format(uses)}.`}
+            {app.pretends
+              ? " Not ready yet, so you can only try it here."
+              : uses.length > 0 && ` Uses ${inWords.format(uses)}.`}
           </p>
           {fallback && (
             <div data-away={fix === undefined}>

@@ -16,8 +16,9 @@ pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, 
     }
     let ink = Ink::new(color, a);
     let alphas = core::array::from_fn(|level| ink.alpha(level as u32));
-    // Glyph pixels per screen pixel, 16.16.
-    let step = (1 << 24) / zoom;
+    // Glyph pixels per screen pixel, 16.16. A multiple of 16, for `origin` to
+    // come out the same wherever a tile starts.
+    let step = (1 << 20) / zoom << 4;
     let mut pen = 0;
     for ch in s.chars() {
         let g = font.glyph(ch);
@@ -36,31 +37,53 @@ pub fn small(t: &mut Target, area: Rect, font: Font, x: i32, y: i32, zoom: i32, 
         // pixel's middle.
         let origin = |p: i32, at: i32| (p * 16 + 8 - at) * (step >> 4) - 32768;
         // One row of the glyph in between two, with nothing on either side.
-        let mut row = [0u8; 256 + 4];
-        let from = origin(x0, gx) + (2 << 16);
+        let mut row = Row([0; 256 + 8]);
+        let from = origin(x0, gx) + (LEAD << 16);
         for row_y in y0.max(area.y0)..y1.min(area.y1) {
             let v = origin(row_y, gy);
             let (vi, vf) = (v >> 16, v >> 12 & 15);
-            for (at, part) in [(vi, 16 - vf), (vi + 1, vf)] {
-                let line = if (0..h).contains(&at) { &bytes[at as usize * pitch..][..pitch] } else { &[][..] };
-                let cells = row[2..2 + 2 * pitch].as_chunks_mut::<2>().0;
-                if at == vi {
-                    cells.as_flattened_mut().fill(0);
-                }
-                for (cell, two) in cells.iter_mut().zip(line) {
-                    cell[0] += (two & 15) * part as u8;
-                    cell[1] += (two >> 4) * part as u8;
-                }
-            }
-            // An odd width leaves half a byte over.
-            row[2 + w as usize] = 0;
+            let line = |at: i32| if (0..h).contains(&at) { &bytes[at as usize * pitch..][..pitch] } else { &NOTHING[..pitch] };
+            between(&mut row, line(vi), line(vi + 1), vf as u32);
+            // Not every width is whole bytes, let alone four pixels at a time.
+            row.0[LEAD as usize + w as usize..][..4].fill(0);
+            let row = &row.0;
             let out = t.row(row_y, x0, x1);
             if w >= LARGE {
-                shrink_large(out, &row, from, step, color, a, &alphas);
+                shrink_large(out, row, from, step, color, a, &alphas);
             } else {
-                shrink(out, &row, from, step, spread(color), &alphas);
+                shrink(out, row, from, step, spread(color), &alphas);
             }
         }
+    }
+}
+
+/// Where a character starts in a row.
+const LEAD: i32 = 4;
+static NOTHING: [u8; 128] = [0; 128];
+
+/// Four at a time are one word.
+#[repr(align(4))]
+struct Row([u8; 256 + 8]);
+
+/// Every pixel in 1/16 of its level, `part` of 16 on the way from one line to
+/// the next.
+#[inline(always)]
+fn between(row: &mut Row, line: &[u8], next: &[u8], part: u32) {
+    // From half a byte each to a whole one.
+    let mix = |[a, b]: [u8; 2], [c, d]: [u8; 2]| {
+        let spread = |a: u8, b: u8| {
+            let v = a as u32 | (b as u32) << 16;
+            (v | v << 4) & 0x0f0f_0f0f
+        };
+        (spread(a, b) * (16 - part) + spread(c, d) * part).to_le_bytes()
+    };
+    let ((twos, odd), (below, odd_below)) = (line.as_chunks(), next.as_chunks());
+    let four = row.0[LEAD as usize..].as_chunks_mut().0;
+    for ((four, a), b) in four.iter_mut().zip(twos).zip(below) {
+        *four = mix(*a, *b);
+    }
+    if let ([a], [b]) = (odd, odd_below) {
+        four[twos.len()] = mix([*a, 0], [*b, 0]);
     }
 }
 
@@ -71,7 +94,7 @@ const LARGE: i32 = 40;
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn shrink_large(
-    out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, color: u16, a: u32, alphas: &[u32; 16],
+    out: &mut [u16], row: &[u8; 256 + 8], mut u: i32, step: i32, color: u16, a: u32, alphas: &[u32; 16],
 ) {
     const FULL: u8 = 15 * 16;
     let mut n = 0;
@@ -94,7 +117,7 @@ fn shrink_large(
 /// By itself, so that it all fits in registers.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-fn shrink(out: &mut [u16], row: &[u8; 256 + 4], mut u: i32, step: i32, ink: u32, alphas: &[u32; 16]) {
+fn shrink(out: &mut [u16], row: &[u8; 256 + 8], mut u: i32, step: i32, ink: u32, alphas: &[u32; 16]) {
     for p in out {
         // At most a pixel outside the glyph, which is empty.
         let i = (u >> 16) as usize & 255;

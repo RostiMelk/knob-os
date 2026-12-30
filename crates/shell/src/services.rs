@@ -204,6 +204,7 @@ pub struct Services {
     pub clock: Option<Clock>,
     told_at: u32,
     pub weather: Option<Weather>,
+    pub photo: Option<Photo>,
     /// What its picture looks like from afar.
     pub shade: u16,
     pub queue: Queue,
@@ -244,6 +245,7 @@ impl Services {
             clock: None,
             told_at: 0,
             weather: None,
+            photo: None,
             shade: PLAIN,
             queue: Queue::EMPTY,
             go: None,
@@ -377,6 +379,7 @@ impl Services {
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
             Event::Time(clock) => (self.clock, self.told_at) = (Some(clock), now),
             Event::Weather(None) => self.weather = None,
+            Event::Photo(photo) => self.photo = Some(photo),
             Event::Queue { at, of } => {
                 if of != self.queue.of {
                     self.queue.count = 0;
@@ -415,7 +418,7 @@ impl Services {
             Event::StopsAt(_) | Event::Stops(_) | Event::Leaving(..) => {}
             Event::LampsAt(_) | Event::Lamps(_) => {}
             Event::Shows(_) | Event::ShowCover(..) | Event::Episodes(..) => {}
-            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) => {}
+            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) | Event::PhotoAt(_) => {}
         }
     }
 

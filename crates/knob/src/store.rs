@@ -6,11 +6,13 @@
 
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
+use embassy_time::Timer;
 use embedded_storage::nor_flash::{ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash};
 use esp_hal::flash::Flash;
 use esp_hal::peripherals::FLASH;
@@ -20,6 +22,7 @@ use esp_nvs::platform::Crc;
 use esp_nvs::{Get, Nvs};
 use esp_println::println;
 use house::memory::{Network, learn};
+use house::photo::Album;
 use house::{Key, Memory};
 use shell::assets::STATIONS as USUAL;
 use shell::{Modules, Station, stations};
@@ -32,6 +35,10 @@ const OURS: (usize, usize) = (0xff_0000, 0x1_0000);
 const CHOSEN: u32 = 0xfe_f000;
 /// And its list of radio stations, if it made one: see `shell::stations`.
 const STATIONS: u32 = 0xf0_0000;
+/// The photo behind the clock: how long it is, and a sum to check it by, in the
+/// first 16 bytes. The radio has nothing there, and neither do the stations.
+const PHOTO: u32 = 0xfc_0000;
+const PHOTO_ROOM: u32 = 0x2_0000;
 /// What people type there for each app, in the manifests' own words.
 const TYPED: [(&str, Key); 2] = [("spotify.client_id", Key::SpotifyApp), ("assistant.api_key", Key::Openai)];
 const SPACE: esp_nvs::Key = named("knob");
@@ -61,7 +68,8 @@ impl Chosen {
 
 /// How `esp_nvs` gets at the flash. The chip only copies whole words to and
 /// from its own memory.
-pub struct Chip(Flash<'static, Blocking>);
+#[derive(Clone)]
+pub struct Chip(Rc<RefCell<Flash<'static, Blocking>>>);
 
 #[derive(Debug)]
 pub struct Refused;
@@ -83,7 +91,7 @@ impl ReadNorFlash for Chip {
         let mut words = [0u32; 64];
         for (i, some) in bytes.chunks_mut(256).enumerate() {
             let words = &mut words[..some.len().div_ceil(4)];
-            self.0.read(offset + i as u32 * 256, words).map_err(|_| Refused)?;
+            self.0.borrow_mut().read(offset + i as u32 * 256, words).map_err(|_| Refused)?;
             for (to, word) in some.chunks_mut(4).zip(words) {
                 to.copy_from_slice(&word.to_le_bytes()[..to.len()]);
             }
@@ -92,8 +100,13 @@ impl ReadNorFlash for Chip {
     }
 
     fn capacity(&self) -> usize {
-        self.0.capacity()
+        self.0.borrow().capacity()
     }
+}
+
+/// Where it may write.
+fn ours(from: u32, to: u32) -> bool {
+    from as usize >= OURS.0 || from >= PHOTO && to <= PHOTO + PHOTO_ROOM
 }
 
 impl NorFlash for Chip {
@@ -101,15 +114,15 @@ impl NorFlash for Chip {
     const ERASE_SIZE: usize = 4096;
 
     fn erase(&mut self, from: u32, to: u32) -> Result<(), Refused> {
-        if (from as usize) < OURS.0 {
+        if !ours(from, to) {
             return Err(Refused);
         }
         // SAFETY: nothing runs from there or is mapped there.
-        unsafe { self.0.erase(from, to) }.map_err(|_| Refused)
+        unsafe { self.0.borrow_mut().erase(from, to) }.map_err(|_| Refused)
     }
 
     fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Refused> {
-        if (offset as usize) < OURS.0 {
+        if !ours(offset, offset + bytes.len() as u32) {
             return Err(Refused);
         }
         let mut words = [0u32; 64];
@@ -118,7 +131,7 @@ impl NorFlash for Chip {
                 *word = u32::from_le_bytes(*from);
             }
             // SAFETY: as above.
-            unsafe { self.0.write(offset + i as u32 * 256, &words[..some.len() / 4]) }.map_err(|_| Refused)?;
+            unsafe { self.0.borrow_mut().write(offset + i as u32 * 256, &words[..some.len() / 4]) }.map_err(|_| Refused)?;
         }
         Ok(())
     }
@@ -146,20 +159,23 @@ fn stations(chip: &mut Chip) -> &'static [Station] {
 
 /// Saving stops both cores for as long as the flash is busy, up to 50 ms when
 /// it has to clean up. So it's for things that rarely change.
-pub struct Store(Option<RefCell<Nvs<Chip>>>);
+pub struct Store {
+    settings: Option<RefCell<Nvs<Chip>>>,
+    chip: Option<Chip>,
+}
 
 impl Store {
     pub fn open(flash: FLASH<'static>) -> (Store, Modules, &'static [Station]) {
         let Ok(flash) = Flash::new(flash, Default::default()) else {
-            return (Store(None), Chosen(String::new()).modules(), USUAL);
+            return (Store { settings: None, chip: None }, Chosen(String::new()).modules(), USUAL);
         };
-        let mut chip = Chip(flash);
+        let mut chip = Chip(Rc::new(RefCell::new(flash)));
         let chosen = Chosen::read(&mut chip);
         let stations = stations(&mut chip);
         let mut radio = vec![0; RADIO.1];
         let radio = chip.read(RADIO.0 as u32, &mut radio).is_ok().then_some(radio);
-        let nvs = Nvs::new(OURS.0, OURS.1, chip).inspect_err(|e| println!("no settings: {e:?}")).ok();
-        let store = Store(nvs.map(RefCell::new));
+        let nvs = Nvs::new(OURS.0, OURS.1, chip.clone()).inspect_err(|e| println!("no settings: {e:?}")).ok();
+        let store = Store { settings: nvs.map(RefCell::new), chip: Some(chip) };
         if let Some(radio) = radio
             && store.get(Key::Moved).is_none()
         {
@@ -199,7 +215,7 @@ impl Store {
 
 impl Memory for Store {
     fn get(&self, key: Key) -> Option<String> {
-        let bytes: Vec<u8> = self.0.as_ref()?.borrow_mut().get(&SPACE, &named(key.name())).ok()?;
+        let bytes: Vec<u8> = self.settings.as_ref()?.borrow_mut().get(&SPACE, &named(key.name())).ok()?;
         String::from_utf8(bytes).ok()
     }
 
@@ -207,9 +223,43 @@ impl Memory for Store {
         if self.get(key).as_deref() == Some(value) {
             return;
         }
-        let Some(nvs) = &self.0 else { return };
+        let Some(nvs) = &self.settings else { return };
         if let Err(e) = nvs.borrow_mut().set(&SPACE, &named(key.name()), value.as_bytes()) {
             println!("couldn't save {key:?}: {e:?}");
         }
+    }
+}
+
+impl Album for Store {
+    fn load(&self) -> Option<Vec<u8>> {
+        let mut chip = self.chip.clone()?;
+        let mut head = [0; 8];
+        chip.read(PHOTO, &mut head).ok()?;
+        let [length, sum] = *head.as_chunks::<4>().0 else { return None };
+        let length = Some(u32::from_le_bytes(length)).filter(|n| *n <= PHOTO_ROOM - 16)?;
+        let mut photo = vec![0; length as usize];
+        chip.read(PHOTO + 16, &mut photo).ok()?;
+        (Chip::crc32(0, &photo) == u32::from_le_bytes(sum)).then_some(photo)
+    }
+
+    async fn save(&self, photo: &[u8]) {
+        let Some(mut chip) = self.chip.clone().filter(|_| photo.len() as u32 <= PHOTO_ROOM - 16) else { return };
+        let mut padded = photo.to_vec();
+        padded.resize(photo.len().next_multiple_of(4), 0);
+        let end = PHOTO + 16 + padded.len() as u32;
+        for sector in (PHOTO..end).step_by(4096) {
+            if chip.erase(sector, sector + 4096).is_err() {
+                return;
+            }
+            // Nothing else runs meanwhile, so it takes turns.
+            Timer::after_millis(20).await;
+        }
+        for (at, some) in (PHOTO + 16..).step_by(1024).zip(padded.chunks(1024)) {
+            _ = chip.write(at, some);
+            Timer::after_millis(2).await;
+        }
+        // Last, or half of it would pass for all of it after a power cut.
+        let head = [(photo.len() as u32).to_le_bytes(), Chip::crc32(0, photo).to_le_bytes()];
+        _ = chip.write(PHOTO, head.as_flattened());
     }
 }

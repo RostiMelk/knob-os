@@ -112,7 +112,7 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - Departures asks [Entur](https://developer.entur.org) only while someone looks at it. A phone chooses the stops, on a page the knob serves at `/stops`; the phone searches for them itself.
 - Ambiance plays rain, waves, a stream, wind, a fireplace or brown noise. The knob makes them as it goes and serves them to the speaker as a WAV that's as long as someone chose, up to eight hours, and fades out by itself. That way nothing repeats, there's no gap, and it works without internet. It has to stay on Wi-Fi all night for it.
 - Lights talks to IKEA's older gateway, TRÅDFRI, over the home network (CoAP over DTLS). Someone types the code on the gateway's sticker on the knob's page `/lights`, once; the knob trades it for a key of its own and forgets it. HomeKit would reach more lamps, but a gateway that's in someone's Apple Home already doesn't let anyone else in. The newer DIRIGERA doesn't speak this.
-- Lamps that only differ by a number are one place to turn to, such as Spot 1 to 4. "All lights" leaves out everything on a plug, because the knob can't tell a lamp from a fridge there.
+- Lamps that only differ by a number are one place to turn to, such as Spot 1 to 4. "All lights" is all of them, and everything on a smart plug too.
 - The knob asks the lamps how they are every ten seconds while someone looks, and once a day otherwise, so the gateway doesn't forget it.
 - Podcasts shows the podcasts everyone who signed in follows on Spotify, the one with the newest episode first. An episode starts from the beginning: where someone was in it needs a permission that would make them sign in again.
 
@@ -189,6 +189,8 @@ The person this is for likes how the LVGL radio works day to day, so that's what
 
 - **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after 20 seconds without a touch, or a minute if something is paused. A running timer shows instead.
 - **The weather moves.** Two layers of clouds drift at their own speed, faster in more wind, in front of the sun or the moon. Stars twinkle, rain and snow fall, thunder flashes. With less motion in Settings it keeps still.
+- **There are five clocks**, chosen in Settings. Quarters is the one the radio has. Track, Sunburst and Contour take after Apple's faces, and Photo shows one of their own.
+- **A photo comes from a phone**, on the page `/photo`. What stands in front in it also stands in front of the clock, as on an iPhone. The phone works that out in its browser, with [Depth Anything V2](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache 2.0, about 24 MB to load); the photo itself only goes to the knob. Without internet the clock is just on top. The phone also picks a pale color for the clock out of the photo.
 - **It wakes** with a tap or three clicks of the knob. One click only nudges the numerals, so bumping it does nothing. A swipe sideways changes between clock and weather; up and down do what they always do.
 - **When something plays**, from the radio or from Spotify, it goes to that app. Nobody has to open the right one first. A TV doesn't count.
 - **The light** goes from 80% to 10% after 20 seconds, but not while a timer runs.

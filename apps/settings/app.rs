@@ -1,10 +1,11 @@
-use gfx::{List, W};
+use gfx::{Code, List, W, Zoom, rgb};
 
 use crate::anim::Step;
 use crate::app::{App, Stays};
-use crate::host::{Action, Haptic, Power, Preferences};
+use crate::faces::{self, Hours};
+use crate::host::{Action, Event, Haptic, Power, Preferences, Watch};
 use crate::services::{Place, Services};
-use crate::stage::{self, End, Row, Rows};
+use crate::stage::{self, Carousel, End, Row, Rows};
 use crate::text::Str;
 use crate::touch::Swipe;
 use crate::{VERSION, WHITE, assets};
@@ -20,6 +21,7 @@ enum Item {
     Wifi,
     Battery,
     Light,
+    Clock,
     Software,
     Speakers,
     Motion,
@@ -33,13 +35,17 @@ fn items(s: &Services) -> impl Iterator<Item = Item> {
         Speakers => s.has_rooms(),
         _ => true,
     };
-    [Wifi, Battery, Light, Software, Speakers, Motion].into_iter().filter(there)
+    [Wifi, Battery, Light, Clock, Software, Speakers, Motion].into_iter().filter(there)
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     List,
     Light,
+    /// What it looks like while nothing plays.
+    Clock,
+    /// For a phone to send a photo.
+    Scan,
     /// There's an update; it asks first.
     Offer,
     Update,
@@ -48,11 +54,25 @@ enum Page {
 pub struct AppMain {
     page: Page,
     rows: Rows,
+    /// The clocks to choose from. They go round.
+    clocks: Carousel,
+    hours: Hours,
+    code: Option<&'static Code>,
+}
+
+/// How wide the clock in the middle is, how high, and how far the next one.
+const CLOCK: f32 = 180.0;
+const CLOCK_Y: i32 = 134;
+const CLOCK_GAP: f32 = 182.0;
+const PAPER: stage::Paper = stage::Paper { card: rgb(0xdfe8f5), ink: rgb(0x13243d), around: rgb(0x0a0f18) };
+
+fn clock(i: i32) -> Watch {
+    Watch::ALL[i.rem_euclid(Watch::ALL.len() as i32) as usize]
 }
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, FIT) }
+        AppMain { page: Page::List, rows: Rows::new(102, FIT), clocks: Carousel::new(), hours: Hours::new(), code: None }
     }
 
     fn row(item: Item, s: &Services) -> Row<'static> {
@@ -77,6 +97,7 @@ impl AppMain {
                 _ => (assets::CHARGING, "Battery", Str::from("Plugged in")),
             },
             Item::Light => (assets::LIGHT, "Brightness", percent(s.preferences.light)),
+            Item::Clock => (assets::CLOCK, "Clock", Str::from(s.preferences.watch.name())),
             Item::Software if s.system.update.is_empty() => (assets::DOWNLOAD, "Software", Str::from(VERSION)),
             Item::Software => {
                 let update = || Str::from(s.system.update.as_str());
@@ -93,6 +114,11 @@ impl AppMain {
             Item::Wifi => s.go = Some(Place::Networks),
             Item::Speakers => s.go = Some(Place::Speakers),
             Item::Light => self.page = Page::Light,
+            Item::Clock => {
+                self.clocks.jump(s.preferences.watch as i32);
+                self.hours = Hours::new();
+                self.page = Page::Clock;
+            }
             Item::Motion => s.prefer(Preferences { calm: !s.preferences.calm, ..s.preferences }),
             Item::Software if s.system.progress.is_some() => self.page = Page::Update,
             Item::Software if !s.system.update.is_empty() => self.page = Page::Offer,
@@ -102,6 +128,18 @@ impl AppMain {
 }
 
 impl App for AppMain {
+    fn event(&mut self, e: &Event, s: &mut Services) {
+        match *e {
+            Event::PhotoAt(code) => self.code = Some(code),
+            // It's what they came for.
+            Event::Photo(_) if self.page == Page::Scan => {
+                s.prefer(Preferences { watch: Watch::Photo, ..s.preferences });
+                self.page = Page::Clock;
+            }
+            _ => {}
+        }
+    }
+
     fn enter(&mut self, _asked: bool, _s: &mut Services) {
         self.page = Page::List;
     }
@@ -116,7 +154,11 @@ impl App for AppMain {
                     s.act(Haptic::Tick);
                 }
             }
-            Page::Offer | Page::Update => {}
+            Page::Clock => {
+                self.clocks.by(by);
+                s.act(Haptic::Tick);
+            }
+            Page::Scan | Page::Offer | Page::Update => {}
         }
         true
     }
@@ -130,6 +172,21 @@ impl App for AppMain {
                 }
             }
             Page::Light => self.page = Page::List,
+            Page::Clock => {
+                let side = x - W / 2;
+                if side.abs() > CLOCK as i32 / 2 && y < CLOCK_Y + CLOCK as i32 / 2 {
+                    return self.clocks.by(side.signum());
+                }
+                let watch = clock(self.clocks.points_at());
+                self.page = match watch {
+                    Watch::Photo if s.photo.is_none() || s.preferences.watch == watch => Page::Scan,
+                    _ => {
+                        s.prefer(Preferences { watch, ..s.preferences });
+                        Page::List
+                    }
+                };
+            }
+            Page::Scan => self.page = Page::Clock,
             Page::Offer => match stage::on_button(x, y, &stage::ANSWERS) {
                 Some(stage::RIGHT) => {
                     s.system.progress = Some(0);
@@ -143,8 +200,27 @@ impl App for AppMain {
         }
     }
 
+    fn drag(&mut self, dx: i32, _s: &mut Services) -> bool {
+        if self.page == Page::Clock {
+            self.clocks.drag(dx, CLOCK_GAP);
+        }
+        self.page == Page::Clock
+    }
+
+    fn drop(&mut self, speed: f32, _s: &mut Services) {
+        self.clocks.drop(speed, CLOCK_GAP, 1.0);
+    }
+
     fn stays(&self, _s: &Services) -> Stays {
-        if self.page == Page::Update { Stays::On } else { Stays::Briefly }
+        match self.page {
+            Page::Update => Stays::On,
+            Page::Scan => Stays::Long,
+            _ => Stays::Briefly,
+        }
+    }
+
+    fn ground(&self, _s: &Services) -> Option<u16> {
+        (self.page == Page::Scan).then_some(PAPER.around)
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
@@ -152,8 +228,12 @@ impl App for AppMain {
     }
 
     fn swipe(&mut self, to: Swipe, _s: &mut Services) {
-        if matches!(self.page, Page::Offer | Page::Light) && to == Swipe::Right {
-            self.page = Page::List;
+        if to == Swipe::Right {
+            self.page = match self.page {
+                Page::Scan => Page::Clock,
+                Page::Offer | Page::Light => Page::List,
+                page => page,
+            };
         }
     }
 
@@ -178,8 +258,15 @@ impl App for AppMain {
         out
     }
 
-    fn tick(&mut self, by: Step, _s: &mut Services) -> bool {
-        self.rows.tick(by)
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
+        let mut busy = self.rows.tick(by);
+        if self.page == Page::Clock {
+            self.clocks.step(by);
+            self.hours.step(by, s.time().unwrap_or(0));
+            // Their hands move.
+            busy = true;
+        }
+        busy
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -194,6 +281,27 @@ impl App for AppMain {
                 big_percent(l, light);
                 stage::line(l, 231, assets::TEXT_16, "Brightness", WHITE, stage::QUIET);
             }
+            Page::Clock => {
+                for (i, _, x, size) in stage::places(self.clocks.at.at, CLOCK_GAP, CLOCK, 0.72) {
+                    let zoom = Zoom { size: size as i32 * 256 / W, x: (x * 16.0) as i32, y: CLOCK_Y * 16 };
+                    faces::draw_small(clock(i), l, s, &self.hours, zoom);
+                }
+                let now = clock(self.clocks.points_at());
+                let about = match (now, now == s.preferences.watch) {
+                    (Watch::Photo, _) if s.photo.is_none() => "Tap to add yours",
+                    (Watch::Photo, true) => "Tap for another one",
+                    (_, true) => "In use",
+                    _ => "Tap to use",
+                };
+                stage::caption(l, now.name(), about);
+            }
+            Page::Scan => match self.code {
+                Some(code) => {
+                    stage::code(l, code, PAPER);
+                    stage::code_caption(l, "Scan to add a photo", "From your phone");
+                }
+                None => stage::note(l, 158, "No network", ["Photos come over Wi-Fi", ""]),
+            },
             Page::Offer => {
                 stage::icon(l, W / 2, 84, assets::ICONS_38, assets::DOWNLOAD, WHITE, 32);
                 let mut title = Str::<32>::from("Version ");

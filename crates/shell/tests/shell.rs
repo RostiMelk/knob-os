@@ -2,11 +2,11 @@ use shell::alarms::{Alarm, Days};
 use shell::assets::STATIONS;
 use shell::gfx::list::{Cmd, Shape};
 use shell::gfx::sky::{ACROSS, Clouds, DOWN, Glow, Look};
-use shell::gfx::{Align, Code, Image, List, Rect, rgb};
+use shell::gfx::{Align, Code, Image, List, Photo, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
     Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
-    Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, View, Weather, first_song,
+    Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, View, Watch, Weather, first_song,
 };
 
 fn hash(words: &str) -> u32 {
@@ -1963,4 +1963,52 @@ fn they_keep_looking_at_the_same_lamp() {
     h.actions();
     h.tap();
     assert!(h.actions().contains(&Action::Lamp(2, Dim::To(0))));
+}
+
+fn preferred(h: &mut Hand) -> Option<Watch> {
+    std::iter::from_fn(|| h.shell.services.take_action()).filter_map(|a| if let Action::Prefer(p) = a { Some(p.watch) } else { None }).last()
+}
+
+#[test]
+fn the_clock_someone_chooses_is_the_one_that_comes_up() {
+    let mut h = Hand::new("radio");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.tap_on("Clock");
+    h.find("Quarters");
+    h.find("In use");
+    h.shell.input(Input::Turn(1));
+    h.wait(800);
+    h.find("Tap to use");
+    h.tap_at(180, 134);
+    assert_eq!(preferred(&mut h), Some(Watch::Track));
+    h.wait(60_000);
+    let mut l = Box::new(List::new());
+    h.shell.draw(&mut l);
+    assert!(l.cmds().iter().any(|c| matches!(c.shape, Shape::Dial { .. })));
+}
+
+#[test]
+fn a_photo_from_a_phone_becomes_the_clock() {
+    const PLAIN: Image = Image::new(1, 1, &[0]);
+    static PICTURE: Photo = Photo { full: PLAIN, half: PLAIN, front: None };
+    let photo = Event::Photo(shell::Photo { picture: &PICTURE, ink: 0xffff });
+    let mut h = Hand::new("radio");
+    h.shell.event(Event::PhotoAt(&CODE));
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.tap_on("Clock");
+    h.shell.input(Input::Turn(-1));
+    h.wait(800);
+    h.find("Tap to add yours");
+    h.tap_at(180, 134);
+    assert_eq!(preferred(&mut h), None, "there's nothing to show yet");
+    // Long enough to look for one.
+    h.wait(60_000);
+    h.find("Scan to add a photo");
+    h.shell.event(photo);
+    h.wait(300);
+    assert_eq!(preferred(&mut h), Some(Watch::Photo));
+    h.find("Tap for another one");
 }

@@ -10,6 +10,7 @@ use house::boxed::boxed;
 use house::chime;
 use house::departures::{self, Board};
 use house::lights::{self, Door};
+use house::photo::{self, Studio};
 use house::pages::{Reply, Request, answer};
 use house::sounds::Piece;
 use house::spotify::Desk;
@@ -24,6 +25,7 @@ pub struct Pages {
     pub spotify: &'static Desk,
     pub stops: &'static Board,
     pub lights: &'static Door,
+    pub photo: &'static Studio,
 }
 
 pub fn start(spawner: Spawner, stack: Stack<'static>, pages: Pages) {
@@ -38,6 +40,7 @@ async fn serve(stack: Stack<'static>, pages: Pages) {
         _ if ask.path == chime::PATH => Reply::Chime,
         _ if ask.path == departures::PAGE => pages.stops.answer(ask),
         _ if ask.path == lights::PAGE => pages.lights.answer(ask),
+        _ if ask.path == photo::PAGE => pages.photo.answer(ask),
         _ if let Some(piece) = Piece::parse(ask.path) => Reply::Sound(piece, ask.from.min(piece.length() - 1)),
         Some(us) => pages.spotify.answer(ask, us.address.address()),
         None => Reply::Unknown,

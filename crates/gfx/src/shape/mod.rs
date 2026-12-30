@@ -3,7 +3,11 @@
 pub mod arc;
 pub mod bar;
 pub mod code;
+pub mod dial;
+pub mod mark;
+pub mod photo;
 pub mod round;
+pub mod shade;
 pub mod sky;
 pub mod squircle;
 pub mod swarm;

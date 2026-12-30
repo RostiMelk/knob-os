@@ -5,10 +5,10 @@
 use shell::assets::LIKED_SONGS;
 use shell::knob::Host;
 use shell::gfx::sky::{Clouds, Glow, Look};
-use shell::gfx::{Code, Image, pixels};
+use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Shell,
     Show, Sky, Source, State, THUMB, TILE, Weather, first_song,
 };
 
@@ -165,6 +165,12 @@ static NIGHT: Look = sky::look(Sky::SnowShowers, true, 14, [&NIGHT_CLOUDS[0], &N
 static COVERS: &[u16] = pixels!("../baked/covers.565");
 static THUMBS: &[u16] = pixels!("../baked/thumbs.565");
 static SHOW_COVERS: &[u16] = pixels!("../baked/shows.565");
+/// From `assets/photos`.
+static PHOTO: gfx::Photo = gfx::Photo {
+    full: Image::new(W as u16, H as u16, pixels!("../baked/photo.565")),
+    half: Image::new(W as u16 / 2, H as u16 / 2, pixels!("../baked/small_photo.565")),
+    front: Some(gfx::photo::Front::new(include_bytes!("../baked/photo.front"))),
+};
 static FACE: &[u16] = pixels!("../baked/face.565");
 static SMALL_FACE: &[u16] = pixels!("../baked/small_face.565");
 
@@ -579,6 +585,10 @@ impl Host for Home {
             shell.event(Event::SignIn(&CODE));
             shell.event(Event::StopsAt(&CODE));
             shell.event(Event::LampsAt(&CODE));
+            shell.event(Event::PhotoAt(&CODE));
+            if self.data != Data::Stranger {
+                shell.event(Event::Photo(Photo { picture: &PHOTO, ink: rgb(0xffdccc) }));
+            }
             match self.data {
                 Data::Normal => shell.event(Event::Stops(&["Frydenlund", "Nationaltheatret"])),
                 Data::Crowded => shell.event(Event::Stops(&["Oslo lufthavn Gardermoen bussterminal", "Jernbanetorget", "Majorstuen", "Stavanger S"])),

@@ -17,6 +17,8 @@ const HEAD: &str = include_str!("../baked/head.html");
 
 /// Browsers say a lot about themselves.
 const MOST: usize = 4096;
+/// Of what they send after that.
+const MOST_SENT: usize = crate::photo::MOST;
 
 pub struct Request<'a> {
     pub method: &'a str,
@@ -24,6 +26,8 @@ pub struct Request<'a> {
     /// What's after the `?`.
     pub query: &'a str,
     pub body: &'a str,
+    /// The same, if it isn't text.
+    pub bytes: &'a [u8],
     /// The byte they want it from. Speakers ask for the rest of a file.
     pub from: usize,
 }
@@ -140,16 +144,20 @@ async fn read<'a, T: Read>(io: &mut T, buf: &'a mut Vec<u8>) -> Result<Option<Re
     let length = header("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
     // `bytes=1000-`
     let from = header("range").and_then(|v| v.strip_prefix("bytes=")?.split('-').next()?.parse().ok()).unwrap_or(0);
-    let end = head.saturating_add(length).min(buf.len());
+    let end = head + length.min(MOST_SENT);
+    if end > buf.len() {
+        buf.resize(end, 0);
+    }
     while n < end {
         match io.read(&mut buf[n..end]).await? {
             0 => return Ok(None),
             more => n += more,
         }
     }
-    let text = core::str::from_utf8(&buf[..end]).unwrap_or("");
+    let (head, bytes) = buf[..end].split_at(head);
+    let text = core::str::from_utf8(head).unwrap_or("");
     let mut words = text.split(' ');
     let (method, path) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
-    Ok(Some(Request { method, path, query, body: text.get(head..).unwrap_or(""), from }))
+    Ok(Some(Request { method, path, query, body: core::str::from_utf8(bytes).unwrap_or(""), bytes, from }))
 }

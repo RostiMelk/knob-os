@@ -8,6 +8,10 @@ use crate::rim::Rim;
 use crate::shape::arc::Arc;
 use crate::shape::bar::Bar;
 use crate::shape::code::{self, Code};
+use crate::shape::dial::Dial;
+use crate::shape::mark::Mark;
+use crate::shape::photo::Photo;
+use crate::shape::shade::Shade;
 use crate::shape::sky::Sky;
 use crate::shape::squircle::{self, Shine};
 use crate::shape::swarm::Swarm;
@@ -67,8 +71,16 @@ pub enum Shape {
     /// entirely.
     Sky { sky: Sky, over: u16, part: u8 },
     SmallSky { cx: i32, cy: i32, size: i32, sky: Sky },
+    /// All of the screen or, in 1/16 px, a disc of `r` around `at`. It fades from
+    /// the color it's over, if that's all there is.
+    Shade { shade: Shade, at: (i32, i32), r: Option<i32>, over: Option<u16> },
+    /// All in 1/16 px, but `zoom` in 1/256. The width is before that.
+    Mark { x: i32, y: i32, zoom: i32, width: i32, mark: Mark },
+    Dial { at: (i32, i32), zoom: i32, dial: Dial },
     /// Drawn 1:1, cut to a squircle.
     Picture { x: i32, y: i32, image: Image },
+    /// As wide as `size`, all in 1/16 px. If `front`, just that part of it.
+    Photo { cx: i32, cy: i32, size: i32, photo: &'static Photo, front: bool },
     /// The same at any size, in 1/16 px.
     Scaled { cx: i32, cy: i32, size: i32, image: Image },
     Text { x: i32, y: i32, words: Words },
@@ -182,6 +194,16 @@ impl List {
         self.zoom = Zoom::NONE;
     }
 
+    /// Draws a layer smaller, within the size this one has.
+    pub fn zoomed(&mut self, zoom: Zoom, draw: impl FnOnce(&mut List)) {
+        let (outer, offset) = (self.zoom, self.offset);
+        let (x, y) = self.place(zoom.x, zoom.y);
+        self.zoom = Zoom { size: outer.size * zoom.size >> 8, x, y };
+        self.offset = (0, 0);
+        draw(self);
+        (self.zoom, self.offset) = (outer, offset);
+    }
+
     pub fn cmds(&self) -> &[Cmd] {
         &self.cmds[..self.len]
     }
@@ -245,15 +267,23 @@ impl List {
         self.push(Shape::Scaled { cx, cy, size, image }, 0, alpha, squircle::bounds(cx, cy, size));
     }
 
+    /// All over the screen, wherever a layer goes. What's in its front comes
+    /// back over what was drawn since if it's asked for again.
+    pub fn photo(&mut self, photo: &'static Photo, front: bool, alpha: u32) {
+        let Zoom { x: cx, y: cy, size } = self.zoom;
+        let size = W * size >> 4;
+        let bounds = match photo.front {
+            _ if !front => squircle::bounds(cx, cy, size),
+            Some(front) => self.zoom.rect(front.bounds).grow(1),
+            None => return,
+        };
+        self.push(Shape::Photo { cx, cy, size, photo, front }, 0, alpha, bounds);
+    }
+
     pub fn sky(&mut self, sky: Sky, alpha: u32) {
         if self.zoom == Zoom::NONE {
-            // That color is often all there is under it, and then it takes no
-            // blending.
-            let over = match self.cmds() {
-                [c] if c.shape == (Shape::Fill { rect: Rect::SCREEN }) && c.alpha == 32 => Some(c.color),
-                _ => None,
-            };
-            let Some(over) = over else {
+            // Then it takes no blending.
+            let Some(over) = self.plain() else {
                 return self.push(Shape::Sky { sky, over: 0, part: 32 }, 0, alpha, Rect::SCREEN);
             };
             let part = ((alpha.min(32) * self.alpha as u32 + 16) / 32) as u8;
@@ -268,6 +298,42 @@ impl List {
         let Zoom { x: cx, y: cy, size } = self.zoom;
         let size = W * size >> 4;
         self.push(Shape::SmallSky { cx, cy, size, sky }, 0, alpha, squircle::bounds(cx, cy, size));
+    }
+
+    /// The color that's all there is so far, if so.
+    fn plain(&self) -> Option<u16> {
+        match self.cmds() {
+            [c] if c.shape == (Shape::Fill { rect: Rect::SCREEN }) && c.alpha == 32 => Some(c.color),
+            _ => None,
+        }
+    }
+
+    /// Behind everything else, all over the screen.
+    pub fn shade(&mut self, shade: Shade, alpha: u32) {
+        if self.zoom == Zoom::NONE {
+            let over = self.plain();
+            if over.is_some() && alpha * self.alpha as u32 >= 32 {
+                self.len = 0;
+            }
+            return self.push(Shape::Shade { shade, at: (W * 8, H * 8), r: None, over }, 0, alpha, Rect::SCREEN);
+        }
+        let Zoom { x, y, size } = self.zoom;
+        let r = W * 8 * size >> 8;
+        self.push(Shape::Shade { shade, at: (x, y), r: Some(r), over: None }, 0, alpha, around(x, y, r));
+    }
+
+    /// `x` and `y` are where its box starts, and `width` that of its line in
+    /// 1/16 px.
+    pub fn mark(&mut self, x: i32, y: i32, mark: Mark, width: i32, color: u16, alpha: u32) {
+        let bounds = self.place_rect(Rect::sized(x, y, mark.w as i32, mark.h as i32));
+        let (x, y) = self.place(x * 16, y * 16);
+        self.push(Shape::Mark { x, y, zoom: self.zoom.size, width, mark }, color, alpha, bounds);
+    }
+
+    /// Around the middle of the screen. Layers don't move it.
+    pub fn dial(&mut self, dial: Dial, color: u16, alpha: u32) {
+        let Zoom { x, y, size } = self.zoom;
+        self.push(Shape::Dial { at: (x, y), zoom: size, dial }, color, alpha, around(x, y, W * 8 * size >> 8));
     }
 
     /// `from` and `to` are the middles of its round ends, in 1/16 px like the
@@ -371,6 +437,7 @@ impl List {
         let ground = match self.cmds().first() {
             Some(c) if c.shape == (Shape::Fill { rect: Rect::SCREEN }) => c.color,
             Some(Cmd { shape: Shape::Sky { sky, .. }, .. }) => sky.look.shade(),
+            Some(Cmd { shape: Shape::Shade { shade, .. }, .. }) => shade.metal.dark,
             _ => 0,
         };
         for c in &mut self.cmds[..self.len] {
@@ -391,6 +458,11 @@ impl List {
             self.glass = Some(Glass { at: self.len, waits });
         }
     }
+}
+
+/// The box around a circle, all in 1/16 px.
+fn around(x: i32, y: i32, r: i32) -> Rect {
+    Rect { x0: (x - r) >> 4, y0: (y - r) >> 4, x1: (x + r + 15) >> 4, y1: (y + r + 15) >> 4 }
 }
 
 /// On a real screen, something missing is better than nothing at all.

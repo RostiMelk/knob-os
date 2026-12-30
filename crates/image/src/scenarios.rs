@@ -351,6 +351,43 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(3000, PRESS), (3100, DRAG_LEFT), (3110, Up)],
         ..BASE
     },
+    // Chooses each clock in Settings, then leaves it alone until that comes up.
+    Scenario {
+        name: "clocks", app: Settings, ms: 4600, from: 300, shots: &[700, 1250, 1500, 1950, 2300, 2900, 4500],
+        input: &[(300, down(180, 262)), (360, Up), (1200, RIGHT), (1800, RIGHT), (2600, RIGHT), (3300, PRESS), (3440, DRAG_LEFT), (3450, Up), (4200, PRESS), (4260, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-track", app: Settings, leap: (1500, 20_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
+        input: &[(300, down(180, 262)), (360, Up), (500, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-sunburst", app: Settings, leap: (1500, 20_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
+        input: &[(300, down(180, 262)), (360, Up), (500, RIGHT), (520, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-contour", app: Settings, leap: (1500, 20_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3400, 3700, 4500],
+        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (520, LEFT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-photo", app: Settings, leap: (1500, 20_000), ms: 4600, from: 400, shots: &[1000, 1900, 2100, 3000, 4500],
+        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-photo-night", data: Data::Crowded, app: Settings, leap: (1500, 20_000), ms: 3000, from: 1500, shots: &[2900],
+        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
+        ..BASE
+    },
+    // Without one yet, there's a code to scan.
+    Scenario {
+        name: "photo", data: Data::Stranger, app: Settings, ms: 2600, from: 400, shots: &[1000, 1300, 2000],
+        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
+        ..BASE
+    },
     Scenario {
         name: "wifi", app: Settings, ms: 7600, from: 300, shots: &[250, 1000, 2700, 3300, 4200, 6000, 7500],
         input: &[(400, down(180, 102)), (460, Up), (3000, RIGHT), (3100, RIGHT), (3500, PRESS), (3560, Up)],

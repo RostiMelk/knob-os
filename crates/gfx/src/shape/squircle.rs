@@ -4,6 +4,7 @@
 use crate::{BAYER, H, Rect, W, rgb};
 use crate::kernels::{self, blend_color, blend_pixels, mix};
 use crate::list::Image;
+use crate::shape::photo::{Across, Front};
 use crate::shape::sky::{self, Sky};
 use crate::tile::Target;
 
@@ -246,10 +247,12 @@ impl Source {
     }
 }
 
-/// Bilinear, for pictures caught between sizes or between pixels.
+/// Bilinear, for pictures caught between sizes or between pixels. All of it, or
+/// what's in `front` in one that's like the screen.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
-pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &Source, a: u32) {
+#[allow(clippy::too_many_arguments)]
+pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &Source, front: Option<&Front>, a: u32) {
     const MAX: usize = 360;
     /// Copies of the outermost pixel on either side, for the blend to run
     /// into. Enough for shrinking to a sixth.
@@ -307,6 +310,15 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &S
         }
         let v = origin(cy, y).clamp(0, (h - 1) << 16);
         let (vi, vf) = (v >> 16, v as u32 >> 11 & 31);
+        let mut across = None;
+        if let Some(front) = front {
+            // Twice as fine in it as in a picture half as wide.
+            let fine = W / w;
+            across = Across::new(front, (v >> 16) * fine, (at(x0) + 32768) * fine, step * fine);
+            if across.is_none() {
+                continue;
+            }
+        }
         let span = lead + (x0 - area.x0) as usize..lead + (x1 - area.x0) as usize;
         if grows {
             for i in [vi, (vi + 1).min(h - 1)] {
@@ -325,6 +337,11 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &S
         }
 
         let dst = t.row(y, area.x0, area.x1);
+        if let Some(across) = across {
+            let (from, to) = ((x0 - area.x0) as usize, (x1 - area.x0) as usize);
+            across.put(&mut dst[from..to], &out.0[lead + from..lead + to], a);
+            continue;
+        }
         let (from, to) = reach.split(x0, x1, |x, cover| {
             let i = (x - area.x0) as usize;
             dst[i] = mix(dst[i], out.0[lead + i], cover * a >> 5);

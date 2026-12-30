@@ -3,7 +3,6 @@
 use crate::effects::Effects;
 use crate::list::{Cmd, List, Shape};
 use crate::shape::arc::Arc;
-use crate::shape::swarm::Dots;
 use crate::tile::Target;
 use crate::{H, Rect, W, kernels, raster, rim};
 
@@ -32,7 +31,7 @@ pub struct Engine {
     tiles: [Rect; MAX_TILES],
     tile_count: usize,
     effects: Effects,
-    dots: Dots,
+    ready: raster::Ready,
     /// The panel holds nothing we know about, so send everything.
     stale: bool,
 }
@@ -48,7 +47,7 @@ impl Engine {
             tiles: [Rect::EMPTY; MAX_TILES],
             tile_count: 0,
             effects: Effects::new(),
-            dots: Dots::new(),
+            ready: raster::Ready::new(),
             stale: true,
         }
     }
@@ -71,12 +70,8 @@ impl Engine {
             self.diff();
         }
         let (list, last) = (&self.lists[self.now], &self.lists[self.now ^ 1]);
-        for c in list.cmds() {
-            if let Shape::Swarm(s) = &c.shape {
-                self.dots.place(s);
-            }
-        }
-        let behind = |t: &mut Target, cmds: &[Cmd]| raster::draw(t, list, cmds, &self.dots, None);
+        self.ready.place(list.cmds());
+        let behind = |t: &mut Target, cmds: &[Cmd]| raster::draw(t, list, cmds, &self.ready, None);
         self.effects.plan(list, last, scratch, behind, |r| push(&mut self.rects, &mut self.rect_count, r));
         self.merge();
         self.cut();
@@ -91,7 +86,7 @@ impl Engine {
         let rect = self.tiles[i];
         let mut target = Target::new(px, rect);
         let list = &self.lists[self.now];
-        raster::draw(&mut target, list, list.cmds(), &self.dots, Some(&self.effects));
+        raster::draw(&mut target, list, list.cmds(), &self.ready, Some(&self.effects));
         kernels::swap_bytes(&mut px[..rect.area() as usize]);
         rect
     }

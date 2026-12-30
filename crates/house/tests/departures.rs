@@ -41,7 +41,7 @@ fn a_stop_nothing_leaves_from_is_not_the_same_as_no_answer() {
 #[test]
 fn a_phone_adds_and_removes_stops() {
     let board = Board::new();
-    let ask = |method, body: &str| board.answer(&Request { method, path: PAGE, query: "", body, from: 0 });
+    let ask = |method, body: &str| board.answer(&Request { method, path: PAGE, query: "", body, bytes: body.as_bytes(), from: 0 });
     let page = || match ask("GET", "") {
         Reply::Page(text) => text.into_owned(),
         other => panic!("{other:?}"),

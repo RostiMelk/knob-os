@@ -1,16 +1,15 @@
-//! What the knob shows while nothing plays: a clock and the weather, taking
-//! turns, or the timer for as long as one runs.
+//! What the knob shows while nothing plays: the clock of their choice and the
+//! weather, taking turns, or the timer for as long as one runs.
 //!
 //! One face leaves upward and the next rises from below, top to bottom like a
 //! wave, so that no place on the screen ever shows two of them.
 
-use gfx::mix;
-use gfx::{Align, H, List, Rect, W, rgb, trig};
+use gfx::{Align, H, List, W};
 
-use crate::alarms;
-use crate::anim::{Spring, Step, fade};
-use crate::assets::{self, DEGREES, ICONS_18, NUMERALS, SKY_26, TEXT_16, TEXT_22};
-use crate::host::{Sky, USUAL_DAY, Weather};
+use crate::anim::{Spring, Step};
+use crate::assets::{self, DEGREES, SKY_26, TEXT_16, TEXT_22};
+use crate::faces::{self, Hours, Palette, colors};
+use crate::host::{Sky, Watch, Weather};
 use crate::services::Services;
 use crate::stage::{self, PLAIN};
 use crate::text::Str;
@@ -49,97 +48,6 @@ const WAKE_MS: u32 = 900;
 
 const MID: i32 = W / 2;
 
-#[derive(Clone, Copy, PartialEq)]
-struct Palette {
-    sky: u16,
-    ink: u16,
-    hand: u16,
-}
-
-const fn palette(sky: u32, ink: u32, hand: u32) -> Palette {
-    Palette { sky: rgb(sky), ink: rgb(ink), hand: rgb(hand) }
-}
-
-const MORNING: Palette = palette(0xf0ae62, 0x2e1c0a, 0xffffff);
-const DAY: Palette = palette(0x58935f, 0x0a0a0a, 0xffffff);
-const EVENING: Palette = palette(0xd99a9e, 0x4a1e26, 0x5e1f2c);
-/// Dim on purpose: numbers this large still read, and the room stays dark.
-const NIGHT: Palette = palette(0x141a2c, 0x4e5b82, 0xaeb8d6);
-
-const HOUR: u16 = 60;
-
-/// `minute` is of the day, and so are when the sun rises and sets.
-fn colors(minute: u16, sun: Option<(u16, u16)>) -> Palette {
-    // Dark at bedtime, even in a summer when the sun stays up.
-    if !(5 * HOUR..23 * HOUR).contains(&minute) {
-        return NIGHT;
-    }
-    let (rise, set) = sun.unwrap_or(USUAL_DAY);
-    match minute {
-        m if m < rise || m >= set => NIGHT,
-        m if m < rise + 3 * HOUR => MORNING,
-        m if m + 2 * HOUR >= set => EVENING,
-        _ => DAY,
-    }
-}
-
-/// A numeral that gives a little when the knob turns, and springs back.
-#[derive(Clone, Copy)]
-struct Numeral {
-    /// Along the dial, clockwise, in px.
-    off: f32,
-    /// Px per ms.
-    speed: f32,
-    /// Where it's pushed to.
-    lean: f32,
-    /// On its way: how much, and in how many ms.
-    push: (f32, u32),
-    /// Keeps leaning for this long.
-    held: u32,
-}
-
-const STILL: Numeral = Numeral { off: 0.0, speed: 0.0, lean: 0.0, push: (0.0, 0), held: 0 };
-
-impl Numeral {
-    const MOST: f32 = 14.0;
-
-    fn step(&mut self, by: Step) -> bool {
-        const RATE: f32 = 0.0138;
-        const DAMPING: f32 = 0.28;
-        if by.calm {
-            *self = STILL;
-            return false;
-        }
-        if self.push.0 != 0.0 {
-            self.push.1 = self.push.1.saturating_sub(by.ms);
-            if self.push.1 == 0 {
-                self.lean = (self.lean + self.push.0).clamp(-Self::MOST, Self::MOST);
-                self.push.0 = 0.0;
-                self.held = 80;
-            }
-        }
-        let mut left = by.ms.min(40);
-        while left > 0 {
-            let part = left.min(4);
-            let dt = part as f32;
-            let pull = RATE * RATE * (self.lean - self.off) - 2.0 * DAMPING * RATE * self.speed;
-            self.speed += pull * dt;
-            self.off = (self.off + self.speed * dt).clamp(-Self::MOST, Self::MOST);
-            if self.held > 0 {
-                self.held = self.held.saturating_sub(part);
-            } else {
-                self.lean *= 1.0 - dt / 100.0;
-            }
-            left -= part;
-        }
-        let moving = self.push.0 != 0.0 || self.lean.abs() > 0.3 || self.off.abs() > 0.3 || self.speed.abs() > 0.005;
-        if !moving {
-            *self = STILL;
-        }
-        moving
-    }
-}
-
 pub struct Idle {
     face: Face,
     /// The one leaving.
@@ -151,8 +59,7 @@ pub struct Idle {
     /// They go up, or with a finger: -1 left, 1 right.
     side: i32,
     palette: (Palette, Palette, Spring),
-    /// 12, 3, 6 and 9.
-    numerals: [Numeral; 4],
+    hours: Hours,
     /// How far it's been turned, and when that started.
     turned: (i32, u32),
     /// What the hands point at, in ms since midnight.
@@ -169,8 +76,8 @@ impl Idle {
             left: 0.0,
             since: CHANGE_MS,
             side: 0,
-            palette: (DAY, DAY, Spring::new(1.0, 5.0)),
-            numerals: [STILL; 4],
+            palette: (faces::DAY, faces::DAY, Spring::new(1.0, 5.0)),
+            hours: Hours::new(),
             turned: (0, 0),
             time: 0,
             sky: 0,
@@ -203,7 +110,7 @@ impl Idle {
         }
         self.face = to;
         self.side = side;
-        self.numerals = [STILL; 4];
+        self.hours = Hours::new();
     }
 
     pub fn wake(&mut self) {
@@ -234,14 +141,7 @@ impl Idle {
             self.turned = (0, 0);
             return true;
         }
-        for (i, n) in self.numerals.iter_mut().enumerate() {
-            // One after another, the way it was turned.
-            let place = if by > 0 { i } else { 3 - i } as u32;
-            if n.push.0 == 0.0 {
-                n.push.1 = place * 45 + 1;
-            }
-            n.push.0 += 9.0 * by as f32;
-        }
+        self.hours.nudge(by);
         false
     }
 
@@ -266,7 +166,7 @@ impl Idle {
             };
             self.go(next, 0);
         }
-        let now = colors((time / 60_000) as u16, s.weather.and_then(|w| w.sun));
+        let now = colors(s.preferences.watch, (time / 60_000) as u16, s.weather.and_then(|w| w.sun));
         let (to, from, share) = &mut self.palette;
         if *to != now {
             *from = *to;
@@ -275,8 +175,9 @@ impl Idle {
             share.to = 1.0;
         }
         let mut busy = share.step(by) | (self.since < CHANGE_MS);
-        for n in &mut self.numerals {
-            busy |= n.step(by);
+        // Not before there's any of them to see.
+        if self.face == Face::Clock && self.since > ENTER_DELAY_MS as u32 {
+            busy |= self.hours.step(by, self.time);
         }
         let drifts = self.face == Face::Weather && !by.calm && s.weather.is_some_and(|w| w.look.is_some());
         if drifts && !covered {
@@ -324,8 +225,10 @@ impl Idle {
     /// `seen` of it shows. `timer` draws that.
     pub fn draw(&self, l: &mut List, s: &Services, seen: f32, mut timer: impl FnMut(&mut List)) {
         let was = if self.since < CHANGE_MS { self.was } else { Face::App };
-        // The sky goes under what leaves, as there's no seeing through it.
-        let faces = if self.face == Face::Weather { [self.face, was] } else { [was, self.face] };
+        // What fills the screen goes under what leaves, as there's no seeing
+        // through it.
+        let fills = self.face == Face::Weather || self.face == Face::Clock && matches!(s.preferences.watch, Watch::Sunburst | Watch::Photo);
+        let faces = if fills { [self.face, was] } else { [was, self.face] };
         for face in faces {
             let at = |l: &mut List, y: i32| {
                 let (part, shift) = self.seen(face, y);
@@ -334,7 +237,10 @@ impl Idle {
             };
             match face {
                 Face::App => {}
-                Face::Clock => self.draw_clock(l, s, at),
+                Face::Clock => {
+                    let (to, from, share) = &self.palette;
+                    faces::draw(s.preferences.watch, l, s, self.time, &self.hours, &from.toward(to, share.at), &at);
+                }
                 Face::Weather => {
                     if let Some(w) = &s.weather {
                         draw_weather(l, w, self.time, self.sky, at);
@@ -348,101 +254,6 @@ impl Idle {
         }
         l.alpha = 32;
         l.offset = (0, 0);
-    }
-
-    fn draw_clock(&self, l: &mut List, s: &Services, at: impl Fn(&mut List, i32)) {
-        let (to, from, share) = &self.palette;
-        let part = (share.at * 32.0) as u32;
-        let (ink, hand) = (mix(from.ink, to.ink, part), mix(from.hand, to.hand, part));
-        for (which, n) in self.numerals.iter().enumerate() {
-            draw_numeral(l, which, n.off as i32, ink, &at);
-        }
-        if let Some(c) = &s.clock {
-            const DAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
-            let mut date = Str::<12>::from(DAYS[c.weekday as usize % 7]);
-            date.push(" ");
-            date.number(c.day as u32);
-            // Between the 9 and the 6.
-            at(l, MID + 88);
-            l.text_at(MID - 88, MID + 88 - TEXT_16.line_height() / 2, Align::Center, TEXT_16, date.as_str(), ink, 32);
-        }
-        // To the right, below or above the 3.
-        let mut fact = |y: i32, icon: &str, text: &str| {
-            let x = MID + 88 - (24 + TEXT_16.measure(text)) / 2;
-            at(l, y);
-            l.text_at(x, y - ICONS_18.line_height() / 2, Align::Left, ICONS_18, icon, ink, 32);
-            l.text_at(x + 24, y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, text, ink, 32);
-        };
-        if let Some(left) = s.next_alarm().filter(|left| *left <= alarms::DAY) {
-            let mut text = Str::<8>::new();
-            text.hours(((self.time + left) % alarms::DAY / 60_000) as u16);
-            fact(MID + 88, assets::BELL, text.as_str());
-        }
-        if let Some(left) = s.system.power.low() {
-            let mut text = Str::<8>::new();
-            text.number(left as u32);
-            text.push("%");
-            fact(MID - 88, stage::battery(left), text.as_str());
-        }
-        at(l, MID);
-        // Whatever the hands move past is drawn again, so they only move once
-        // it shows.
-        let turn = |every: u32, step: u32| ((self.time % every) as f32 / every as f32 * 65536.0) as u32 / step * step;
-        let time = self.time / 33 * 33;
-        let second = ((time % 60_000) as f32 / 60_000.0 * 65536.0) as u16;
-        for (turn, long) in [(turn(12 * 3_600_000, 16), 94), (turn(3_600_000, 16), 156)] {
-            draw_line(l, turn as u16, 0, 22, 3 * 16, hand);
-            draw_line(l, turn as u16, 22, long, 11 * 16, hand);
-        }
-        draw_line(l, second, -26, 162, 35, hand);
-        l.round(Rect::sized(MID - 6, MID - 6, 12, 12), 6, hand, 32);
-        l.round(Rect::sized(MID - 2, MID - 2, 4, 4), 2, fade(from.sky, to.sky, share.at), 32);
-    }
-}
-
-/// Part of a hand, round ends and all, between two distances from the middle.
-fn draw_line(l: &mut List, turn: u16, from: i32, to: i32, width: i32, color: u16) {
-    let (dx, dy) = trig::direction(turn);
-    let at = |r: i32| (MID * 16 + (dx * r >> 14), MID * 16 + (dy * r >> 14));
-    l.bar(at(from * 16 + width / 2), at(to * 16 - width / 2), width, color, 32);
-}
-
-/// How far the ink of each is from the edge it stands at, for all of them to
-/// come equally close to the round glass.
-const EDGES: [i32; 4] = [19, 17, 13, 16];
-
-fn draw_numeral(l: &mut List, which: usize, off: i32, ink: u16, at: &impl Fn(&mut List, i32)) {
-    let (first, box_) = {
-        let of = |c| NUMERALS.ink(c);
-        match which {
-            0 => {
-                let (one, two) = (of('1'), of('2'));
-                // Set tight, as large type should be.
-                let step = NUMERALS.measure("1") - 8;
-                (Some(step), one.union(two.shift(step, 0)))
-            }
-            1 => (None, of('3')),
-            2 => (None, of('6')),
-            _ => (None, of('9')),
-        }
-    };
-    let (w, h) = (box_.w(), box_.h());
-    let edge = EDGES[which];
-    let (x, y) = match which {
-        0 => (MID - w / 2 + off, edge),
-        1 => (W - edge - w, MID - h / 2 + off),
-        2 => (MID - w / 2 - off, H - edge - h),
-        _ => (edge, MID - h / 2 - off),
-    };
-    at(l, y + h / 2);
-    let (x, y) = (x - box_.x0, y - box_.y0);
-    let mut put = |x, text| l.text_at(x, y, Align::Left, NUMERALS, text, ink, 32);
-    match first {
-        Some(step) => {
-            put(x, "1");
-            put(x + step, "2");
-        }
-        None => _ = put(x, ["", "3", "6", "9"][which]),
     }
 }
 

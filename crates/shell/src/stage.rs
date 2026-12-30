@@ -359,19 +359,23 @@ impl From<Image> for Tile<'_> {
     }
 }
 
+/// What can be seen of things in a row: which, how many places it's away up to
+/// one, where its middle is, and its size. That's `size` in the middle.
+pub fn places(at: f32, gap: f32, size: f32, small: f32) -> impl Iterator<Item = (i32, f32, f32, f32)> {
+    let base = floor(at);
+    (base - 1..=base + 2).filter_map(move |i| {
+        let away = i as f32 - at;
+        let far = away.abs().min(1.0);
+        let (x, size) = (MID as f32 + away * gap, size * lerp(1.0, small, far));
+        (x + size / 2.0 >= 0.0 && x - size / 2.0 <= W as f32).then_some((i, far, x, size))
+    })
+}
+
 /// Tiles in a row, `at` in the middle and full size. `gap` apart, and `small`
 /// of their size once they're a whole place away.
 pub fn tiles<'a, T: Into<Tile<'a>>>(l: &mut List, at: f32, gap: f32, small: f32, press: f32, tile: impl Fn(i32) -> Option<T>) {
-    let base = floor(at);
-    for i in base - 1..=base + 2 {
-        let away = i as f32 - at;
-        let far = away.abs().min(1.0);
-        let x = MID as f32 + away * gap;
-        let mut size = TILE as f32 * lerp(1.0, small, far);
+    for (i, far, x, mut size) in places(at, gap, TILE as f32, small) {
         let Some(tile) = tile(i) else { continue };
-        if x + size / 2.0 < 0.0 || x - size / 2.0 > W as f32 {
-            continue;
-        }
         if far < 0.5 {
             size = pressed(size, press);
         }

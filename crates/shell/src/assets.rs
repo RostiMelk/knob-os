@@ -1,6 +1,6 @@
 //! Written by `crates/bake`, read straight from flash.
 
-use gfx::{Font, Image};
+use gfx::{Dial, DialInk, Font, Image, Mark};
 
 use crate::stations::Station;
 
@@ -31,12 +31,29 @@ pub const ICONS_26: Font = font!("icons_26");
 pub const ICONS_38: Font = font!("icons_38");
 pub const NUMERALS: Font = font!("numerals");
 pub const DEGREES: Font = font!("degrees");
+pub const HOURS: Font = font!("hours");
 /// What it's like outside; the last ones of the icons below.
 pub const SKY_26: Font = font!("sky_26");
 pub const TICKS: Font = font!("ticks");
 
 /// Where each character of `TICKS` goes, from `0` on.
 pub static TICK_AT: [(i32, i32); 60] = include!("../baked/ticks.rs");
+
+macro_rules! dial {
+    ($name:literal) => {{
+        static INK: DialInk = Dial::read(include_bytes!(concat!("../baked/", $name, ".dial")));
+        Dial(&INK)
+    }};
+}
+
+pub const TRACK: Dial = dial!("track");
+pub const SUNBURST: Dial = dial!("sunburst");
+
+/// The hours around Contour from 12 on, and where on the screen each starts.
+pub static CONTOUR: [(i32, i32, Mark); 12] = {
+    const ALL: &[u8] = include_bytes!("../baked/contour.far");
+    include!("../baked/contour.rs")
+};
 
 pub fn app_icon(app: usize) -> Image {
     static ALL: &[u16] = tiles!("apps");
