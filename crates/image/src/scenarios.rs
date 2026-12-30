@@ -77,6 +77,10 @@ const DRAG_UP: Input = Move { x: 180, y: 60 };
 const DRAG_DOWN: Input = Move { x: 180, y: 260 };
 const DRAG_LEFT: Input = Move { x: 90, y: 180 };
 
+const fn to(x: i32) -> Input {
+    Move { x, y: 180 }
+}
+
 const fn down(x: i32, y: i32) -> Input {
     Down { x, y }
 }
@@ -368,10 +372,19 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (800, PRESS), (1000, DRAG_UP), (1010, Up), (3500, PRESS), (3640, DRAG_UP), (3650, Up)],
         ..BASE
     },
-    // Picks an app up, takes it past others and to the end, and puts it down.
+    // Holds an app while turning, to the end, and puts it down.
     Scenario {
         name: "launcher-move", ms: 4200, from: 700, shots: &[1000, 1300, 1400, 1450, 1500, 1800, 2700, 4100],
-        input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (700, PRESS), (1200, Up), (1350, RIGHT), (1900, RIGHT), (2000, RIGHT), (2100, SPIN), (3000, LEFT), (3400, PRESS), (3460, Up)],
+        input: &[(100, PRESS), (240, DRAG_UP), (250, Up), (700, PRESS), (1350, RIGHT), (1900, RIGHT), (2000, RIGHT), (2100, SPIN), (3000, LEFT), (3400, Up)],
+        ..BASE
+    },
+    // Drags one over the next, waits at the edge for the row, and lets go.
+    Scenario {
+        name: "launcher-carry", ms: 4200, from: 700, shots: &[1350, 1450, 1500, 1600, 2000, 2150, 3000, 3080, 3150, 4100],
+        input: &[
+            (100, PRESS), (240, DRAG_UP), (250, Up), (700, PRESS), (1270, to(180)), (1300, to(200)), (1330, to(215)), (1360, to(230)),
+            (1390, to(240)), (1420, to(250)), (1450, to(262)), (1480, to(275)), (1700, to(285)), (1730, to(300)), (3000, Up),
+        ],
         ..BASE
     },
     // Woken with a tap, it's all apps again.
@@ -407,7 +420,7 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
-        name: "idle-photo-night", data: Data::Crowded, app: Settings, leap: (1500, 60_000), ms: 3000, from: 1500, shots: &[2900],
+        name: "idle-photo-night", data: Data::Crowded, app: Settings, leap: (1500, 60_000), ms: 3000, from: 400, shots: &[1000, 2900],
         input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
         ..BASE
     },

@@ -348,7 +348,9 @@ fn percent(of: u8) -> Str<12> {
 pub fn draw_small(watch: Watch, l: &mut List, s: &Services, hours: &Hours, zoom: Zoom) {
     // Ten past ten is when clocks look their best.
     let time = s.time().unwrap_or(36_576_000);
-    let c = colors(watch, (time / 60_000) as u16, s.weather.and_then(|w| w.sun));
+    let mut c = colors(watch, (time / 60_000) as u16, s.weather.and_then(|w| w.sun));
+    // Dimmed for the night, there'd be little to see of a photo.
+    c.dark &= watch != Watch::Photo;
     l.zoomed(zoom, |l| {
         match watch {
             Watch::Sunburst | Watch::Photo => {}

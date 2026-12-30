@@ -216,22 +216,66 @@ fn an_app_is_picked_up_moved_and_put_down() {
     assert_eq!(order(&h), ["spotify", "timer", "settings", "radio"]);
 }
 
+/// Takes hold of the app in the middle and drags it `dx` px.
+fn carry(h: &mut Hand, dx: i32) {
+    h.shell.input(Input::Down { x: 180, y: 160 });
+    h.wait(600);
+    for i in 1..=10 {
+        h.shell.input(Input::Move { x: 180 + dx * i / 10, y: 160 });
+        h.wait(16);
+    }
+}
+
 #[test]
 fn an_app_can_be_dragged_to_its_place_too() {
     let mut h = Hand::new("radio,spotify,timer");
     h.all_apps();
-    h.shell.input(Input::Down { x: 180, y: 160 });
-    h.wait(600);
-    for x in (180..260).step_by(10) {
-        h.shell.input(Input::Move { x, y: 160 });
-        h.wait(16);
-    }
+    carry(&mut h, 50);
+    assert_eq!(order(&h), ["radio", "spotify", "timer", "settings"], "not far enough");
+    h.shell.input(Input::Move { x: 260, y: 160 });
+    h.wait(1000);
+    assert_eq!(order(&h), ["spotify", "radio", "timer", "settings"]);
+    h.shell.input(Input::Move { x: 180, y: 160 });
+    h.wait(100);
+    assert_eq!(order(&h), ["radio", "spotify", "timer", "settings"], "and back");
+    h.shell.input(Input::Move { x: 260, y: 160 });
     h.shell.input(Input::Up);
-    h.wait(400);
+    h.wait(800);
     assert_eq!(order(&h), ["spotify", "radio", "timer", "settings"]);
     assert!(!says(&mut h, "Turn to move it"));
     h.tap();
     assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio));
+}
+
+#[test]
+fn the_row_comes_along_with_an_app_at_the_edge() {
+    let mut h = Hand::new("radio,spotify,timer");
+    h.all_apps();
+    carry(&mut h, 130);
+    h.wait(4000);
+    assert_eq!(order(&h), ["spotify", "timer", "settings", "radio"]);
+    h.shell.input(Input::Move { x: 60, y: 160 });
+    h.wait(4000);
+    assert_eq!(order(&h), ["radio", "spotify", "timer", "settings"]);
+    h.shell.input(Input::Up);
+    h.wait(800);
+    h.tap();
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio));
+}
+
+#[test]
+fn an_app_held_while_turning_is_put_down_by_letting_go() {
+    let mut h = Hand::new("radio,spotify,timer");
+    h.all_apps();
+    carry(&mut h, 20);
+    h.shell.input(Input::Turn(2));
+    h.wait(400);
+    assert!(says(&mut h, "Turn to move it"));
+    h.shell.input(Input::Up);
+    h.wait(800);
+    assert!(!says(&mut h, "Turn to move it"));
+    assert_eq!(order(&h), ["spotify", "timer", "radio", "settings"]);
+    assert!(says(&mut h, "Radio"));
 }
 
 #[test]

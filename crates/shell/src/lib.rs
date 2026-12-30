@@ -103,8 +103,6 @@ const DIM_SHARE: f32 = 0.5;
 const DEAF_MS: u32 = 500;
 /// A flick this fast counts however short it is, in px per second.
 const FLICK: f32 = 300.0;
-/// How far a finger drags an app for it to move one place, in px.
-const CARRY: i32 = 70;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Grip {
@@ -124,8 +122,8 @@ enum Grip {
     Home,
     /// Held long enough for the assistant.
     Held,
-    /// Moving an app in the launcher. How many places so far.
-    Carry(i32),
+    /// Has an app picked up in the launcher.
+    Carry,
 }
 
 /// A finger and what it has hold of.
@@ -446,7 +444,7 @@ impl Shell {
             hand.grip = if self.services.ring.is_some() {
                 Grip::Loose
             } else if self.launcher.carries() {
-                Grip::Carry(0)
+                Grip::Carry
             } else if self.sheet.page().is_some() {
                 if sideways { Grip::Loose } else { Grip::Sheet }
             } else if self.timer.drawer.is_open() || !sideways && dy > 0 && self.launcher.is_gone() && can_time {
@@ -483,11 +481,7 @@ impl Shell {
             Grip::Sheet => self.sheet.pull(dy, &self.services),
             Grip::Timer => self.timer.drawer.pull(dy),
             Grip::Launcher => self.launcher.drag(dx),
-            Grip::Carry(so_far) => {
-                let places = dx / CARRY;
-                hand.grip = Grip::Carry(places);
-                self.launcher.turn(places - so_far, &mut self.services);
-            }
+            Grip::Carry => self.launcher.carry(dx, &mut self.services),
             Grip::App => {
                 self.apps.get(self.front).drag(dx, &mut self.services);
             }
@@ -519,9 +513,8 @@ impl Shell {
                 }
             }
             Grip::Held => {}
-            // Only just picked up, it waits for a turn.
-            Grip::Carry(_) if touch.still && !turned => {}
-            Grip::Carry(_) => self.launcher.put_down(),
+            // Only just picked up, it waits for a turn or a finger.
+            Grip::Carry if touch.still && !turned => self.launcher.leave(),
             _ => {
                 let (vx, vy) = touch.speed(self.now);
                 self.let_go(grip, vx, vy);
@@ -546,6 +539,7 @@ impl Shell {
             }
             Grip::App => self.apps.get(self.front).drop(vx, &mut self.services),
             Grip::Launcher => self.launcher.drop(vx, &self.services),
+            Grip::Carry => self.launcher.put_down(),
             _ => {}
         }
     }
@@ -588,9 +582,10 @@ impl Shell {
             && !self.launcher.carries()
         {
             if self.launcher.is_open() {
-                hand.grip = Grip::Carry(0);
+                hand.grip = Grip::Carry;
                 self.press.to = 0.0;
                 let (x, y) = hand.touch.at;
+                hand.from = (x, y);
                 self.launcher.pick_up(x, y, &mut self.services);
             } else if let Some(app) = self.services.modules.acting_as(Role::Assistant)
                 && self.front != app
@@ -637,7 +632,7 @@ impl Shell {
         let settling = share.step(by);
         busy |= self.apps.get(self.front).tick(by, &mut self.services) | settling;
         busy |= self.hand.is_none() && self.travel();
-        busy |= self.launcher.tick(by, &self.services);
+        busy |= self.launcher.tick(by, &mut self.services);
         busy |= self.sheet.tick(by, self.glass, &mut self.services);
         busy |= self.timer.tick(by, self.glass);
         if (self.timer.drawer.is_visible() || self.idle.face() == idle::Face::Timer) && let Some(timer) = self.timer() {
