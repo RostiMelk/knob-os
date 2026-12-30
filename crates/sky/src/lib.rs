@@ -61,7 +61,7 @@ const fn falls(like: Sky, night: bool) -> Falls {
 
 const fn scene(like: Sky, night: bool) -> Scene {
     let base = Scene { ground: [0; 3], layers: [NONE; 2], dark: 0, lit: 0, shine: None, falls: falls(like, night) };
-    let blue = Scene { ground: [0x1558c0, 0x3a82d8, 0x74aee0], shine: Some(SUN), dark: 0x8ba6c6, lit: 0xdfeaf5, ..base };
+    let blue = Scene { ground: [0x1558c0, 0x3a82d8, 0x74aee0], shine: Some(SUN), dark: 0x7893b6, lit: 0xd6e3f1, ..base };
     let stars = Scene { ground: [0x030612, 0x0a1534, 0x1a2a52], shine: Some(MOON), dark: 0x1c2744, lit: 0x74829f, ..base };
     match (like, night) {
         (Sky::Clear, false) => Scene { layers: [Layer { cover: -0.30, ..WISPS }, NONE], ..blue },

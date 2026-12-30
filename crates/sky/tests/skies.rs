@@ -40,13 +40,14 @@ fn light(px: u16) -> u32 {
 fn white_text_can_be_read_on_every_sky() {
     for (like, night) in KINDS.iter().flat_map(|k| [(*k, false), (*k, true)]) {
         let look = painted(like, night);
-        for t in [0, 20_000, 60_000] {
+        for t in (0..12).map(|i| i * 17_000) {
             let all = screen(look, t);
-            // Where the words are, the lightest tenth decides.
-            let mut there: Vec<_> = (195..300).flat_map(|y| all[y * 360 + 70..y * 360 + 290].iter().map(|p| light(*p))).collect();
-            there.sort_unstable();
-            let bright = there[there.len() * 9 / 10];
-            assert!(bright < 205, "{like:?}, night {night}, at {t}: {bright}");
+            // Each of the lower lines and what's in it, about as large as a word.
+            for (x, y) in [206, 232, 266, 293].iter().flat_map(|y| [84, 124, 160, 196, 236].map(|x| (x + 20, *y))) {
+                let there = (y - 8..y + 8).flat_map(|y| &all[y * 360 + x - 20..y * 360 + x + 20]);
+                let bright = there.map(|p| light(*p)).sum::<u32>() / 640;
+                assert!(bright < 178, "{like:?}, night {night}, at {t}, {x} {y}: {bright}");
+            }
         }
     }
 }

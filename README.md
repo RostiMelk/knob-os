@@ -1,6 +1,6 @@
 # knob-os
 
-![Thirteen round knobs showing songs, weather, clocks, radio stations and timers](docs/wall.webp)
+![Fourteen round knobs showing songs, weather, clocks, radio stations, departures and timers](docs/wall.webp)
 
 A small operating system in Rust for a round touch knob, the [Waveshare ESP32-S3-Knob-Touch-LCD-1.8](https://www.waveshare.com/product/esp32-s3-knob-touch-lcd-1.8.htm). It plays radio and Spotify on Sonos speakers, sets timers, and shows the time and weather when left alone.
 

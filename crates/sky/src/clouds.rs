@@ -102,6 +102,8 @@ impl Layer {
                 heights[v % UP][u] = self.height(u, v);
             }
             let cover = self.cover + self.low * (v as f32 / DOWN as f32 * 2.0 - 1.0);
+            // White words go over the lower half, so there they're in shade.
+            let shade = 1.0 - 0.6 * ease((v as f32 - 72.0) / 26.0) * ease((174.0 - v as f32) / 20.0);
             for u in 0..AROUND {
                 let h = heights[v % UP][u];
                 let toward = |d: usize| heights[v.saturating_sub(d) % UP][(u + d / 2) % AROUND];
@@ -109,7 +111,7 @@ impl Layer {
                 let thick = ease((h + cover) / self.soft) * self.most;
                 // Deep inside it's darker than near the edge.
                 let deep = unit((h + cover) / (self.soft + 0.5));
-                let light = unit(0.72 + facing * self.relief - deep * 0.35);
+                let light = unit(0.72 + facing * self.relief - deep * 0.35) * shade;
                 // 16 steps look like more if neighbors round differently.
                 let steps = |v: f32, order: u8| (v * 15.0 + order as f32 / 16.0 + 0.03) as u8;
                 on.0[v][u] = steps(thick, BAYER[v % 4][u % 4]) << 4 | steps(thick * light, BAYER[(v + 1) % 4][(u + 2) % 4]);

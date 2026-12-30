@@ -220,7 +220,7 @@ A picture of the whole screen takes 6 ms just to fetch, so moving two of them pa
 - Clouds are kept at half the screen's size, a byte for each place: how thick, and how much of that is lit. Both have 16 steps, dithered, and blending between neighbors hides them. `crates/sky` makes them from noise when the weather changes, so there are no pictures in the firmware.
 - The two layers, the light and the colors are put together eight pixels at a time, and only packed into the screen's 65,536 colors at the end. That's also when it's dithered, so there are no bands.
 
-A frame of it takes about 14 ms with all the text on top.
+A frame of it takes about 13 ms with all the text on top.
 
 ## Open questions
 
