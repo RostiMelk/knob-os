@@ -7,13 +7,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use embassy_futures::join::join_array;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::mutex::Mutex;
 use shell::gfx::Image;
 use shell::{Cover, Event};
 
 use crate::art::{Size, Sleeves};
+use crate::boxed::at_once;
 use crate::link::tell;
 use crate::net::Net;
 use crate::sonos::Leafed;
@@ -66,12 +66,12 @@ impl<'a, N: Net> Covers<'a, N> {
                 if moved_on() {
                     return;
                 }
-                join_array(core::array::from_fn::<_, AT_ONCE, _>(async |i| {
+                at_once::<AT_ONCE, _>(async |i| {
                     let address = some.get(i)?;
                     self.get(address, Size::Small).await?;
                     self.tell(songs, address).await;
                     Some(())
-                }))
+                })
                 .await;
             }
         }

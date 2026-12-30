@@ -1,7 +1,7 @@
 //! The shape of an app icon, in one color or as a picture's outline. Its middle
 //! and its width are in 1/16 px.
 
-use crate::{H, Rect, W};
+use crate::{BAYER, H, Rect, W, rgb};
 use crate::kernels::{self, blend_color, blend_pixels, mix};
 use crate::list::Image;
 use crate::shape::sky::{self, Sky};
@@ -119,6 +119,68 @@ pub fn draw(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, color: u16,
             *p = mix(*p, color, cover * a >> 5);
         });
         blend_color(&mut dst[(from - area.x0) as usize..(to - area.x0) as usize], color, a);
+    }
+}
+
+/// Light behind frosted glass, strongest a little above the middle. Both are
+/// `0xRRGGBB`, so it can fade in finer steps than the screen has.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Shine {
+    pub core: u32,
+    pub edge: u32,
+}
+
+#[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
+pub fn shine(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, shine: Shine, a: u32) {
+    // From the edge to the core, by how near it is, and some more of both.
+    const STEPS: i32 = 64;
+    const MORE: i32 = STEPS / 2;
+    let mut colors = [0; (STEPS + 2 * MORE) as usize];
+    let part = |shift: u32| ((shine.core >> shift & 255) as i32, (shine.edge >> shift & 255) as i32);
+    let parts = [part(16), part(8), part(0)];
+    for (i, color) in (-MORE..).zip(&mut colors) {
+        let near = i.clamp(0, STEPS);
+        let [r, g, b] = parts.map(|(core, edge)| (edge + ((core - edge) * near * near >> 12)) as u32);
+        *color = rgb(r << 16 | g << 8 | b);
+    }
+    // Dithered as far as from one color the screen has to the next.
+    let far = parts.iter().map(|(core, edge)| (core - edge).abs()).max().unwrap_or(0);
+    let apart = (STEPS * 8 / far.max(1)).clamp(1, 2 * MORE);
+    let reach = size * 11 / 16 >> 4;
+    let inv = (STEPS << 16) / (reach * reach).max(1);
+    let (mx, my) = (cx >> 4, (cy - size / 9) >> 4);
+    let mut row = kernels::Line::new();
+    let row = &mut row.0;
+    for y in area.y0..area.y1 {
+        let outline = Reach::new(&SQUIRCLE, cx, y * 16 + 8 - cy, size / 2);
+        let (x0, x1) = outline.touched();
+        let (x0, x1) = (x0.max(area.x0), x1.min(area.x1));
+        if x0 >= x1 {
+            continue;
+        }
+        let dots = BAYER[y as usize & 3].map(|d| ((d as i32 * 2 - 15) * apart << 11) + (MORE << 16));
+        // Four at a time from the same column always, whatever part is drawn.
+        let lead = x0 & !3;
+        let (dx, dy) = (lead - mx, y - my);
+        let mut near = (STEPS << 16) - (dx * dx + dy * dy) * inv;
+        // How much less near the next four are changes evenly.
+        let mut step = (8 * dx + 16) * inv;
+        let row = &mut row[..((x1 - lead) as usize).next_multiple_of(4)];
+        for four in row.as_chunks_mut().0 {
+            let at = near.max(0);
+            let color = |dot: i32| colors[(at + dot >> 16) as usize & (colors.len() - 1)];
+            *four = [color(dots[0]), color(dots[1]), color(dots[2]), color(dots[3])];
+            near -= step;
+            step += 32 * inv;
+        }
+        let dst = t.row(y, area.x0, area.x1);
+        let (from, to) = outline.split(x0, x1, |x, cover| {
+            let p = &mut dst[(x - area.x0) as usize];
+            *p = mix(*p, row[(x - lead) as usize], cover * a >> 5);
+        });
+        let dst = &mut dst[(from - area.x0) as usize..(to - area.x0) as usize];
+        blend_pixels(dst, &row[(from - lead) as usize..(to - lead) as usize], a);
     }
 }
 

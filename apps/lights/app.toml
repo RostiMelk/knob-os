@@ -1,0 +1,6 @@
+name = "Lights"
+tagline = "Your lamps"
+about = "IKEA lamps on a TRÅDFRI gateway."
+group = "around"
+order = 47
+permissions = ["network"]

@@ -21,7 +21,6 @@ use house::memory::{self, Network};
 use house::portal::{self, Addresses, Found, Portal, US};
 use house::qr;
 use shell::{Access, Event, MAX_NETWORKS, Progress, Seek};
-use static_cell::StaticCell;
 
 use crate::serve::listen;
 use crate::store::Store;
@@ -34,7 +33,6 @@ const AT_ONCE: usize = 2;
 /// What answers phones. It idles while the knob has no network of its own.
 /// Returns the address it goes by.
 pub fn start(spawner: Spawner, seed: u64) -> [u8; 6] {
-    static RESOURCES: StaticCell<StackResources<6>> = StaticCell::new();
     let mut config = StaticConfigV4 {
         address: Ipv4Cidr::new(US, 24),
         gateway: None,
@@ -46,7 +44,8 @@ pub fn start(spawner: Spawner, seed: u64) -> [u8; 6] {
     let (stack, runner) = embassy_net::new(
         interface,
         embassy_net::Config::ipv4_static(config),
-        RESOURCES.init(StackResources::new()),
+        // Mostly idle, so it gets none of the chip's own memory.
+        Box::leak(Box::new(StackResources::<6>::new())),
         seed,
     );
     spawner.spawn(packets(runner).unwrap());

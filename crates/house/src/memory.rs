@@ -25,6 +25,8 @@ pub enum Key {
     Minutes,
     Alarms,
     Stops,
+    /// Where the gateway for the lamps is, and what it knows the knob by.
+    Ikea,
     /// For the assistant.
     Openai,
     /// It has taken over what the radio knew.
@@ -51,6 +53,7 @@ impl Key {
             Key::Minutes => "minutes",
             Key::Alarms => "alarms",
             Key::Stops => "stops",
+            Key::Ikea => "ikea",
             Key::Openai => "openai",
             Key::Moved => "moved",
             Key::Typed => "typed",

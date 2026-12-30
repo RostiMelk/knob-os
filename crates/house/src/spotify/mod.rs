@@ -21,13 +21,14 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use embassy_futures::join::{join, join_array};
+use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use shell::assets::LIKED_SONGS;
 use shell::{Account, Cover, Event, MAX_LISTS, MAX_PEOPLE};
 
 use crate::art::{Shelf, Size, Sleeves};
+use crate::boxed::{at_once, boxed};
 use crate::form::escape;
 use crate::link::{Album, Line, News, tell};
 use crate::memory::{pack, unpack};
@@ -436,8 +437,8 @@ async fn keep<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -
             look_at = Instant::now();
         }
         if !spotify.people.is_empty() && Instant::now() >= look_at {
-            look_at = Instant::now() + look(&mut spotify, &mut shelf, &mut faces).await;
-            Box::pin(podcasts::look(net, desk, &mut shows, &spotify.shows)).await;
+            look_at = Instant::now() + boxed(|| look(&mut spotify, &mut shelf, &mut faces)).await;
+            boxed(|| podcasts::look(net, desk, &mut shows, &spotify.shows)).await;
         }
         let account = desk.account();
         if told != account {
@@ -447,10 +448,10 @@ async fn keep<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -
         // The address can change meanwhile.
         let next = Instant::now() + Duration::from_secs(10);
         match select(desk.next(), Timer::at(next)).await {
-            Either::First(Task::Check(id)) => spotify.check(&id).await,
+            Either::First(Task::Check(id)) => boxed(|| spotify.check(&id)).await,
             Either::First(Task::Started(list)) => spotify.started(list),
             Either::First(Task::Add(uri)) => {
-                let title = spotify.add(&uri).await;
+                let title = boxed(|| spotify.add(&uri)).await;
                 if title.is_some() {
                     look_at = Instant::now();
                 }
@@ -459,7 +460,7 @@ async fn keep<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -
             Either::First(Task::Welcome(code)) => {
                 told = Account::Busy;
                 tell(Event::Account(told)).await;
-                if spotify.welcome(&code).await.is_ok() {
+                if boxed(|| spotify.welcome(&code)).await.is_ok() {
                     look_at = Instant::now();
                 }
             }
@@ -499,7 +500,7 @@ async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Sh
     }
     for some in missing.chunks(COVERS_AT_ONCE) {
         let load = async |i: usize| load(spotify.net, some.get(i)?.1, Size::Large).await;
-        let jpegs = join_array(core::array::from_fn::<_, COVERS_AT_ONCE, _>(load)).await;
+        let jpegs = at_once::<COVERS_AT_ONCE, _>(load).await;
         for ((i, name), jpeg) in some.iter().zip(jpegs) {
             if let Some(image) = jpeg.and_then(|j| shelf.put(name, &j, &wanted)) {
                 tell(Event::Cover(*i as u8, image)).await;

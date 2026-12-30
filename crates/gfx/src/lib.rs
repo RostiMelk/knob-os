@@ -35,6 +35,7 @@ pub use rim::Rim;
 pub use shape::arc::Arc;
 pub use shape::code::Code;
 pub use shape::sky;
+pub use shape::squircle::Shine;
 pub use shape::swarm::Swarm;
 
 pub const W: i32 = 360;

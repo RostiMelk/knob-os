@@ -5,7 +5,7 @@ use shell::gfx::sky::{ACROSS, Clouds, DOWN, Glow, Look};
 use shell::gfx::{Align, Code, Image, List, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Departure, Episode, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
     Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, View, Weather, first_song,
 };
 
@@ -161,7 +161,7 @@ fn removing_the_app_in_front_leaves_it() {
 #[test]
 fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
     let after = |app, dy, ms| {
-        let mut h = Hand::new("radio,sonos,spotify,podcasts,sleep,timer,alarm,departures,assistant");
+        let mut h = Hand::new("radio,sonos,spotify,podcasts,ambiance,timer,alarm,departures,lights,assistant");
         h.shell.open(app);
         h.wait(300);
         h.drag(0, dy, ms);
@@ -1833,9 +1833,9 @@ fn a_podcast_is_one_more_thing_from_spotify_without_an_app_for_them() {
 
 #[test]
 fn a_sound_plays_for_as_long_as_they_chose_and_stops_with_a_tap() {
-    let mut h = Hand::new("radio,sonos,sleep");
+    let mut h = Hand::new("radio,sonos,ambiance");
     h.shell.event(Event::Time(LUNCH));
-    h.shell.open(Module::Sleep);
+    h.shell.open(Module::Ambiance);
     h.wait(500);
     h.shell.input(Input::Turn(1));
     h.wait(500);
@@ -1859,18 +1859,18 @@ fn a_sound_plays_for_as_long_as_they_chose_and_stops_with_a_tap() {
 
 #[test]
 fn a_sound_started_elsewhere_comes_to_the_front() {
-    let mut h = Hand::new("radio,sonos,sleep");
+    let mut h = Hand::new("radio,sonos,ambiance");
     h.shell.event(Event::Track { source: Source::Sound(Sound::Fire), title: "Fireplace", by: "", art: None, state: State::Playing });
     h.wait(1000);
-    assert_eq!(h.shell.front(), Module::Sleep);
+    assert_eq!(h.shell.front(), Module::Ambiance);
     h.find("Fireplace");
 }
 
 #[test]
 fn a_tap_a_little_off_a_pill_still_opens_what_it_says() {
     for (dx, dy) in [(0, -20), (0, 23), (-48, 0), (48, 0)] {
-        let mut h = Hand::new("radio,sonos,sleep");
-        h.shell.open(Module::Sleep);
+        let mut h = Hand::new("radio,sonos,ambiance");
+        h.shell.open(Module::Ambiance);
         h.wait(500);
         let (x, y) = h.find("1 hour");
         h.tap_at(x + dx, y + dy);
@@ -1896,4 +1896,71 @@ fn snooze_is_hit_from_well_outside_of_it_but_not_from_the_middle() {
         h.quick_tap_at(x, y);
         assert_eq!(h.shell.services.timer.left > 0, snoozes, "at {x}, {y}");
     }
+}
+
+fn lamp(name: &'static str, on: bool, level: Option<u8>) -> Lamp<'static> {
+    Lamp { name, on, level, color: 0xf1e0b5, there: true, all: false }
+}
+
+#[test]
+fn a_lamp_is_switched_with_a_tap_and_dimmed_with_a_turn() {
+    let mut h = Hand::new("lights");
+    h.shell.event(Event::LampsAt(&CODE));
+    h.shell.open(Module::Lights);
+    h.wait(300);
+    assert!(h.actions().contains(&Action::Lamps), "it wants to know how they are");
+    h.shell.event(Event::Lamps(Lamps::Locked));
+    h.wait(16);
+    h.find("Scan to add your lamps");
+
+    let all = [lamp("Desk", true, Some(40)), lamp("Fan", false, None), Lamp { there: false, ..lamp("Hall", false, Some(10)) }];
+    h.shell.event(Event::Lamps(Lamps::All(&all)));
+    h.wait(16);
+    h.find("40%");
+    h.tap();
+    assert_eq!(h.actions(), [Action::Lamp(0, Dim::To(0))]);
+    h.tap();
+    assert!(h.actions().contains(&Action::Lamp(0, Dim::On)));
+
+    // Down to the least there is, off, and up from there.
+    h.tap_on("Dim");
+    h.actions();
+    let mut turn = |by| {
+        h.shell.input(Input::Turn(by));
+        h.wait(200);
+        h.actions().into_iter().find(|a| matches!(a, Action::Lamp(..)))
+    };
+    assert_eq!(turn(1), Some(Action::Lamp(0, Dim::To(45))));
+    assert_eq!(turn(-12), Some(Action::Lamp(0, Dim::To(1))));
+    assert_eq!(turn(-1), Some(Action::Lamp(0, Dim::To(0))));
+    assert_eq!(turn(-1), None);
+    assert_eq!(turn(2), Some(Action::Lamp(0, Dim::To(10))));
+    h.tap();
+
+    // One that's only on or off, and one nobody can reach.
+    h.shell.input(Input::Turn(1));
+    h.wait(300);
+    h.tap();
+    assert!(h.actions().contains(&Action::Lamp(1, Dim::On)));
+    h.shell.input(Input::Turn(1));
+    h.wait(300);
+    h.find("No answer. Is it switched off?");
+    h.tap();
+    assert!(!h.actions().iter().any(|a| matches!(a, Action::Lamp(..))));
+}
+
+#[test]
+fn they_keep_looking_at_the_same_lamp() {
+    let mut h = Hand::new("lights");
+    h.shell.event(Event::LampsAt(&CODE));
+    h.shell.open(Module::Lights);
+    h.shell.event(Event::Lamps(Lamps::All(&[lamp("Desk", true, None), lamp("Shelf", true, None)])));
+    h.shell.input(Input::Turn(1));
+    h.wait(300);
+    h.find("Shelf");
+    h.shell.event(Event::Lamps(Lamps::All(&[lamp("Bed", true, None), lamp("Desk", true, None), lamp("Shelf", true, None)])));
+    h.wait(300);
+    h.actions();
+    h.tap();
+    assert!(h.actions().contains(&Action::Lamp(2, Dim::To(0))));
 }

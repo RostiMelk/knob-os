@@ -1,4 +1,4 @@
-"""Soft, blurry colors for the sleep sounds: python3 assets/sounds/draw.py"""
+"""Soft, blurry colors for the sounds of Ambiance: python3 assets/sounds/draw.py"""
 
 from pathlib import Path
 

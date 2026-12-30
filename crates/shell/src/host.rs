@@ -23,6 +23,10 @@ pub enum Action {
     /// Someone wants to see all of this show, by its number in `Event::Shows`.
     /// Say it in `Event::Episodes`.
     Episodes(u32),
+    /// Someone looks at the lamps. Say how they are in `Event::Lamps`.
+    Lamps,
+    /// The one in that place of those.
+    Lamp(u8, Dim),
     /// Remember these.
     Prefer(Preferences),
     /// Install the newer version.
@@ -70,6 +74,14 @@ pub enum Seek {
     /// Go on this one, by its place in `Event::Networks`, or on one that keeps
     /// its name to itself.
     Join(Option<u8>),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dim {
+    /// On, as bright as it was.
+    On,
+    /// Percent. It's off at 0.
+    To(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -183,6 +195,37 @@ pub enum Event<'a> {
     Stops(&'a [&'a str]),
     /// From that one, or nothing if nobody could say.
     Leaving(u8, Option<&'a [Departure<'a>]>),
+    /// Leads a phone to where people type the gateway's code.
+    LampsAt(&'static Code),
+    Lamps(Lamps<'a>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Lamps<'a> {
+    /// There's no gateway in this home.
+    Nobody,
+    /// There is, and it wants to know the code that's on it.
+    Locked,
+    /// It doesn't answer.
+    Lost,
+    All(&'a [Lamp<'a>]),
+}
+
+pub const MAX_LAMPS: usize = 24;
+
+/// One, or some that go together.
+#[derive(Clone, Copy, Debug)]
+pub struct Lamp<'a> {
+    pub name: &'a str,
+    pub on: bool,
+    /// How bright it is when it's on, in percent, if that can be changed.
+    pub level: Option<u8>,
+    /// `0xRRGGBB`
+    pub color: u32,
+    /// Someone may have switched it off at the wall.
+    pub there: bool,
+    /// It's all of the others.
+    pub all: bool,
 }
 
 /// How far they are with signing in to Spotify.

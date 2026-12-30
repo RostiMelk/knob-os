@@ -13,7 +13,7 @@
 //!
 //! It's the layout of the LVGL radio, so that the two feel like one product.
 
-use gfx::{Align, Arc, Code, Image, List, Rect, W, rgb};
+use gfx::{Align, Arc, Code, Image, List, Rect, Shine, W, rgb};
 
 use crate::anim::{Spring, Step, coast, lerp};
 use crate::app::Ability;
@@ -350,6 +350,7 @@ pub fn beside(x: i32, y: i32) -> Option<i32> {
 pub enum Tile<'a> {
     Picture(Image),
     People(&'a [Person]),
+    Lamp(Shine),
 }
 
 impl From<Image> for Tile<'_> {
@@ -378,6 +379,7 @@ pub fn tiles<'a, T: Into<Tile<'a>>>(l: &mut List, at: f32, gap: f32, small: f32,
         let (at, size) = (((x * 16.0) as i32, TILE_Y * 16), (size * 16.0) as i32);
         match tile.into() {
             Tile::Picture(image) => l.scaled(at.0, at.1, size, image, alpha),
+            Tile::Lamp(shine) => l.shine(at.0, at.1, size, shine, alpha),
             Tile::People(people) => {
                 let n = people.len() as i32;
                 // A little wider than a tile.

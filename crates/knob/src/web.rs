@@ -1,6 +1,8 @@
 //! `house::net::Net`, on the knob.
 
+use alloc::boxed::Box;
 use alloc::ffi::CString;
+use core::cell::{Cell, RefCell};
 use core::ffi::CStr;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -13,7 +15,7 @@ use embassy_net::{IpAddress, Stack};
 use embassy_time::{Duration, with_timeout};
 use esp_println::println;
 use house::http::talk;
-use house::net::{Answer, Ask, Net, Trouble, split};
+use house::net::{Answer, Ask, Net, Trouble, Wire, split};
 use mbedtls_rs::{AuthMode, Certificate, ClientSessionConfig, Session, SessionConfig, Tls, TlsVersion, X509};
 
 #[derive(Clone, Copy)]
@@ -76,6 +78,49 @@ impl Web {
             Session::new(self.tls.reference(), &mut socket, &SessionConfig::Client(config)).map_err(refused)?;
         session.connect().await.map_err(refused)?;
         talk(&mut session, host, path, ask).await
+    }
+}
+
+/// Packets to and from the lamps' gateway.
+pub struct Line {
+    socket: RefCell<UdpSocket<'static>>,
+    to: Cell<Option<SocketAddrV4>>,
+}
+
+impl Line {
+    /// There's only ever one, so it keeps what it needs.
+    pub fn new(stack: Stack<'static>) -> Line {
+        let about = || Box::leak(Box::new([PacketMetadata::EMPTY; 4]));
+        let space = || Box::leak(Box::new([0; 2048]));
+        Line { socket: RefCell::new(UdpSocket::new(stack, about(), space(), about(), space())), to: Cell::new(None) }
+    }
+}
+
+impl Wire for Line {
+    fn aim(&self, to: SocketAddrV4) -> Result<(), Trouble> {
+        // From another port, so nothing meant for the last connection gets in.
+        let mut socket = self.socket.borrow_mut();
+        socket.close();
+        socket.bind(0).map_err(|_| Trouble::Unreachable)?;
+        self.to.set(Some(to));
+        Ok(())
+    }
+
+    // `aim` only happens between conversations.
+    #[allow(clippy::await_holding_refcell_ref)]
+    async fn send(&self, packet: &[u8]) -> Result<(), Trouble> {
+        let to = self.to.get().ok_or(Trouble::Address)?;
+        self.socket.borrow().send_to(packet, to).await.map_err(|_| Trouble::Unreachable)
+    }
+
+    #[allow(clippy::await_holding_refcell_ref)]
+    async fn hear(&self, into: &mut [u8]) -> Result<usize, Trouble> {
+        loop {
+            let (n, from) = self.socket.borrow().recv_from(into).await.map_err(|_| Trouble::TooLong)?;
+            if self.to.get().is_some_and(|to| from.endpoint == to.into()) {
+                return Ok(n);
+            }
+        }
     }
 }
 

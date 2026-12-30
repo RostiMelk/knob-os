@@ -65,7 +65,7 @@ impl Scenario {
 }
 
 use Input::{Down, Move, Turn, Up};
-use Module::{Alarm, Assistant, Departures, Podcasts, Radio, Settings, Sleep, Sonos, Spotify, Timer};
+use Module::{Alarm, Ambiance, Assistant, Departures, Lights, Podcasts, Radio, Settings, Sonos, Spotify, Timer};
 
 const RIGHT: Input = Turn(1);
 const LEFT: Input = Turn(-1);
@@ -190,6 +190,21 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(600, PRESS), (660, Up)],
         ..BASE
     },
+    // On, dimmed, off again, and then all of them.
+    Scenario {
+        name: "lights", app: Lights, ms: 7600, from: 100, shots: &[400, 800, 1500, 2600, 3300, 3900, 4600, 5600, 6400, 7500],
+        input: &[(500, PRESS), (560, Up), (1200, down(180, 305)), (1260, Up), (1700, RIGHT), (1800, SPIN), (1900, SPIN), (2000, RIGHT), (2100, SPIN), (2800, Turn(-14)), (3000, LEFT), (3100, LEFT), (3400, SPIN), (3700, PRESS), (3760, Up), (4000, RIGHT), (4200, RIGHT), (4900, RIGHT), (5000, RIGHT), (5100, RIGHT), (5200, RIGHT), (5900, PRESS), (5960, Up), (6700, PRESS), (6860, DRAG_LEFT), (6870, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "lights-first", data: Data::Stranger, app: Lights, ms: 1000, from: 0, shots: &[900],
+        ..BASE
+    },
+    Scenario {
+        name: "lights-crowded", data: Data::Crowded, app: Lights, ms: 1800, from: 100, shots: &[500, 1700],
+        input: &[(700, down(180, 305)), (760, Up)],
+        ..BASE
+    },
     // One of them for a while, then another stop.
     Scenario {
         name: "departures", app: Departures, ms: 6200, from: 100, shots: &[400, 1900, 2700, 3600, 4400, 5300, 6100],
@@ -240,7 +255,7 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     // Turned, for longer, and on.
     Scenario {
-        name: "sleep", app: Sleep, ms: 4200, from: 300, shots: &[250, 1200, 1800, 4100],
+        name: "ambiance", app: Ambiance, ms: 4200, from: 300, shots: &[250, 1200, 1800, 4100],
         input: &[(500, RIGHT), (1300, down(180, 314)), (1360, Up), (2000, PRESS), (2060, Up), (3600, RIGHT), (3700, RIGHT)],
         ..BASE
     },

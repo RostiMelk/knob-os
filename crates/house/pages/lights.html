@@ -1,0 +1,13 @@
+{tries}<title>Your lamps</title>
+<div class="stage"><div class="knob lights"></div></div>
+<main>
+<div {busy}><h1>One moment</h1><p>The knob is introducing itself to the gateway.</p></div>
+<div {done}><h1>That’s it</h1><p>Your lamps are on the knob. You can close this page.</p></div>
+<div {asks}><h1>Connect your lamps</h1>
+<p>Turn your IKEA gateway over. The Security Code is on the sticker, under the QR code.</p>
+<form method="post" action="/lights">
+<label>Security Code<input name="code" placeholder="16 letters and numbers" required minlength="8" maxlength="40" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
+<p class="wrong" role="alert" {hidden}>{wrong}</p>
+<button class="main">Connect</button>
+</form></div>
+</main>

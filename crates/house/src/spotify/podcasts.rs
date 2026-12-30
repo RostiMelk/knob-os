@@ -1,16 +1,15 @@
 //! The podcasts people follow, and what's new on them.
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use embassy_futures::join::join_array;
 use shell::{Event, MAX_EPISODES, MAX_SHOWS};
 
 use super::api::{ask, cover, load};
 use super::{COVERS_AT_ONCE, Desk};
 use crate::art::{Shelf, Size};
+use crate::boxed::{at_once, boxed};
 use crate::json;
 use crate::link::{News, tell, wondered};
 use crate::net::Net;
@@ -115,7 +114,7 @@ pub async fn fresh(net: &impl Net, desk: &Desk, shows: &[Show]) -> Vec<Show> {
         let Some(works) = desk.works() else { break };
         // The very latest can be one that isn't out here.
         let ask = async |i: usize| on(net, &works, &some.get(i)?.uri, 3).await?.into_iter().next();
-        let latest = join_array(core::array::from_fn::<_, COVERS_AT_ONCE, _>(ask)).await;
+        let latest = at_once::<COVERS_AT_ONCE, _>(ask).await;
         all.extend(some.iter().zip(latest).filter_map(|(show, latest)| Some(Show { latest: latest?, ..show.clone() })));
     }
     all.sort_by_key(|show| core::cmp::Reverse(show.latest.date));
@@ -142,7 +141,7 @@ pub(super) async fn look(net: &impl Net, desk: &Desk, shelf: &mut Shelf, followe
     let missing: Vec<_> = shows.iter().filter(|s| !s.cover.is_empty() && shelf.find(&s.cover).is_none()).collect();
     for some in missing.chunks(COVERS_AT_ONCE) {
         let load = async |i: usize| load(net, &some.get(i)?.cover, Size::Large).await;
-        let jpegs = join_array(core::array::from_fn::<_, COVERS_AT_ONCE, _>(load)).await;
+        let jpegs = at_once::<COVERS_AT_ONCE, _>(load).await;
         for (show, jpeg) in some.iter().zip(jpegs) {
             if let Some(image) = jpeg.and_then(|j| shelf.put(&show.cover, &j, &wanted)) {
                 tell(Event::ShowCover(show.id(), image)).await;
@@ -157,7 +156,7 @@ pub(super) async fn answer(net: &impl Net, desk: &Desk) -> ! {
         let id = wondered().await;
         let show = desk.with(|d| d.shows.iter().find(|s| s.id() == id).map(|s| s.uri.clone()));
         let all = match show.zip(desk.works()) {
-            Some((show, works)) => Box::pin(on(net, &works, &show, MAX_EPISODES)).await,
+            Some((show, works)) => boxed(|| on(net, &works, &show, MAX_EPISODES)).await,
             None => None,
         };
         if let Some(all) = &all {

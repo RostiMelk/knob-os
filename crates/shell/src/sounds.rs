@@ -1,4 +1,4 @@
-//! What there is to fall asleep to. The host makes the sound.
+//! Sounds to fill a room with. The host makes the sound.
 
 use gfx::Image;
 

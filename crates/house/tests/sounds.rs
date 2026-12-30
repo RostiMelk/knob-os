@@ -48,7 +48,7 @@ fn it_comes_in_softly_fades_out_and_ends_when_it_should() {
 #[test]
 fn only_what_it_gave_out_is_one_of_its_own() {
     assert_eq!(piece(Sound::Fire, 480).sound, Sound::Fire);
-    for other in ["/timer.wav", "/sleep/rain.wav", "/sleep/rain-0.wav", "/sleep/rain-9999.wav", "/sleep/frogs-60.wav", "http://radio/sleep/rain-60.mp3"] {
+    for other in ["/timer.wav", "/ambiance/rain.wav", "/ambiance/rain-0.wav", "/ambiance/rain-9999.wav", "/ambiance/frogs-60.wav", "http://radio/ambiance/rain-60.mp3"] {
         assert!(Piece::parse(other).is_none(), "{other}");
     }
 }

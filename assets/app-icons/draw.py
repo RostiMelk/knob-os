@@ -177,6 +177,17 @@ def departures():
     i.glass(ring,'ffffff','f4efe6',a=(1,1),shadow='3a2a18',shade=.5,drop=18)
     i.ink(cut(circle(520,560,104),circle(520,560,58)),'2b2622')
     return i
+def lights():
+    # A lamp over the table, and what it lights up.
+    i=Icon('2a4a4a','0c1c20')
+    beam=both(poly([(392,560),(632,560),(1060,1180),(-36,1180)],10),Y*0+1e-3*(X*0)-1)
+    i.over(blur(cover(beam),46)*np.clip((1180-Y)/760,0,1)*.8,hexc('ffb454'))
+    i.over(blur(cover(circle(512,600,190)),90)*.75,hexc('ffc873'))
+    i.ink(line(512,-40,512,250,30),'0a1214')
+    i.glass(both(circle(512,590,170),583-Y),'fffbe8','ffd66b',a=(1,1),shadow='000000',shade=0,rim=.6)
+    shade=soft(cut(circle(512,588,340),box(512,1000,1400,824,0)),box(512,262,150,120,44),60)
+    i.glass(shade,'fff6e2','f2c98c',a=(1,1),shadow='03090b',shade=.55,drop=22)
+    return i
 def podcasts():
     # One episode after another.
     i=Icon('1fc8a4','056a74')
@@ -186,11 +197,16 @@ def podcasts():
     for k,h in enumerate((90,210,320,180,260,130,70)):
         x=512+(k-3)*84; i.glass(line(x,600-h/2+24,x,600+h/2-24,48),'1fc8a4','056a74',a=(1,1),shade=0,rim=.2)
     return i
-def sleep():
-    # The moon, thick enough to catch the light.
-    i=Icon('2b3a86','0a0f33')
-    i.over(blur(cover(circle(512,512,330)),150)*.55,hexc('8fa4ff'))
-    i.glass(cut(circle(482,540,330),circle(640,404,272)),'fffdf2','c9d3ff',a=(1,.97),shadow='030618',shade=.6,drop=24)
+def ambiance():
+    # Hills in the mist, each nearer one deeper in color.
+    i=Icon('ffd9b8','c79be8')
+    for x,y,r,c,a in ((300,260,230,'fff4dc',.9),(860,200,260,'ffb3a6',.8)): i.over(blur(cover(circle(x,y,r)),r*.7)*a,hexc(c))
+    def hill(y,high,wide,at,top,bottom,a,shadow):
+        d=y+high*np.sin((X+at)/wide*2*np.pi)-Y
+        i.glass(d,top,bottom,a=a,shadow=shadow,shade=.26,drop=-12,span=(y-high,1024))
+    hill(470,46,1150,80,'e59ad6','b57be0',(.75,.8),'6a2f86')
+    hill(640,58,980,560,'9d86ee','6d63dc',(.78,.86),'3a2a86')
+    hill(820,50,1240,200,'5d6fe6','3247b8',(.85,.95),'1c2470')
     return i
 def assistant():
     # A voice, as light: where its colors overlap they add up.
@@ -213,7 +229,7 @@ def settings():
     i.px=i.px*(1-m)+metal*m; i.glass(d,'ffffff',a=(0,0),frost=0,bend=0,shade=0,rim=.9)
     i.glass(line(512,236,512,336,46),'ff8a3a','ff5a00',a=(1,1),shade=.2,shadow='000000',drop=4,rim=.5)
     return i
-APPS=(radio,sonos,spotify,podcasts,sleep,timer,alarm,departures,assistant,settings)
+APPS=(radio,sonos,spotify,podcasts,ambiance,timer,alarm,lights,departures,assistant,settings)
 
 if __name__=='__main__':
     args=sys.argv[1:]; into=None

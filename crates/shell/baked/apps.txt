@@ -82,10 +82,10 @@ needs = ["speakers"]
 permissions = ["network"]
 shares = "spotify"
 
-# sleep
-name = "Sleep"
+# ambiance
+name = "Ambiance"
 tagline = "Rain and waves"
-about = "Rain, waves and wind that never repeat."
+about = "Rain, waves or a fire, in any room."
 group = "listen"
 order = 34
 shows = "sounds"
@@ -115,6 +115,14 @@ about = "Up to four. Rings on your speakers."
 group = "time"
 order = 45
 role = "alarm"
+
+# lights
+name = "Lights"
+tagline = "Your lamps"
+about = "IKEA lamps on a TRÅDFRI gateway."
+group = "around"
+order = 47
+permissions = ["network"]
 
 # departures
 name = "Departures"

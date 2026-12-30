@@ -12,12 +12,29 @@ use embassy_sync::signal::Signal;
 use shell::gfx::{Code, Image};
 use shell::knob::Host;
 use shell::{
-    Access, Action, Departure, Event, Haptic, Listed, MAX_EPISODES, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
+    Access, Action, Departure, Dim, Event, Haptic, Lamps, Listed, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
     MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State,
 };
 
 use crate::departures::Leaves;
+use crate::lights::Lamp;
 use crate::spotify::{Episode, Show};
+
+/// `shell::Lamps`
+#[derive(Clone, PartialEq, Debug)]
+pub enum Bulbs {
+    Nobody,
+    Locked,
+    Lost,
+    All(Vec<Lamp>),
+}
+
+/// What someone wants of the lamps.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Wish {
+    Look,
+    Lamp(u8, Dim),
+}
 
 /// An `Event` that owns what it says.
 #[derive(Clone)]
@@ -35,6 +52,7 @@ pub enum News {
     Leaving(u8, Option<Vec<Leaves>>),
     Shows(Vec<Show>),
     Episodes(u32, Option<Vec<Episode>>),
+    Lamps(Bulbs),
 }
 
 impl From<Event<'static>> for News {
@@ -67,12 +85,53 @@ pub struct Around {
 }
 
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
-static ORDERS: Mutex<CriticalSectionRawMutex, RefCell<VecDeque<Order>>> = Mutex::new(RefCell::new(VecDeque::new()));
-static ORDERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static ORDERS: Queue<Order> = Queue::new();
+pub(crate) static WISHES: Queue<Wish> = Queue::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static ASKED: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 static WONDERED: Signal<CriticalSectionRawMutex, u32> = Signal::new();
 static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
+
+/// What's to be done, in turn. Whoever does it can see what's still to come.
+pub(crate) struct Queue<T> {
+    all: Mutex<CriticalSectionRawMutex, RefCell<VecDeque<T>>>,
+    more: Signal<CriticalSectionRawMutex, ()>,
+}
+
+impl<T: Copy> Queue<T> {
+    const fn new() -> Queue<T> {
+        Queue { all: Mutex::new(RefCell::new(VecDeque::new())), more: Signal::new() }
+    }
+
+    /// Takes the place of the last one if that has no use anymore.
+    fn add(&self, it: T, replaces: impl Fn(&T) -> bool) {
+        self.all.lock(|all| {
+            let mut all = all.borrow_mut();
+            match all.back_mut() {
+                Some(last) if replaces(last) => *last = it,
+                _ => all.push_back(it),
+            }
+        });
+        self.more.signal(());
+    }
+
+    pub async fn next(&self) -> T {
+        loop {
+            if let Some(it) = self.all.lock(|all| all.borrow_mut().pop_front()) {
+                return it;
+            }
+            self.more.wait().await;
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.all.lock(|all| all.borrow().is_empty())
+    }
+
+    pub fn any(&self, f: impl FnMut(&T) -> bool) -> bool {
+        self.all.lock(|all| all.borrow().iter().any(f))
+    }
+}
 
 /// Tells the interface. Waits only while it's far behind.
 pub async fn tell(news: impl Into<News>) {
@@ -80,38 +139,23 @@ pub async fn tell(news: impl Into<News>) {
 }
 
 fn order(order: Order) {
-    ORDERS.lock(|all| {
-        let mut all = all.borrow_mut();
-        match (order, all.back_mut()) {
-            // Only where a turn ends matters, not every step on the way.
-            (Order::Volume(_), Some(last @ Order::Volume(_))) => *last = order,
-            _ => all.push_back(order),
-        }
-    });
-    ORDERED.signal(());
+    // Only where a turn ends matters, not every step on the way.
+    ORDERS.add(order, |last| matches!((last, order), (Order::Volume(_), Order::Volume(_))));
 }
 
 /// What the interface wants of the speakers next.
 pub async fn ordered() -> Order {
-    loop {
-        if let Some(order) = ORDERS.lock(|all| all.borrow_mut().pop_front()) {
-            return order;
-        }
-        ORDERED.wait().await;
-    }
+    ORDERS.next().await
 }
 
 /// Whether someone has asked for something else meanwhile. The interface shows
 /// that already, and hears how things are once it's done.
 pub fn outdated(news: &News) -> bool {
-    ORDERS.lock(|all| {
-        let all = all.borrow();
-        match news {
-            News::Track { .. } | News::Plain(Event::State(_) | Event::Volume(_)) => !all.is_empty(),
-            News::Rooms(..) => all.iter().any(|o| matches!(o, Order::Group(_))),
-            _ => false,
-        }
-    })
+    match news {
+        News::Track { .. } | News::Plain(Event::State(_) | Event::Volume(_)) => !ORDERS.is_empty(),
+        News::Rooms(..) => ORDERS.any(|o| matches!(o, Order::Group(_))),
+        _ => false,
+    }
 }
 
 /// What the interface wants of the network next.
@@ -165,7 +209,13 @@ impl Host for Front {
                 Action::Episodes(show) => WONDERED.signal(show),
                 Action::Speakers(wish) if !self.hands_off => order(wish),
                 Action::Prefer(preferences) if !self.hands_off => PREFERRED.signal(preferences),
-                Action::Speakers(_) | Action::Prefer(_) => {}
+                Action::Lamps => WISHES.add(Wish::Look, |last| *last == Wish::Look),
+                Action::Lamp(which, dim) if !self.hands_off => {
+                    // Only where a turn ends matters, as with the volume.
+                    let turns = |d: &Dim| matches!(d, Dim::To(_));
+                    WISHES.add(Wish::Lamp(which, dim), |last| matches!(last, Wish::Lamp(w, d) if *w == which && turns(d) && turns(&dim)));
+                }
+                Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) => {}
                 // Nobody here can do these yet.
                 Action::Assistant(_) | Action::Update => {}
             }
@@ -225,6 +275,21 @@ fn deliver(shell: &mut Shell, news: News) {
             let (some, n) =
                 borrow::<_, _, MAX_LEAVING>(all, none, |l| Departure { line: &l.line, to: &l.to, color: l.color, ink: l.ink, at: l.at });
             shell.event(Event::Leaving(*stop, Some(&some[..n])))
+        }
+        News::Lamps(Bulbs::Nobody) => shell.event(Event::Lamps(Lamps::Nobody)),
+        News::Lamps(Bulbs::Locked) => shell.event(Event::Lamps(Lamps::Locked)),
+        News::Lamps(Bulbs::Lost) => shell.event(Event::Lamps(Lamps::Lost)),
+        News::Lamps(Bulbs::All(all)) => {
+            let none = shell::Lamp { name: "", on: false, level: None, color: 0, there: false, all: false };
+            let (some, n) = borrow::<_, _, MAX_LAMPS>(all, none, |l| shell::Lamp {
+                name: &l.name,
+                on: l.on,
+                level: l.level,
+                color: l.color,
+                there: l.there,
+                all: l.all,
+            });
+            shell.event(Event::Lamps(Lamps::All(&some[..n])))
         }
         News::Networks(all) => {
             let none = Network { name: "", bars: 0, access: Access::Locked };

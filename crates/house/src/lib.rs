@@ -6,6 +6,7 @@ extern crate alloc;
 
 pub mod art;
 pub mod aside;
+pub mod boxed;
 pub mod chime;
 pub mod covers;
 pub mod departures;

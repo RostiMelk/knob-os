@@ -11,7 +11,7 @@ use shell::gfx::trig::sin;
 
 use crate::chime;
 
-const FOLDER: &str = "/sleep/";
+const FOLDER: &str = "/ambiance/";
 const RATE: u32 = 22_050;
 const HEAD: usize = 44;
 /// The most a speaker can be asked to play. A WAV can't be over 4 GB.

@@ -8,7 +8,7 @@ use shell::gfx::sky::{Clouds, Glow, Look};
 use shell::gfx::{Code, Image, pixels};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Departure, Episode, Event, Listed, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
     Show, Sky, Source, State, THUMB, TILE, Weather, first_song,
 };
 
@@ -206,6 +206,22 @@ const DOWNTOWN: [Line; 7] = [
     ("FB5A", "Oslo lufthavn via Bryn og Helsfyr", 0x7a1fa2, [64, 124, 184]),
 ];
 
+const fn lamp(name: &'static str, on: bool, level: Option<u8>, color: u32) -> Lamp<'static> {
+    Lamp { name, on, level, color, there: true, all: false }
+}
+
+const LAMPS: [Lamp; 7] = [
+    lamp("Bedside", false, Some(20), 0xefd275),
+    lamp("Ceiling", true, Some(80), 0xf1e0b5),
+    lamp("Coffee maker", false, None, 0xf1e0b5),
+    lamp("Desk", true, Some(100), 0xf5faf6),
+    Lamp { there: false, ..lamp("Hall", false, Some(60), 0xf1e0b5) },
+    lamp("Shelf", true, Some(45), 0xd9337c),
+    Lamp { all: true, ..lamp("All lights", true, Some(75), 0xf1e0b5) },
+];
+
+const LONG_LAMPS: [Lamp; MAX_LAMPS] = [lamp("Reading lamp by the window upstairs", true, Some(100), 0xffffff); MAX_LAMPS];
+
 fn leaving(shell: &mut Shell, stop: u8) {
     let Some(now) = shell.services.time() else { return };
     let lines: &[Line] = if stop == 0 { &AT_HOME } else { &DOWNTOWN };
@@ -280,6 +296,7 @@ pub struct Home {
     /// Since when, what's to come, and which network it's about, if it has a
     /// name.
     setup: Option<(u32, &'static [(u32, Step)], Option<usize>)>,
+    lamps: [Lamp<'static>; LAMPS.len()],
 }
 
 impl Home {
@@ -295,6 +312,7 @@ impl Home {
             thinking_since: None,
             update_since: None,
             setup: None,
+            lamps: LAMPS,
         }
     }
 
@@ -379,6 +397,26 @@ impl Home {
         if self.data == Data::Crowded { 1472 } else { SONGS.len() }
     }
 
+    fn shine(&self, shell: &mut Shell) {
+        match self.data {
+            Data::Normal => shell.event(Event::Lamps(Lamps::All(&self.lamps))),
+            Data::Crowded => shell.event(Event::Lamps(Lamps::All(&LONG_LAMPS))),
+            Data::Stranger => shell.event(Event::Lamps(Lamps::Locked)),
+            Data::Empty | Data::New => {}
+        }
+    }
+
+    fn switch(&mut self, which: usize, dim: Dim, shell: &mut Shell) {
+        let all = LAMPS.get(which).is_some_and(|l| l.all);
+        for (_, lamp) in self.lamps.iter_mut().enumerate().filter(|(i, _)| all || *i == which) {
+            lamp.on = dim != Dim::To(0);
+            if let Dim::To(to @ 1..) = dim {
+                lamp.level = lamp.level.map(|_| to);
+            }
+        }
+        self.shine(shell);
+    }
+
     fn perform(&mut self, a: Action, shell: &mut Shell, now: u32) {
         match a {
             Action::Speakers(order) => self.play(order, shell, now),
@@ -387,6 +425,8 @@ impl Home {
             Action::Update => self.update_since = Some(now),
             Action::Leaving(stop) => leaving(shell, stop),
             Action::Episodes(show) => episodes(shell, show),
+            Action::Lamps => self.shine(shell),
+            Action::Lamp(which, dim) => self.switch(which as usize, dim, shell),
             Action::Prefer(_) | Action::Haptic(_) => {}
         }
     }
@@ -538,6 +578,7 @@ impl Host for Home {
             }
             shell.event(Event::SignIn(&CODE));
             shell.event(Event::StopsAt(&CODE));
+            shell.event(Event::LampsAt(&CODE));
             match self.data {
                 Data::Normal => shell.event(Event::Stops(&["Frydenlund", "Nationaltheatret"])),
                 Data::Crowded => shell.event(Event::Stops(&["Oslo lufthavn Gardermoen bussterminal", "Jernbanetorget", "Majorstuen", "Stavanger S"])),

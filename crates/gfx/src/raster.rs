@@ -39,6 +39,7 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], dots: &Dots, fx: Option<&
             }
             Shape::Round { rect, radius } => round::draw(t, area, rect, radius, c.color, a),
             Shape::Squircle { cx, cy, size } => squircle::draw(t, area, cx, cy, size, c.color, a),
+            Shape::Shine { cx, cy, size, shine } => squircle::shine(t, area, cx, cy, size, shine, a),
             Shape::Sky { sky, over, part } => sky::draw(t, area, &sky, (over, part as i32), a),
             Shape::Bar(bar) => bar::draw(t, area, &bar, c.color, a),
             Shape::Picture { x, y, image } => squircle::picture(t, area, x, y, image, a),
@@ -66,7 +67,7 @@ fn hides(c: &Cmd, tile: Rect) -> bool {
             let across = Rect { y0: rect.y0 + radius, y1: rect.y1 - radius, ..rect };
             if across.contains(tile) { across } else { Rect { x0: rect.x0 + radius, x1: rect.x1 - radius, ..rect } }
         }
-        Shape::Squircle { cx, cy, size } => squircle::inside(cx, cy, size),
+        Shape::Squircle { cx, cy, size } | Shape::Shine { cx, cy, size, .. } => squircle::inside(cx, cy, size),
         _ => return false,
     };
     // Its bounds can be smaller, where a layer was cut off.

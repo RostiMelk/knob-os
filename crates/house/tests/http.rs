@@ -129,7 +129,7 @@ fn speakers_get_as_much_sound_as_they_were_told() {
 fn a_speaker_can_ask_for_the_rest_of_a_sound() {
     let piece = Piece::parse(&address([10, 0, 0, 2].into(), shell::Sound::Rain, 1)).unwrap();
     let of = |range: &str| {
-        let mut wire = wire(&format!("GET /sleep/rain-1.wav HTTP/1.1\r\n{range}\r\n"));
+        let mut wire = wire(&format!("GET /ambiance/rain-1.wav HTTP/1.1\r\n{range}\r\n"));
         _ = block_on(answer(&mut wire, |r| Reply::Sound(piece, r.from)));
         let head = wire.heard.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let sound = wire.heard.split_off(head);

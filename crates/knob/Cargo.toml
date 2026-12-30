@@ -37,6 +37,17 @@ measure = ["dep:demo", "dep:image"]
 
 [profile.release]
 debug = "line-tables-only"
+# Two of these have to fit on the chip. Only drawing and pictures are worth the
+# room that speed takes.
+opt-level = "s"
+
+[profile.release.package]
+gfx.opt-level = 3
+shell.opt-level = 3
+house.opt-level = 3
+zune-jpeg.opt-level = 3
+zune-core.opt-level = 3
+esp-hal.opt-level = 3
 
 # It's built by another compiler, for another chip.
 [workspace]

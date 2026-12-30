@@ -76,10 +76,27 @@ pub trait Net {
 /// Packets to and from one place, any of which can get lost.
 #[allow(async_fn_in_trait)]
 pub trait Wire {
+    /// From now on it's about this one.
+    fn aim(&self, to: SocketAddrV4) -> Result<(), Trouble>;
+
     async fn send(&self, packet: &[u8]) -> Result<(), Trouble>;
 
     /// The next one, however long that takes.
     async fn hear(&self, into: &mut [u8]) -> Result<usize, Trouble>;
+}
+
+impl<W: Wire> Wire for &W {
+    fn aim(&self, to: SocketAddrV4) -> Result<(), Trouble> {
+        (**self).aim(to)
+    }
+
+    async fn send(&self, packet: &[u8]) -> Result<(), Trouble> {
+        (**self).send(packet).await
+    }
+
+    async fn hear(&self, into: &mut [u8]) -> Result<usize, Trouble> {
+        (**self).hear(into).await
+    }
 }
 
 /// Splits `scheme://host:port/path`. No port is 0, no path is `/`.

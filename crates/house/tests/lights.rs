@@ -1,12 +1,15 @@
 use std::cell::Cell;
 use std::io::{BufRead, BufReader, Write};
-use std::net::UdpSocket;
+use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::process::{Child, Command, Stdio};
 
 use embassy_futures::block_on;
 use embassy_time::Timer;
 use house::lights::dtls::connect;
+use house::lights::{Bulb, Door, PAGE, bulb, dimmed, find, lamp, places};
 use house::net::{Trouble, Wire};
+use house::pages::{Reply, Request};
+use shell::Dim;
 
 /// Real packets, some of which get lost.
 struct Udp<'a> {
@@ -16,6 +19,10 @@ struct Udp<'a> {
 }
 
 impl Wire for Udp<'_> {
+    fn aim(&self, _: SocketAddrV4) -> Result<(), Trouble> {
+        Ok(())
+    }
+
     async fn send(&self, packet: &[u8]) -> Result<(), Trouble> {
         self.sent.set(self.sent.get() + 1);
         if !self.loses.contains(&self.sent.get()) {
@@ -101,4 +108,95 @@ fn a_wrong_key_gets_nowhere() {
     let Some(server) = Server::start(KEY) else { return };
     let went = block_on(connect(server.wire(&[]), "knob", b"another one", random));
     assert!(matches!(went, Err(Trouble::Refused | Trouble::Slow)));
+}
+
+fn light(id: u32, name: &str, on: u8, level: u8, more: &str) -> Bulb {
+    let text = format!(
+        r#"{{"9001":"{name}","9002":1500000000,"9003":{id},"9019":1,"9054":0,"5750":2,"3":{{"0":"IKEA of Sweden","1":"TRADFRI bulb E27","9":3}},"3311":[{{"5850":{on},"5851":{level},"9003":0{more}}}]}}"#
+    );
+    bulb(&text).unwrap()
+}
+
+#[test]
+fn bulbs_and_plugs_are_understood_and_remotes_are_not() {
+    let lamp = light(65537, "Desk", 1, 127, r#","5706":"efd275","5707":5427,"5708":42596"#);
+    assert_eq!(lamp, Bulb { id: 65537, name: "Desk".into(), on: true, level: Some(127), color: 0xefd275, there: true });
+    let plug = bulb(r#"{"9001":"Coffee","9003":65538,"9019":0,"3312":[{"5850":0,"9003":0}]}"#).unwrap();
+    assert_eq!((plug.on, plug.level, plug.there), (false, None, false), "it's unplugged");
+    assert_eq!(bulb(r#"{"9001":"Remote","9003":65539,"9019":1,"15009":[{"9003":0}]}"#), None);
+    // Mixed in their app, and it only says how.
+    let mixed = light(1, "x", 1, 254, r#","5706":"0","5707":0,"5708":65279"#).color;
+    assert!(mixed >> 16 > 0xf0 && mixed & 0xffff < 0x0808, "{mixed:x} is red");
+}
+
+#[test]
+fn numbered_lamps_are_one_and_the_rest_keep_their_names() {
+    let mut all = vec![
+        light(1, "Spot 2", 1, 254, ""),
+        light(2, "spot", 0, 10, ""),
+        light(3, "Floor 7", 0, 100, ""),
+        light(4, "Spot 1", 1, 127, ""),
+    ];
+    all.push(Bulb { level: None, ..light(5, "Spot 3", 1, 1, "") });
+    let there = places(&all);
+    let names: Vec<_> = there.iter().map(|p| (p.name.as_str(), p.of.len(), p.all)).collect();
+    assert_eq!(names, [("Floor 7", 1, false), ("Spot", 3, false), ("Spot 3", 1, false), ("All lights", 4, true)]);
+
+    let spots = lamp(&there[1], &all);
+    assert_eq!((spots.on, spots.level), (true, Some(75)), "the one that's off doesn't count");
+    all[0].there = false;
+    assert_eq!(lamp(&there[1], &all).level, Some(50), "nor does one that doesn't answer");
+    assert!(places(&all[..1]).iter().all(|p| !p.all), "there's nothing to add to one lamp");
+}
+
+#[test]
+fn a_lamp_is_told_what_to_do() {
+    let desk = light(1, "Desk", 0, 100, "");
+    let (after, body) = dimmed(&desk, Dim::To(50));
+    assert_eq!((after.on, after.level, body.as_str()), (true, Some(127), r#"{"3311":[{"5850":1,"5851":127}]}"#));
+    let (after, body) = dimmed(&after, Dim::To(0));
+    assert_eq!((after.on, after.level, body.as_str()), (false, Some(127), r#"{"3311":[{"5850":0}]}"#), "it knows how bright it was");
+    assert_eq!(dimmed(&after, Dim::On).1, r#"{"3311":[{"5850":1}]}"#);
+    assert_eq!(dimmed(&desk, Dim::To(1)).0.level, Some(2));
+    let plug = Bulb { level: None, ..desk };
+    assert_eq!(dimmed(&plug, Dim::To(50)).1, r#"{"3312":[{"5850":1}]}"#);
+}
+
+#[test]
+fn a_phone_types_the_code() {
+    let door = Door::new();
+    let ask = |method, body: &str| door.answer(&Request { method, path: PAGE, query: "", body, from: 0 });
+    let shown = || match ask("GET", "") {
+        Reply::Page(text) => ["One moment", "That’s it", "Connect your lamps", "Capital letters"].map(|t| {
+            let at = text.find(t).unwrap_or(0);
+            at > 0 && !text[..at].rsplit('<').take(2).any(|tag| tag.contains("hidden"))
+        }),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(shown(), [false, false, true, false]);
+    assert_eq!(ask("POST", "code=no%22pe"), Reply::See(PAGE.into()));
+    assert_eq!(shown(), [false, false, true, true]);
+    ask("POST", "code=+aB3dE5gH7jK9mN1p+");
+    assert_eq!(shown(), [true, false, false, false]);
+}
+
+#[test]
+fn the_gateway_is_found_by_its_name() {
+    let answer = |name: &str| {
+        let mut out = vec![0, 0, 0x84, 0, 0, 1, 0, 1, 0, 0, 0, 1];
+        out.extend_from_slice(&find::QUESTION[12..]);
+        let record = |out: &mut Vec<u8>, kind: u8, data: &[u8]| {
+            out.extend_from_slice(&[0xc0, 12, 0, kind, 0, 1, 0, 0, 0, 10, 0, data.len() as u8]);
+            out.extend_from_slice(data);
+        };
+        record(&mut out, 12, &[&[name.len() as u8], name.as_bytes(), &[0xc0, 12]].concat());
+        record(&mut out, 1, &[192, 0, 2, 7]);
+        out
+    };
+    let good = answer("gw-0123456789ab");
+    assert_eq!(find::read(&good), Some(Ipv4Addr::new(192, 0, 2, 7)));
+    assert_eq!(find::read(&answer("printer")), None);
+    for n in 0..good.len() {
+        assert_eq!(find::read(&good[..n]), None, "cut off after {n}");
+    }
 }

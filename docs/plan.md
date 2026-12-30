@@ -4,12 +4,13 @@
 
 | Part | State |
 | --- | --- |
-| Simulator, renderer, launcher, seven apps and a speaker module, manifests | Works in the simulator and browser |
+| Simulator, renderer, launcher, the apps and a speaker module, manifests | Works in the simulator and browser |
 | Web page for choosing apps and installing | Reading, checking and writing works on a real knob. Not tried yet: a whole install, with our own bootloader |
 | Running on a knob, Wi-Fi, setup with a phone | Works: `./try-on-knob.sh`. Not tried yet: joining from a real phone, and a knob that knows no network |
 | Sonos | Shows rooms, groups, songs and covers. Playing, grouping and the sound of timers and alarms haven't been tried on real speakers |
 | Clock and weather at rest | Works on a knob, with real time and weather |
 | Spotify sign-in and playlists | Signing in works with a real account. Not tried yet: what was played lately, and playing a playlist, an album or Liked Songs on a real speaker |
+| Lights | Reads real lamps through a real gateway. Not tried yet: switching one |
 | Voice, updates | Pretend, in `crates/demo`. To be written in Rust; the [radio firmware's C++](https://github.com/RostiMelk/knob/tree/main/components) shows what the devices expect |
 
 ## Rust, not Blood
@@ -109,7 +110,10 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - An alarm needs the time, which comes from the network. After a power cut it's back once Wi-Fi is. One that came due while the knob was off doesn't ring late.
 - A timer or an alarm nobody answers sounds for ten minutes.
 - Departures asks [Entur](https://developer.entur.org) only while someone looks at it. A phone chooses the stops, on a page the knob serves at `/stops`; the phone searches for them itself.
-- Sleep plays rain, waves, a stream, wind, a fireplace or brown noise. The knob makes them as it goes and serves them to the speaker as a WAV that's as long as someone chose, up to eight hours, and fades out by itself. That way nothing repeats, there's no gap, and it works without internet. It has to stay on Wi-Fi all night for it.
+- Ambiance plays rain, waves, a stream, wind, a fireplace or brown noise. The knob makes them as it goes and serves them to the speaker as a WAV that's as long as someone chose, up to eight hours, and fades out by itself. That way nothing repeats, there's no gap, and it works without internet. It has to stay on Wi-Fi all night for it.
+- Lights talks to IKEA's older gateway, TRÅDFRI, over the home network (CoAP over DTLS). Someone types the code on the gateway's sticker on the knob's page `/lights`, once; the knob trades it for a key of its own and forgets it. HomeKit would reach more lamps, but a gateway that's in someone's Apple Home already doesn't let anyone else in. The newer DIRIGERA doesn't speak this.
+- Lamps that only differ by a number are one place to turn to, such as Spot 1 to 4. "All lights" leaves out everything on a plug, because the knob can't tell a lamp from a fridge there.
+- The knob asks the lamps how they are every ten seconds while someone looks, and once a day otherwise, so the gateway doesn't forget it.
 - Podcasts shows the podcasts everyone who signed in follows on Spotify, the one with the newest episode first. An episode starts from the beginning: where someone was in it needs a permission that would make them sign in again.
 
 ## Setting up a knob from the browser
@@ -222,6 +226,12 @@ A picture of the whole screen takes 6 ms just to fetch, so moving two of them pa
 - The two layers, the light and the colors are put together eight pixels at a time, and only packed into the screen's 65,536 colors at the end. That's also when it's dithered, so there are no bands.
 
 A frame of it takes about 13 ms with all the text on top.
+
+## What's built for speed
+
+Both slots have to hold the whole firmware, 3.5 MB. Drawing, scaling covers and decoding them are built to be fast; everything else to be small, in `crates/knob/Cargo.toml`. That takes half a megabyte off, and the drawing code comes out the same.
+
+The price is that the compiler then makes big things on the stack and copies them to where they belong. The network's stack ran out that way once. So what's big and async goes through `crates/house/src/boxed.rs`, and 12 KB of that stack is never used, after signing in and loading everything. `memory`, sent over the cable, tells how much that is.
 
 ## Open questions
 

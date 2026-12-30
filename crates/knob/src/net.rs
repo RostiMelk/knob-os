@@ -1,6 +1,5 @@
 //! Wi-Fi, and everything that needs it.
 
-use alloc::boxed::Box;
 use alloc::string::String;
 
 use embassy_executor::Spawner;
@@ -11,26 +10,30 @@ use esp_hal::peripherals::WIFI;
 use esp_hal::rng::{Rng, Trng, TrngSource};
 use esp_println::println;
 use esp_radio::wifi::{Config, ControllerConfig, Interface};
+use house::boxed::boxed;
 use house::departures::Board;
+use house::lights::Door;
 use house::link::{News, sought, tell};
 use house::memory::networks;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
 use shell::{Seek, Station};
-use static_cell::StaticCell;
+use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::power::{self, Gauge};
+use crate::serve::Pages;
 use crate::setup::{End, choose};
 use crate::store::Store;
-use crate::web::{Web, roots};
+use crate::web::{Line, Web, roots};
 use crate::wifi::{Wifi, bars, join, stations};
 
-/// And one to get an address, and one to look up others.
-const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 2;
+/// And one to get an address, one to look up others, and one for the lamps.
+const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 3;
 
 pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gauge: Gauge) -> ! {
     static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
-    static RESOURCES: StaticCell<StackResources<SOCKETS>> = StaticCell::new();
+    // 10 KB that must never pass through this function's stack, which stays.
+    static RESOURCES: ConstStaticCell<StackResources<SOCKETS>> = ConstStaticCell::new(StackResources::new());
 
     // Half of the default buffers: what we stream is a song's cover, not video.
     let config = ControllerConfig::default()
@@ -41,6 +44,7 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         .with_tx_queue_size(16);
     static DESK: Desk = Desk::new();
     static BOARD: Board = Board::new();
+    static DOOR: Door = Door::new();
     let controller = Wifi::new(wifi, config).expect("Wi-Fi starts");
     // SAFETY: the radio is on from here, and its noise makes the numbers random.
     unsafe { TrngSource::increase_entropy_source_counter() };
@@ -53,7 +57,7 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
     let random = Rng::new();
     let seed = (random.random() as u64) << 32 | random.random() as u64;
     let (stack, runner) =
-        embassy_net::new(Interface::station(), NetConfig::dhcpv4(Default::default()), RESOURCES.init(StackResources::new()), seed);
+        embassy_net::new(Interface::station(), NetConfig::dhcpv4(Default::default()), RESOURCES.take(), seed);
     EXECUTOR.init(esp_rtos::embassy::Executor::new()).run(|spawner: Spawner| {
         spawner.spawn(preferences(store, stations).unwrap());
         spawner.spawn(power::watch(gauge).unwrap());
@@ -65,7 +69,8 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         spawner.spawn(outside(web, store).unwrap());
         spawner.spawn(playlists(web, store, &DESK).unwrap());
         spawner.spawn(departures(web, store, &BOARD).unwrap());
-        crate::serve::start(spawner, stack, &DESK, &BOARD);
+        spawner.spawn(lights(web, store, &DOOR).unwrap());
+        crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR });
     })
 }
 
@@ -84,22 +89,28 @@ async fn preferences(store: &'static Store, stations: &'static [Station]) {
 
 #[embassy_executor::task]
 async fn speakers(web: Web, store: &'static Store, desk: &'static Desk, stations: &'static [Station]) {
-    Box::pin(house::speakers::run(&web, store, desk, stations)).await
+    boxed(|| house::speakers::run(&web, store, desk, stations)).await
 }
 
 #[embassy_executor::task]
 async fn outside(web: Web, store: &'static Store) {
-    Box::pin(house::outside::run(&web, store)).await
+    boxed(|| house::outside::run(&web, store)).await
 }
 
 #[embassy_executor::task]
 async fn playlists(web: Web, store: &'static Store, desk: &'static Desk) {
-    Box::pin(house::spotify::run(&web, store, desk, || Rng::new().random())).await
+    boxed(|| house::spotify::run(&web, store, desk, || Rng::new().random())).await
 }
 
 #[embassy_executor::task]
 async fn departures(web: Web, store: &'static Store, board: &'static Board) {
-    Box::pin(house::departures::run(&web, store, board)).await
+    boxed(|| house::departures::run(&web, store, board)).await
+}
+
+#[embassy_executor::task]
+async fn lights(web: Web, store: &'static Store, door: &'static Door) {
+    let line = Line::new(web.stack);
+    boxed(|| house::lights::run(&web, &line, store, door, || Rng::new().random())).await
 }
 
 fn wait_s(tries: u32) -> u64 {

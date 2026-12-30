@@ -9,7 +9,7 @@ use crate::shape::arc::Arc;
 use crate::shape::bar::Bar;
 use crate::shape::code::{self, Code};
 use crate::shape::sky::Sky;
-use crate::shape::squircle;
+use crate::shape::squircle::{self, Shine};
 use crate::shape::swarm::Swarm;
 use crate::{H, Rect, W};
 
@@ -62,6 +62,7 @@ pub enum Shape {
     Round { rect: Rect, radius: i32 },
     /// The shape of an app icon, in one color. In 1/16 px.
     Squircle { cx: i32, cy: i32, size: i32 },
+    Shine { cx: i32, cy: i32, size: i32, shine: Shine },
     /// All of the screen, over one color that shows through if it isn't there
     /// entirely.
     Sky { sky: Sky, over: u16, part: u8 },
@@ -281,6 +282,13 @@ impl List {
         let (cx, cy) = self.place(cx, cy);
         let size = size * self.zoom.size >> 8;
         self.push(Shape::Squircle { cx, cy, size }, color, alpha, squircle::bounds(cx, cy, size));
+    }
+
+    /// As `squircle`, but lit.
+    pub fn shine(&mut self, cx: i32, cy: i32, size: i32, shine: Shine, alpha: u32) {
+        let (cx, cy) = self.place(cx, cy);
+        let size = size * self.zoom.size >> 8;
+        self.push(Shape::Shine { cx, cy, size, shine }, 0, alpha, squircle::bounds(cx, cy, size));
     }
 
     pub fn swarm(&mut self, swarm: Swarm, color: u16, alpha: u32) {

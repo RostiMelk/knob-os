@@ -4,7 +4,6 @@
 //! A phone chooses the stops: a code on the knob leads it to `/stops`, and that
 //! page looks them up by itself.
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -176,12 +175,10 @@ pub async fn run(net: &impl Net, memory: impl Memory, board: &Board) -> ! {
     let known = unpack(&memory.get(Key::Stops).unwrap_or_default());
     board.with(|all| *all = known.into_iter().map(|[id, name]| Stop { id, name }).collect());
     tell_stops(board).await;
-    let mut at = None;
+    let mut lead = qr::Lead::new(PAGE);
     loop {
-        if let Some(us) = net.address().filter(|us| at != Some(*us)) {
-            at = Some(us);
-            // Leaked, as the interface may keep it. It's rarely a new address.
-            tell(Event::StopsAt(Box::leak(Box::new(qr::draw(&format!("http://{us}{PAGE}")))))).await;
+        if let Some(code) = lead.new_one(net) {
+            tell(Event::StopsAt(code)).await;
         }
         match select3(asked(), board.changed.wait(), Timer::after(Duration::from_secs(5))).await {
             Either3::First(which) => {

@@ -10,7 +10,7 @@ what=${1:-knob}
 cargo +esp build -q --release --bin "$what" $([ "$what" = knob ] || echo "--features $what")
 built=../../target/knob/$target/release/$what
 # What's left on the chip is the network's stack. The last 4 KB of it guard the
-# rest, and the network has been seen to use 8.
+# rest, and the network has been seen to use 13.
 stack=$(xtensa-esp32s3-elf-size -A $built | awk '$1 == ".stack" { print $2 }')
 if [ "$stack" -lt 24000 ]; then
   echo "Only $stack bytes of stack left, and it needs 24000: something on the chip has grown." >&2
