@@ -1,13 +1,12 @@
 use gfx::{Align, Code, List, W, rgb};
 
 use crate::alarms::DAY;
-use crate::anim::{Spring, Step};
+use crate::anim::Step;
 use crate::app::{App, Stays};
-use crate::host::{Action, Event, Haptic, MAX_LEAVING, MAX_NEXT, MAX_STOPS};
+use crate::host::{Action, Event, MAX_LEAVING, MAX_NEXT, MAX_STOPS};
 use crate::services::Services;
-use crate::stage::{self, End, QUIET, Row, Rows};
+use crate::stage::{self, Marks, NOTE_Y, QUIET, Row, Rows};
 use crate::text::{Str, fit};
-use crate::touch::Swipe;
 use crate::{WHITE, assets};
 
 const MINUTE: u32 = 60_000;
@@ -53,7 +52,7 @@ pub struct AppMain {
     asked: Option<u32>,
     rows: Rows,
     places: Rows,
-    lit: Spring,
+    marks: Marks,
 }
 
 /// How long until then, unless it has been.
@@ -100,7 +99,7 @@ impl AppMain {
             asked: None,
             rows: Rows::new(102, 4),
             places: Rows::new(102, 4),
-            lit: Spring::new(0.0, 24.0),
+            marks: Marks::new(),
         }
     }
 
@@ -133,14 +132,6 @@ impl AppMain {
         (self.stop, self.known, self.asked, self.lost) = (to, 0, None, false);
         self.rows.jump(0);
         self.page = Page::List;
-    }
-
-    fn back(&mut self) {
-        self.page = match self.page {
-            Page::Scan if self.count > 0 => Page::Stops,
-            page if self.count == 0 => page,
-            _ => Page::List,
-        };
     }
 }
 
@@ -188,11 +179,9 @@ impl App for AppMain {
             Page::List => self.rows.turn(by, count, s),
             Page::One => {
                 let at = self.place(s).unwrap_or(0);
-                let to = (at as i32 + by).clamp(0, count.max(1) as i32 - 1) as usize;
-                let line = self.lines(s).nth(to).copied();
-                if to != at && let Some(line) = line {
+                let to = stage::step(at, by, count, s);
+                if let Some(line) = to.and_then(|to| self.lines(s).nth(to).copied()) {
                     self.line = line;
-                    s.act(Haptic::Tick);
                 }
             }
             Page::Stops => self.places.turn(by, self.count + 1, s),
@@ -220,14 +209,16 @@ impl App for AppMain {
                 Some(_) => self.page = Page::Scan,
                 None => {}
             },
-            Page::One | Page::Scan => self.back(),
+            Page::One | Page::Scan => self.back(s),
         }
     }
 
-    fn swipe(&mut self, to: Swipe, _s: &mut Services) {
-        if to == Swipe::Right {
-            self.back();
-        }
+    fn back(&mut self, _s: &mut Services) {
+        self.page = match self.page {
+            Page::Scan if self.count > 0 => Page::Stops,
+            page if self.count == 0 => page,
+            _ => Page::List,
+        };
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
@@ -259,17 +250,14 @@ impl App for AppMain {
                 None => self.page = Page::List,
             }
         }
-        self.lit.to = match self.page {
+        let lit = match self.page {
             Page::One => {
                 let next = s.time().and_then(|now| self.lines(s).nth(place?)?.next(now).next());
                 next.map_or(0.0, |(_, left)| (left / 7500) as f32 / 8.0).min(60.0)
             }
             _ => 0.0,
         };
-        if (self.lit.to - self.lit.at).abs() <= 0.25 {
-            self.lit.jump(self.lit.to);
-        }
-        self.lit.step(by) | self.rows.tick(by) | self.places.tick(by)
+        self.marks.tick(lit, by) | self.rows.tick(by) | self.places.tick(by)
     }
 
     fn ground(&self, _s: &Services) -> Option<u16> {
@@ -279,21 +267,17 @@ impl App for AppMain {
     fn draw(&self, l: &mut List, s: &Services) {
         match self.page {
             Page::Scan => {
-                let Some(code) = self.code else {
-                    return stage::note(l, 158, "No network", ["Departures need Wi-Fi", ""]);
+                let (title, about) = match self.count {
+                    0 => ("Scan to add a stop", "Buses, trams, trains and boats"),
+                    _ => ("Scan for other stops", "Tap to go back"),
                 };
-                stage::code(l, code, PAPER);
-                if self.count == 0 {
-                    stage::code_caption(l, "Scan to add a stop", "Buses, trams, trains and boats");
-                } else {
-                    stage::code_caption(l, "Scan for other stops", "Tap to go back");
-                }
+                stage::scan(l, self.code, PAPER, title, about, "Departures need Wi-Fi");
             }
             Page::Stops => {
-                stage::line(l, 46, assets::TEXT_22, "Stops", WHITE, 32);
+                stage::title(l, "Stops");
                 self.places.draw(l, self.count + 1, |i| match self.stops[..self.count].get(i) {
-                    Some(name) => Row { icon: "", name: name.as_str(), end: End::Chosen(i == self.stop) },
-                    None => Row { icon: assets::PLUS, name: "Add or remove", end: End::Value(Str::new()) },
+                    Some(name) => Row::new(name.as_str()).chosen(i == self.stop),
+                    None => Row::new("Add or remove").icon(assets::PLUS),
                 });
             }
             Page::List => {
@@ -305,17 +289,17 @@ impl App for AppMain {
                         false if self.known > 0 || self.asked.is_some_and(|t| s.now().wrapping_sub(t) > 8000) => ("Nothing leaves", "for the next few hours"),
                         false => ("Looking", "What leaves from here"),
                     };
-                    return stage::note(l, 158, title, [about, ""]);
+                    return stage::note(l, NOTE_Y, title, [about, ""]);
                 };
                 self.rows.draw(l, count, |i| {
                     let line = self.lines(s).nth(i).unwrap_or(&Line::NONE);
                     let next = line.next(now).next().map_or(Str::new(), |(at, left)| soon(at, left));
-                    Row { icon: "", name: line.to.as_str(), end: End::Leaves { line: line.name.as_str(), color: line.color, ink: line.ink, next } }
+                    Row::new(line.to.as_str()).badge(line.name.as_str(), line.color, line.ink).strong(next)
                 });
             }
             Page::One => {
                 let Some((now, line)) = s.time().zip(self.place(s).and_then(|i| self.lines(s).nth(i))) else { return };
-                stage::ticks(l, self.lit.at, stage::ORANGE, 32);
+                self.marks.draw(l);
                 self.draw_line(l, line);
                 let mut then = Str::<48>::new();
                 for (i, (at, left)) in line.next(now).enumerate() {

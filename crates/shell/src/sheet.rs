@@ -4,7 +4,8 @@ use crate::anim::Step;
 use crate::drawer::Drawer;
 use crate::host::Order;
 use crate::services::Services;
-use crate::stage::{self, End, Row, Rows, Waits};
+use crate::stage::{self, Row, Rows, Waits};
+use crate::text::Str;
 use crate::WHITE;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -136,17 +137,13 @@ impl Sheet {
             match self.page {
                 Page::Speakers => {
                     stage::heading(l, "Speakers", "Tap to add or remove");
-                    self.rows.draw(l, count, |i| Row {
-                        icon: "",
-                        name: s.playback.rooms[i].as_str(),
-                        end: End::Chosen(s.playback.group >> i & 1 == 1),
-                    });
+                    self.rows.draw(l, count, |i| Row::new(s.playback.rooms[i].as_str()).chosen(s.playback.group >> i & 1 == 1));
                 }
                 Page::Songs => {
                     stage::heading(l, "Songs", stage::place(self.rows.at(), count).as_str());
                     self.rows.draw(l, count, |i| {
                         let (name, by, cover) = s.queue.song(i).map_or(("", "", None), |x| (x.title.as_str(), x.by.as_str(), x.cover));
-                        Row { icon: "", name, end: End::Song { by, cover: cover.map(|c| c.small).ok_or(self.waits.blank), on: i == s.queue.at } }
+                        Row::new(name).about(Str::from(by)).cover(cover.map(|c| c.small).ok_or(self.waits.blank)).playing(i == s.queue.at)
                     });
                 }
             }

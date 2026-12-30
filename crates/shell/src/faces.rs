@@ -307,7 +307,7 @@ fn beside(l: &mut List, s: &Services, time: u32, y: i32, ink: u16, at: &impl Fn(
         all[1] = (assets::BELL, at);
     }
     if let Some(left) = s.system.power.low() {
-        all[2] = (stage::battery(left), percent(left));
+        all[2] = (stage::battery(left), Str::percent(left));
     }
     let some = || all.iter().filter(|(_, text)| !text.is_empty());
     let wide = |(icon, text): &(&str, Str<12>)| if icon.is_empty() { 0 } else { ICON } + TEXT_18.measure(text.as_str());
@@ -340,12 +340,6 @@ fn alarm(s: &Services, time: u32) -> Option<Str<12>> {
     Some(text)
 }
 
-fn percent(of: u8) -> Str<12> {
-    let mut text = Str::new();
-    text.number(of as u32);
-    text.push("%");
-    text
-}
 
 /// How the photo someone tries looks.
 pub fn draw_trial(l: &mut List, s: &Services, hours: &Hours) {
@@ -382,7 +376,7 @@ fn facts(l: &mut List, s: &Services, time: u32, x: i32, far: i32, ink: u16, at: 
         fact(MID + far, assets::BELL, text.as_str());
     }
     if let Some(left) = s.system.power.low() {
-        fact(MID - far, stage::battery(left), percent(left).as_str());
+        fact(MID - far, stage::battery(left), Str::<8>::percent(left).as_str());
     }
 }
 

@@ -19,8 +19,17 @@ fn agrees_with_objdump() {
     let (mut seen, mut wrong) = (0, vec![]);
     // Constants are labeled as so far before the first function, or follow the
     // end of another one, up to the next label. Some look like instructions, even
-    // like one that loads a constant.
-    let constants: BTreeSet<u32> = text.lines().filter_map(|line| line.split_once("\tl32r\t")?.1.split([' ', ',']).nth(2).and_then(|at| u32::from_str_radix(at, 16).ok())).collect();
+    // like one that loads a constant. So do tables of where to jump, whose
+    // address is a constant: one within a function.
+    let hex = |at: &str| u32::from_str_radix(at, 16).ok();
+    let loads = text.lines().filter_map(|line| Some(line.split_once("\tl32r\t")?.1));
+    let constants: BTreeSet<u32> = loads
+        .flat_map(|load| {
+            let value = load.split_once('(').filter(|(_, value)| value.contains("+0x"));
+            [load.split([' ', ',']).nth(2).and_then(hex), value.and_then(|(_, value)| hex(value.split(' ').next()?))]
+        })
+        .flatten()
+        .collect();
     let (mut code, mut ended) = (false, false);
     for line in text.lines() {
         if line.ends_with(">:") {
@@ -31,7 +40,7 @@ fn agrees_with_objdump() {
         let Ok(pc) = u32::from_str_radix(at.trim().trim_end_matches(':'), 16) else { continue };
         let (hex, name) = (hex.trim(), name.trim());
         code &= !ended || constants.range(pc..pc + hex.len() as u32 / 2).next().is_none();
-        ended = matches!(name.trim_end_matches(".n"), "ret" | "retw" | "j" | "jx" | "ill");
+        ended = matches!(name.trim_end_matches(".n"), "ret" | "retw" | "j" | "jx" | "ill" | "call8" | "callx8");
         if !code {
             continue;
         }
@@ -68,6 +77,7 @@ fn agrees_with_objdump() {
             wrong.push(format!("{}  ->  {i:?}", line.trim()));
         }
     }
+    println!("{seen} compared");
     assert!(seen > 10_000, "{seen}");
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
 }

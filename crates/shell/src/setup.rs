@@ -12,7 +12,7 @@ use crate::anim::{Spring, Step, lerp};
 use crate::app::Role;
 use crate::host::{Access, Haptic, MAX_NETWORKS, Network, Order, Own, Progress, Seek};
 use crate::services::Services;
-use crate::stage::{self, End, Row, Rows};
+use crate::stage::{self, Row, Rows};
 use crate::text::{Str, fit};
 use crate::touch::{Swipe, Touch};
 use crate::{Input, WHITE, assets};
@@ -385,11 +385,7 @@ impl Setup {
             Page::Looking => about(l, assets::SPEAKER, "Speakers", ["Looking around", ""]),
             Page::Speakers => {
                 stage::heading(l, "Where to play?", "You can add more later");
-                self.rows.draw(l, s.playback.room_count, |i| Row {
-                    icon: assets::SPEAKER,
-                    name: s.playback.rooms[i].as_str(),
-                    end: End::Value(Str::new()),
-                });
+                self.rows.draw(l, s.playback.room_count, |i| Row::new(s.playback.rooms[i].as_str()).icon(assets::SPEAKER));
             }
             Page::Try(gesture) => self.draw_try(l, gesture, s),
         }
@@ -398,17 +394,17 @@ impl Setup {
 
     fn row(&self, i: usize) -> Row<'_> {
         if i >= self.count {
-            return Row { icon: assets::WIFI, name: "Other", end: End::Value(Str::from("Hidden")) };
+            return Row::new("Other").icon(assets::WIFI).value(Str::from("Hidden"));
         }
         let (name, bars, access) = &self.all[i];
-        let end = match access {
-            Access::Here => End::Chosen(true),
-            Access::Saved => End::Value(Str::from("Saved")),
-            Access::Open => End::Value(Str::from("Open")),
-            Access::Locked => End::Value(Str::new()),
-        };
         let icon = [assets::WIFI_WEAK, assets::WIFI_FAIR, assets::WIFI][bars.clamp(&1, &3).wrapping_sub(1) as usize];
-        Row { icon, name: name.as_str(), end }
+        let row = Row::new(name.as_str()).icon(icon);
+        match access {
+            Access::Here => row.chosen(true),
+            Access::Saved => row.value(Str::from("Saved")),
+            Access::Open => row.value(Str::from("Open")),
+            Access::Locked => row,
+        }
     }
 
     /// Until there's a code.

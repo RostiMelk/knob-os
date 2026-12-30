@@ -329,10 +329,7 @@ fn draw_weather(l: &mut List, w: &Weather, time: u32, sky: u32, at: impl Fn(&mut
     text.number(w.wind as u32);
     text.push(" m/s");
     fact(if w.sun.is_some() { MID } else { MID - 44 }, assets::WIND, text.as_str());
-    text.clear();
-    text.number(w.damp as u32);
-    text.push("%");
-    fact(if w.sun.is_some() { MID + 76 } else { MID + 44 }, assets::DROPLETS, text.as_str());
+    fact(if w.sun.is_some() { MID + 76 } else { MID + 44 }, assets::DROPLETS, Str::<8>::percent(w.damp).as_str());
 }
 
 fn look(sky: Sky, night: bool) -> (&'static str, &'static str) {

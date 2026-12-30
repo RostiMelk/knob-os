@@ -5,9 +5,8 @@ use crate::app::{App, Stays};
 use crate::faces::{self, Hours};
 use crate::host::{Action, Event, Haptic, Power, Preferences, Watch};
 use crate::services::{Place, Services};
-use crate::stage::{self, Button, Carousel, End, Row, Rows};
+use crate::stage::{self, Button, Carousel, Row, Rows};
 use crate::text::Str;
-use crate::touch::Swipe;
 use crate::{VERSION, WHITE, assets};
 
 /// How many rows are on screen at once.
@@ -90,12 +89,6 @@ impl AppMain {
     }
 
     fn row(item: Item, s: &Services) -> Row<'static> {
-        let percent = |n: u8| {
-            let mut out = Str::new();
-            out.number(n as u32);
-            out.push("%");
-            out
-        };
         let (icon, name, value) = match item {
             Item::Wifi => {
                 let icon = match s.system.bars {
@@ -107,10 +100,10 @@ impl AppMain {
                 (icon, "Wi-Fi", Str::from(if name.is_empty() { "Not connected" } else { name }))
             }
             Item::Battery => match s.system.power {
-                Power::Battery(left) => (stage::battery(left), "Battery", percent(left)),
+                Power::Battery(left) => (stage::battery(left), "Battery", Str::percent(left)),
                 _ => (assets::CHARGING, "Battery", Str::from("Plugged in")),
             },
-            Item::Light => (assets::LIGHT, "Brightness", percent(s.preferences.light)),
+            Item::Light => (assets::LIGHT, "Brightness", Str::percent(s.preferences.light)),
             Item::Clock => (assets::CLOCK, "Clock", Str::from(s.preferences.watch.name())),
             Item::Rest => {
                 let (number, unit) = spoken(s.preferences.rest);
@@ -123,12 +116,12 @@ impl AppMain {
             Item::Software if s.system.update.is_empty() => (assets::DOWNLOAD, "Software", Str::from(VERSION)),
             Item::Software => {
                 let update = || Str::from(s.system.update.as_str());
-                (assets::DOWNLOAD, "Update", s.system.progress.map_or_else(update, percent))
+                (assets::DOWNLOAD, "Update", s.system.progress.map_or_else(update, Str::percent))
             }
             Item::Speakers => (assets::SPEAKER, "Speakers", s.group_label(120)),
             Item::Motion => (assets::MOTION, "Motion", Str::from(if s.preferences.calm { "Reduced" } else { "Full" })),
         };
-        Row { icon, name, end: End::Value(value) }
+        Row::new(name).icon(icon).value(value)
     }
 
     fn choose(&mut self, item: Item, s: &mut Services) {
@@ -185,10 +178,8 @@ impl App for AppMain {
             }
             Page::Rest => {
                 let choices = Preferences::RESTS;
-                let rest = choices[(rest(s) as i32 + by).clamp(0, choices.len() as i32 - 1) as usize];
-                if rest != s.preferences.rest {
-                    s.prefer(Preferences { rest, ..s.preferences });
-                    s.act(Haptic::Tick);
+                if let Some(to) = stage::step(rest(s), by, choices.len(), s) {
+                    s.prefer(Preferences { rest: choices[to], ..s.preferences });
                 }
             }
             Page::Clock => {
@@ -267,34 +258,24 @@ impl App for AppMain {
         if matches!(self.page, Page::Light | Page::Rest | Page::Update) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
     }
 
-    fn swipe(&mut self, to: Swipe, _s: &mut Services) {
-        if to == Swipe::Right {
-            self.page = match self.page {
-                Page::Scan => Page::Clock,
-                Page::Offer | Page::Light | Page::Rest => Page::List,
-                page => page,
-            };
-        }
+    fn back(&mut self, _s: &mut Services) {
+        self.page = match self.page {
+            Page::Scan => Page::Clock,
+            Page::Offer | Page::Light | Page::Rest => Page::List,
+            page => page,
+        };
     }
 
     fn status(&self, s: &Services) -> Str<48> {
-        let mut out = Str::new();
-        match s.system.progress {
-            Some(100) => out.push("Restarting"),
-            Some(percent) => {
-                out.push("Updating, ");
-                out.number(percent as u32);
-                out.push("%");
-            }
-            None if !s.system.update.is_empty() => out.push("Update ready"),
-            None => {
-                if let Power::Battery(left) = s.system.power {
-                    out.push("Battery ");
-                    out.number(left as u32);
-                    out.push("%");
-                }
-            }
-        }
+        let (what, percent) = match (s.system.progress, s.system.power) {
+            (Some(100), _) => return Str::from("Restarting"),
+            (Some(percent), _) => ("Updating, ", percent),
+            _ if !s.system.update.is_empty() => return Str::from("Update ready"),
+            (None, Power::Battery(left)) => ("Battery ", left),
+            _ => return Str::new(),
+        };
+        let mut out = Str::from(what);
+        out.push(Str::<8>::percent(percent).as_str());
         out
     }
 
@@ -312,13 +293,13 @@ impl App for AppMain {
     fn draw(&self, l: &mut List, s: &Services) {
         match self.page {
             Page::List => {
-                stage::line(l, 46, assets::TEXT_22, "Settings", WHITE, 32);
+                stage::title(l, "Settings");
                 self.rows.draw(l, items(s).count(), |i| AppMain::row(items(s).nth(i).unwrap_or(Item::Motion), s));
             }
             Page::Light => {
-                let light = s.preferences.light as u32;
+                let light = s.preferences.light;
                 stage::ticks(l, light as f32 * 0.6, WHITE, 32);
-                big_percent(l, light);
+                stage::percent(l, light);
                 stage::line(l, 231, assets::TEXT_16, "Brightness", WHITE, stage::QUIET);
             }
             Page::Rest => {
@@ -345,13 +326,7 @@ impl App for AppMain {
                 }
             }
             Page::Scan if s.trial.is_some() => faces::draw_trial(l, s, &self.hours),
-            Page::Scan => match self.code {
-                Some(code) => {
-                    stage::code(l, code, PAPER);
-                    stage::code_caption(l, "Scan to add a photo", "From your phone");
-                }
-                None => stage::note(l, 158, "No network", ["Photos come over Wi-Fi", ""]),
-            },
+            Page::Scan => stage::scan(l, self.code, PAPER, "Scan to add a photo", "From your phone", "Photos come over Wi-Fi"),
             Page::Offer => {
                 stage::icon(l, W / 2, 84, assets::ICONS_38, assets::DOWNLOAD, WHITE, 32);
                 let mut title = Str::<32>::from("Version ");
@@ -361,19 +336,12 @@ impl App for AppMain {
                 stage::RIGHT.draw(l, "", "Update", Some(stage::GREEN));
             }
             Page::Update => {
-                let percent = s.system.progress.unwrap_or(0) as u32;
+                let percent = s.system.progress.unwrap_or(0);
                 stage::ticks(l, percent as f32 * 0.6, stage::GREEN, 32);
-                big_percent(l, percent);
+                stage::percent(l, percent);
                 let line = if percent < 100 { "Updating, keep it plugged in" } else { "Restarting" };
                 stage::line(l, 231, assets::TEXT_16, line, WHITE, stage::QUIET);
             }
         }
     }
-}
-
-fn big_percent(l: &mut List, percent: u32) {
-    let mut n = Str::<8>::new();
-    n.number(percent);
-    n.push("%");
-    stage::line(l, stage::CLOCK_Y, assets::DIGITS_84, n.as_str(), WHITE, 32);
 }

@@ -4,9 +4,8 @@ use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
 use crate::host::{Action, Dim, Event, Haptic, Lamp, Lamps, MAX_LAMPS};
 use crate::services::Services;
-use crate::stage::{self, Button, End, Row, Rows};
+use crate::stage::{self, Button, NOTE_Y, Row, Rows};
 use crate::text::{Str, fit};
-use crate::touch::Swipe;
 use crate::{WHITE, assets};
 
 /// Others switch them too, so it asks this often while someone looks.
@@ -17,6 +16,7 @@ const STEP: i32 = 5;
 const LEFT: Button = Button::new(W / 2 - 50, 256, 92);
 const RIGHT: Button = Button::new(W / 2 + 50, 256, 92);
 const ALONE: Button = Button::new(W / 2, 256, 92);
+const NEEDS: &str = "Lights need Wi-Fi";
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xFFE9B8), ink: rgb(0x46300A), around: rgb(0x1A1408) };
 
 #[derive(Clone, Copy)]
@@ -37,17 +37,12 @@ impl Place {
     const NONE: Place = Place { name: Str::new(), on: false, level: None, color: 0, there: false, all: false, inside: false, shines: Spring::new(0.0, 16.0) };
 
     fn says(&self) -> Str<48> {
-        let mut out = Str::new();
         match self {
-            Place { there: false, .. } => out.push("No answer"),
-            Place { on: false, .. } => out.push("Off"),
-            Place { level: None, .. } => out.push("On"),
-            _ => {
-                out.number(self.percent() as u32);
-                out.push("%");
-            }
+            Place { there: false, .. } => Str::from("No answer"),
+            Place { on: false, .. } => Str::from("Off"),
+            Place { level: None, .. } => Str::from("On"),
+            _ => Str::percent(self.percent()),
         }
-        out
     }
 
     fn percent(&self) -> u8 {
@@ -239,14 +234,6 @@ impl AppMain {
         self.lamps.jump(0);
     }
 
-    fn back(&mut self) {
-        self.page = match self.page {
-            Page::Dim(i) => self.above(i).map_or(Page::Rooms, Page::Room),
-            Page::Room(i) if self.places[i].level.is_some() => Page::Dim(i),
-            _ => Page::Rooms,
-        };
-    }
-
     fn flip(&mut self, i: usize, s: &mut Services) {
         if self.places[i].there {
             self.set(i, if self.places[i].on { Dim::To(0) } else { Dim::On }, s);
@@ -283,7 +270,7 @@ impl AppMain {
     fn row(&self, i: usize) -> Row<'_> {
         let place = &self.places[i];
         let on = place.there.then(|| (place.shines.at / LEAST).min(1.0));
-        Row { icon: "", name: place.name.as_str(), end: End::Switch { about: place.says(), on, color: rgb(mixed(deep(place.color), 0xffffff, 0.12)) } }
+        Row::new(place.name.as_str()).about(place.says()).switch(on, rgb(mixed(deep(place.color), 0xffffff, 0.12)))
     }
 
     fn draw_light(&self, l: &mut List, i: usize) {
@@ -384,11 +371,11 @@ impl App for AppMain {
                 let buttons = if holds { &[LEFT, RIGHT][..] } else { &[ALONE] };
                 match stage::on_button(x, y, buttons) {
                     Some(RIGHT) => self.enter_room(i),
-                    Some(_) => self.back(),
+                    Some(_) => self.back(s),
                     None => self.flip(i, s),
                 }
             }
-            Page::Room(_) if stage::BACK.holds(x, y) => self.back(),
+            Page::Room(_) if stage::BACK.holds(x, y) => self.back(s),
             Page::Rooms | Page::Room(_) => {
                 let room = if let Page::Room(i) = self.page { Some(i) } else { None };
                 let count = self.rows(room);
@@ -400,14 +387,16 @@ impl App for AppMain {
                     None => self.page = Page::Scan,
                 }
             }
-            Page::Scan => self.back(),
+            Page::Scan => self.back(s),
         }
     }
 
-    fn swipe(&mut self, to: Swipe, _s: &mut Services) {
-        if to == Swipe::Right {
-            self.back();
-        }
+    fn back(&mut self, _s: &mut Services) {
+        self.page = match self.page {
+            Page::Dim(i) => self.above(i).map_or(Page::Rooms, Page::Room),
+            Page::Room(i) if self.places[i].level.is_some() => Page::Dim(i),
+            _ => Page::Rooms,
+        };
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
@@ -452,24 +441,22 @@ impl App for AppMain {
 
     fn draw(&self, l: &mut List, _s: &Services) {
         if self.how != How::Here || self.count == 0 {
-            let (title, about) = match (self.how, self.code) {
-                (_, None) => ("No network", ["Lights need Wi-Fi", ""]),
-                (How::Locked, Some(code)) => {
-                    stage::code(l, code, PAPER);
-                    return stage::code_caption(l, "Scan to add your lamps", "They’re on an IKEA gateway");
+            let (title, about) = match self.how {
+                _ if self.how == How::Locked || self.code.is_none() => {
+                    return stage::scan(l, self.code, PAPER, "Scan to add your lamps", "They’re on an IKEA gateway", NEEDS);
                 }
-                (How::Unknown, _) => ("Looking", ["for your lamps", ""]),
-                (How::Lost, _) => ("No answer", ["from the IKEA gateway.", "Is it plugged in?"]),
-                (How::Nobody, _) => ("No gateway", ["Lamps need an IKEA gateway", "on the same network"]),
-                (How::Here, _) => ("No lamps", ["Add some in IKEA’s app", ""]),
+                How::Unknown => ("Looking", ["for your lamps", ""]),
+                How::Lost => ("No answer", ["from the IKEA gateway.", "Is it plugged in?"]),
+                How::Nobody => ("No gateway", ["Lamps need an IKEA gateway", "on the same network"]),
+                How::Here | How::Locked => ("No lamps", ["Add some in IKEA’s app", ""]),
             };
-            return stage::note(l, 158, title, about);
+            return stage::note(l, NOTE_Y, title, about);
         }
         let list = |l: &mut List, title: &str, rows: &Rows, room: Option<usize>| {
-            stage::line(l, 46, assets::TEXT_22, fit(&assets::TEXT_22, title, 200).as_str(), WHITE, 32);
+            stage::title(l, title);
             rows.draw(l, self.rows(room), |n| match self.listed(room).nth(n) {
                 Some(i) => self.row(i),
-                None => Row { icon: "", name: "Arrange rooms", end: End::Switch { about: Str::from("On your phone"), on: None, color: 0 } },
+                None => Row::new("Arrange rooms").about(Str::from("On your phone")).switch(None, 0),
             });
         };
         match self.page {
@@ -479,12 +466,7 @@ impl App for AppMain {
                 list(l, self.places[i].name.as_str(), &self.lamps, Some(i));
                 stage::back(l);
             }
-            Page::Scan => {
-                if let Some(code) = self.code {
-                    stage::code(l, code, PAPER);
-                }
-                stage::code_caption(l, "Scan to arrange rooms", "From your phone");
-            }
+            Page::Scan => stage::scan(l, self.code, PAPER, "Scan to arrange rooms", "From your phone", NEEDS),
         }
     }
 }

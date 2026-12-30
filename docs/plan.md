@@ -76,7 +76,7 @@ When nothing moves the chip can sleep, also while something plays.
 
 ## Look
 
-The design is the LVGL radio's, so both feel like one product. Every screen is built from [`stage.rs`](../crates/shell/src/stage.rs):
+The design is the LVGL radio's, so both feel like one product. Every screen is built from the parts in [`stage`](../crates/shell/src/stage):
 
 - One layout: a small pill on top, a 120 px tile, a title and two quieter lines. Moving between apps, only the content changes.
 - Tiles have an iOS icon's outline. Rows are pills, and round marks show what's chosen.

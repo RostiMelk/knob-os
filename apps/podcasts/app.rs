@@ -1,14 +1,13 @@
 use gfx::{Code, Image, List, W, rgb};
 
 use crate::WHITE;
-use crate::anim::{Spring, Step, lerp};
+use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_38, TEXT_16};
 use crate::host::{Account, Action, Event, Haptic, MAX_EPISODES, MAX_SHOWS, Order, Source, State};
 use crate::services::Services;
-use crate::stage::{self, Carousel, End, FAR, NEAR, Row, Rows, SMALL, Tile, Waits, Way};
+use crate::stage::{self, Carousel, NEAR, Row, Rows, SMALL, Waits, Way};
 use crate::text::Str;
-use crate::touch::Swipe;
 
 /// How long the shows stay over what plays, untouched.
 const LOOKING_MS: u32 = 8000;
@@ -133,15 +132,11 @@ impl AppMain {
     }
 
     fn signs_in(&self, s: &Services) -> bool {
-        self.code.is_some() && !AppMain::has_one(s) && matches!(self.account, Account::Nobody | Account::Failed | Account::Uninvited)
+        self.code.is_some() && !AppMain::has_one(s) && self.account.is_out()
     }
 
     fn touch(&mut self, s: &Services) {
         self.looking = self.looking.map(|_| s.now());
-    }
-
-    fn tile(&self, art: Option<Image>) -> Tile<'_> {
-        art.map_or(Tile::Blank(self.waits.blank), Tile::Picture)
     }
 
     /// The first thing on screen without its cover.
@@ -155,7 +150,7 @@ impl AppMain {
     }
 
     fn chosen(&self) -> usize {
-        self.choice.points_at().rem_euclid(self.count.max(1) as i32) as usize
+        self.choice.center(self.count)
     }
 
     fn play(&mut self, episode: Episode, s: &mut Services) {
@@ -178,11 +173,6 @@ impl AppMain {
             Some(n) => &self.episodes[..n],
             None => core::slice::from_ref(&self.shows[self.of].latest),
         }
-    }
-
-    fn back(&mut self, s: &Services) {
-        self.page = Page::Shows;
-        self.touch(s);
     }
 }
 
@@ -307,15 +297,15 @@ impl App for AppMain {
         self.choice.drop(speed, NEAR, 6.0);
     }
 
-    fn swipe(&mut self, to: Swipe, s: &mut Services) {
-        if to == Swipe::Right && self.page == Page::Episodes {
-            self.back(s);
+    fn back(&mut self, s: &mut Services) {
+        if self.page == Page::Episodes {
+            self.page = Page::Shows;
+            self.touch(s);
         }
     }
 
     fn status(&self, s: &Services) -> Str<48> {
-        let on = AppMain::has_one(s) && s.playback.state == State::Playing;
-        if on { Str::from(s.playback.title.as_str()) } else { Str::new() }
+        s.playback.heard(Source::Podcast)
     }
 
     fn stays(&self, s: &Services) -> Stays {
@@ -348,16 +338,10 @@ impl App for AppMain {
         if self.signs_in(s)
             && let Some(code) = self.code
         {
-            stage::code(l, code, PAPER);
-            let (title, about) = match self.account {
-                Account::Failed => ("That didn\u{2019}t work", "Scan to try again"),
-                Account::Uninvited => ("Not invited yet", "Add them to your Spotify app"),
-                _ => ("Scan to sign in", "for your podcasts on Spotify"),
-            };
-            return stage::code_caption(l, title, about);
+            return stage::sign_in(l, code, PAPER, self.account, "for your podcasts on Spotify");
         }
         let choosing = self.choosing(s);
-        let browse = self.browse.at.clamp(0.0, 1.0);
+        let browse = self.browse.at;
         if self.count == 0 && choosing {
             stage::countdown(l, s);
             stage::tile(l, s.press, Module::Podcasts.icon());
@@ -370,16 +354,16 @@ impl App for AppMain {
             return stage::caption(l, title, about);
         }
         let on = self.choice.points_at();
-        stage::tiles(l, self.choice.at.at, lerp(FAR, NEAR, browse), SMALL, s.press, |i| {
+        stage::tiles(l, self.choice.at.at, stage::gap(browse), SMALL, s.press, |i| {
             if !choosing && i == on {
-                return Some(self.tile(p.art));
+                return Some(self.waits.tile(p.art));
             }
             // What plays has no neighbors.
             let show = self.shows[..self.count].get(i.rem_euclid(self.count.max(1) as i32) as usize)?;
-            (browse > 0.02).then(|| self.tile(show.art))
+            (browse > 0.02).then(|| self.waits.tile(show.art))
         });
         if choosing {
-            if s.silent().is_none() && !self.choice.held() && self.choice.at.at == self.choice.at.to {
+            if s.silent().is_none() && self.choice.rests() {
                 stage::play_badge(l);
             }
             let show = &self.shows[self.chosen()];
@@ -406,11 +390,11 @@ impl AppMain {
             None => Str::from("Looking for more"),
             Some(n) => stage::place(self.rows.at().min(n - 1), n),
         };
-        stage::heading(l, crate::text::fit(&assets::TEXT_22, show.title.as_str(), 200).as_str(), hint.as_str());
+        stage::heading(l, show.title.as_str(), hint.as_str());
         let p = &s.playback;
         self.rows.draw(l, all.len(), |i| {
             let on = AppMain::has_one(s) && p.title.as_str() == all[i].title.as_str();
-            Row { icon: "", name: all[i].title.as_str(), end: End::Episode { about: all[i].about(s), on } }
+            Row::new(all[i].title.as_str()).about(all[i].about(s)).playing(on)
         });
     }
 

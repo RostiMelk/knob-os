@@ -1,10 +1,10 @@
 use gfx::List;
 
-use crate::anim::{Spring, Step, lerp};
+use crate::anim::{Spring, Step};
 use crate::app::App;
 use crate::host::{Haptic, Preferences, Source, State};
 use crate::services::Services;
-use crate::stage::{self, Carousel, FAR, NEAR, SMALL};
+use crate::stage::{self, Carousel, SMALL};
 use crate::text::Str;
 
 /// A station list. While one plays, a tap stops it, and with nothing to turn up
@@ -24,11 +24,7 @@ impl AppMain {
     }
 
     fn center(&self, s: &Services) -> usize {
-        self.row.points_at().rem_euclid(s.stations.len() as i32) as usize
-    }
-
-    fn gap(&self) -> f32 {
-        lerp(FAR, NEAR, self.browse.at.clamp(0.0, 1.0))
+        self.row.center(s.stations.len())
     }
 
     /// The station that's on, or that would carry on.
@@ -77,14 +73,14 @@ impl App for AppMain {
 
     fn drag(&mut self, dx: i32, _s: &mut Services) -> bool {
         self.turned = true;
-        self.row.drag(dx, self.gap());
+        self.row.drag(dx, stage::gap(self.browse.at));
         true
     }
 
     fn drop(&mut self, speed: f32, s: &mut Services) {
         // While listening, one at a time: every stop plays something.
         let listening = AppMain::listening(s);
-        self.row.drop(speed, self.gap(), if listening { 1.0 } else { 6.0 });
+        self.row.drop(speed, stage::gap(self.browse.at), if listening { 1.0 } else { 6.0 });
         if listening && AppMain::station(s) != Some(self.center(s)) {
             s.play_station(self.center(s));
         }
@@ -111,15 +107,8 @@ impl App for AppMain {
             }
             None => {}
         }
-        // Someone else changed the station: follow, by the shorter way round.
-        if let Some(i) = AppMain::station(s)
-            && listening
-            && !self.row.held()
-            && i != self.center(s)
-        {
-            let n = s.stations.len() as i32;
-            let by = (i as i32 - self.center(s) as i32).rem_euclid(n);
-            self.row.by(if by > n / 2 { by - n } else { by });
+        if let Some(i) = AppMain::station(s).filter(|_| listening) {
+            self.row.follow(i, s.stations.len());
         }
         self.row.step(by) | self.browse.step(by)
     }
@@ -127,7 +116,7 @@ impl App for AppMain {
     fn draw(&self, l: &mut List, s: &Services) {
         let n = s.stations.len();
         let logo = |i: i32| Some(s.stations[i.rem_euclid(n as i32) as usize].logo);
-        stage::tiles(l, self.row.at.at, self.gap(), SMALL, s.press, logo);
+        stage::tiles(l, self.row.at.at, stage::gap(self.browse.at), SMALL, s.press, logo);
         if AppMain::listening(s) {
             stage::playing(l, &s.playback);
             stage::countdown(l, s);
@@ -136,7 +125,7 @@ impl App for AppMain {
         let at = self.center(s);
         let paused = AppMain::station(s) == Some(at) && s.playback.state == State::Paused;
         let hint = s.silent().unwrap_or(if paused { "Paused" } else { "Tap to play" });
-        if paused && !self.row.held() && self.row.at.at == self.row.at.to {
+        if paused && self.row.rests() {
             stage::play_badge(l);
         }
         stage::caption(l, s.stations[at].name, hint);

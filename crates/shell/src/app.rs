@@ -49,7 +49,13 @@ pub trait App {
     }
     /// The finger lifted, moving at `speed` px per second.
     fn drop(&mut self, _speed: f32, _s: &mut Services) {}
-    fn swipe(&mut self, _to: Swipe, _s: &mut Services) {}
+    fn swipe(&mut self, to: Swipe, s: &mut Services) {
+        if to == Swipe::Right {
+            self.back(s);
+        }
+    }
+    /// From one page to the one before it, which a swipe to the right does.
+    fn back(&mut self, _s: &mut Services) {}
     /// Where the bar goes that says all apps are a swipe up away. Higher when
     /// something runs around the edge.
     fn bar_at(&self, _s: &Services) -> i32 {

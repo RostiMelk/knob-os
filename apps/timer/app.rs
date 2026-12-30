@@ -1,10 +1,10 @@
 use gfx::List;
 
-use crate::anim::{Spring, Step};
+use crate::anim::Step;
 use crate::app::{App, Stays};
 use crate::host::{Haptic, Preferences};
 use crate::services::Services;
-use crate::stage::{self, ORANGE};
+use crate::stage::{self, Marks, ORANGE};
 use crate::text::Str;
 use crate::{WHITE, assets};
 
@@ -14,14 +14,13 @@ const MAX_MINUTES: i32 = 60;
 pub struct AppMain {
     /// As long as last time, until someone turns it.
     minutes: Option<i32>,
-    /// How many of the sixty marks are lit: the minutes being set, then the
-    /// share that's left.
-    lit: Spring,
+    /// The minutes being set, then the share that's left.
+    marks: Marks,
 }
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { minutes: None, lit: Spring::new(0.0, 24.0) }
+        AppMain { minutes: None, marks: Marks::new() }
     }
 
     fn minutes(&self, s: &Services) -> i32 {
@@ -86,21 +85,17 @@ impl App for AppMain {
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        self.lit.to = if s.timer.left > 0 {
+        let lit = if s.timer.left > 0 {
             // In steps, so it can rest in between.
             (s.timer.left as f32 / s.timer.total as f32 * 480.0) as u32 as f32 / 8.0
         } else {
             self.minutes(s) as f32
         };
-        // A step that small needs no gliding, which would keep the chip awake.
-        if (self.lit.to - self.lit.at).abs() <= 0.25 {
-            self.lit.jump(self.lit.to);
-        }
-        self.lit.step(by)
+        self.marks.tick(lit, by)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
-        stage::ticks(l, self.lit.at, ORANGE, 32);
+        self.marks.draw(l);
         let idle = s.timer.left == 0;
         stage::clock(l, stage::CLOCK_Y, if idle { self.minutes(s) as u32 * 60 } else { s.timer.seconds_left() });
         if !idle && !s.timer.running {

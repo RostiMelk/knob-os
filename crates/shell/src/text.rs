@@ -50,6 +50,14 @@ impl<const N: usize> Str<N> {
         self.push(DIGITS[(v % 10) as usize]);
     }
 
+    /// `40%`
+    pub fn percent(v: u8) -> Str<N> {
+        let mut out = Str::new();
+        out.number(v as u32);
+        out.push("%");
+        out
+    }
+
     pub fn signed(&mut self, v: i32) {
         if v < 0 {
             self.push("-");
@@ -59,7 +67,6 @@ impl<const N: usize> Str<N> {
 
     /// How long before `today` that was, both in days since 1970.
     pub fn ago(&mut self, date: u32, today: u32) {
-        const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
         let days = today.saturating_sub(date);
         let (n, unit) = match days {
             0 => return self.push("Today"),
@@ -93,6 +100,7 @@ impl<const N: usize> Str<N> {
 
 /// The one for times, which is as high as the digits. A normal one hangs low.
 const COLON: &str = "∶";
+pub const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// Cut to `width` px with an ellipsis if it's longer.

@@ -1,13 +1,12 @@
 use gfx::{List, W};
 
 use crate::alarms::{Alarm, DAY, Days, MOST_ALARMS, Set};
-use crate::anim::{Spring, Step};
+use crate::anim::Step;
 use crate::app::{App, Stays};
 use crate::host::{Haptic, Preferences};
 use crate::services::Services;
-use crate::stage::{self, End, FAINT, ORANGE, QUIET, Row, Rows};
-use crate::text::Str;
-use crate::touch::Swipe;
+use crate::stage::{self, FAINT, Marks, ORANGE, QUIET, Row, Rows};
+use crate::text::{DAYS, Str};
 use crate::{WHITE, assets};
 
 const MINUTE: u32 = 60_000;
@@ -62,8 +61,7 @@ enum Page {
 pub struct AppMain {
     page: Page,
     rows: Rows,
-    /// How many of the sixty marks are lit.
-    lit: Spring,
+    marks: Marks,
 }
 
 fn count(set: &Set) -> usize {
@@ -76,11 +74,10 @@ fn keep(set: Set, s: &mut Services) {
 
 /// `Rings in 7 h 20 min`
 fn rings_in(ms: u32, s: &Services) -> Str<48> {
-    const NAMES: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     let mut out = Str::from("Rings ");
     if ms > DAY {
         out.push("on ");
-        out.push(NAMES[((s.week().unwrap_or(0) + ms) / DAY) as usize % 7]);
+        out.push(DAYS[((s.week().unwrap_or(0) + ms) / DAY) as usize % 7]);
         return out;
     }
     let minutes = ms.div_ceil(MINUTE);
@@ -103,17 +100,7 @@ fn minute_in(ms: u32, s: &Services) -> u16 {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, 4), lit: Spring::new(0.0, 24.0) }
-    }
-
-    /// A step back, without what's been set since.
-    fn back(&mut self) {
-        self.page = match self.page {
-            Page::Set(d @ Draft { part: Part::Minute, .. }) => Page::Set(Draft { part: Part::Hour, ..d }),
-            Page::Set(d @ Draft { part: Part::Days, .. }) => Page::Set(Draft { part: Part::Minute, ..d }),
-            Page::Set(Draft { of: Some(i), .. }) => Page::One(i),
-            _ => Page::List,
-        };
+        AppMain { page: Page::List, rows: Rows::new(102, 4), marks: Marks::new() }
     }
 
     fn save(&mut self, d: Draft, s: &mut Services) {
@@ -143,11 +130,9 @@ impl App for AppMain {
         match &mut self.page {
             Page::List => self.rows.turn(by, (all + 1).min(MOST_ALARMS), s),
             Page::One(i) => {
-                let to = (*i as i32 + by).clamp(0, all.max(1) as i32 - 1) as usize;
-                if to != *i {
+                if let Some(to) = stage::step(*i, by, all, s) {
                     *i = to;
                     self.rows.jump(to);
-                    s.act(Haptic::Tick);
                 }
             }
             Page::Set(draft) => {
@@ -170,7 +155,7 @@ impl App for AppMain {
                 None => {}
             },
             Page::One(i) => {
-                let Some(Some(alarm)) = set.get(i).copied() else { return self.back() };
+                let Some(Some(alarm)) = set.get(i).copied() else { return self.back(s) };
                 match stage::on_button(x, y, &stage::ANSWERS) {
                     Some(stage::RIGHT) => {
                         let mut set = set;
@@ -194,10 +179,14 @@ impl App for AppMain {
         }
     }
 
-    fn swipe(&mut self, to: Swipe, _s: &mut Services) {
-        if to == Swipe::Right {
-            self.back();
-        }
+    /// A step back, without what's been set since.
+    fn back(&mut self, _s: &mut Services) {
+        self.page = match self.page {
+            Page::Set(d @ Draft { part: Part::Minute, .. }) => Page::Set(Draft { part: Part::Hour, ..d }),
+            Page::Set(d @ Draft { part: Part::Days, .. }) => Page::Set(Draft { part: Part::Minute, ..d }),
+            Page::Set(Draft { of: Some(i), .. }) => Page::One(i),
+            _ => Page::List,
+        };
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
@@ -221,7 +210,7 @@ impl App for AppMain {
         if matches!(self.page, Page::Snoozed) && s.alarms.snoozed(s.now()).is_none() {
             self.page = Page::List;
         }
-        self.lit.to = match &self.page {
+        let lit = match &self.page {
             // What's left of a day until it rings.
             Page::One(i) => {
                 let alarm = s.preferences.alarms[*i].filter(|a| a.on);
@@ -232,10 +221,7 @@ impl App for AppMain {
             Page::Set(Draft { minute, .. }) => (minute % 60) as f32,
             _ => 0.0,
         };
-        if (self.lit.to - self.lit.at).abs() <= 0.25 {
-            self.lit.jump(self.lit.to);
-        }
-        self.lit.step(by) | self.rows.tick(by)
+        self.marks.tick(lit, by) | self.rows.tick(by)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -246,23 +232,22 @@ impl App for AppMain {
                 stage::note(l, 168, "No alarms", ["Tap to set one", ""]);
             }
             Page::List => {
-                stage::line(l, 46, assets::TEXT_22, "Alarms", WHITE, 32);
+                stage::title(l, "Alarms");
                 let mut times = [Str::<8>::new(); MOST_ALARMS];
                 for (time, alarm) in times.iter_mut().zip(set.iter().flatten()) {
                     time.hours(alarm.minute);
                 }
                 self.rows.draw(l, (count(set) + 1).min(MOST_ALARMS), |i| match set[i] {
-                    Some(a) => Row {
-                        icon: if a.on { assets::BELL } else { assets::BELL_OFF },
-                        name: times[i].as_str(),
-                        end: End::Value(Str::from(if a.on { a.days.name() } else { "Off" })),
-                    },
-                    None => Row { icon: assets::PLUS, name: "New alarm", end: End::Value(Str::new()) },
+                    Some(a) => {
+                        let (icon, days) = if a.on { (assets::BELL, a.days.name()) } else { (assets::BELL_OFF, "Off") };
+                        Row::new(times[i].as_str()).icon(icon).value(Str::from(days))
+                    }
+                    None => Row::new("New alarm").icon(assets::PLUS),
                 });
             }
             Page::One(i) => {
                 let Some(alarm) = set[*i] else { return };
-                stage::ticks(l, self.lit.at, ORANGE, 32);
+                self.marks.draw(l);
                 stage::line(l, 108, assets::TEXT_16, alarm.days.name(), WHITE, QUIET);
                 stage::hours(l, stage::CLOCK_Y, alarm.minute, [if alarm.on { 32 } else { FAINT }; 2]);
                 stage::LEFT.draw(l, "", "Change", None);
@@ -276,7 +261,7 @@ impl App for AppMain {
                 stage::line(l, 284, assets::TEXT_16, says.as_str(), WHITE, QUIET);
             }
             Page::Set(d) => {
-                stage::ticks(l, self.lit.at, ORANGE, 32);
+                self.marks.draw(l);
                 let strong = |part| if d.part == part { 32 } else { FAINT };
                 stage::hours(l, stage::CLOCK_Y, d.minute, [strong(Part::Hour), strong(Part::Minute)]);
                 let days = Days::CHOICES.get(d.days);

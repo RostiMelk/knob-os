@@ -247,6 +247,13 @@ pub enum Account {
     Someone,
 }
 
+impl Account {
+    /// Someone has to scan a code first.
+    pub fn is_out(self) -> bool {
+        matches!(self, Account::Nobody | Account::Failed | Account::Uninvited)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Listed<'a> {
     pub title: &'a str,

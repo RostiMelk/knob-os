@@ -1,7 +1,7 @@
 use gfx::{Code, Image, List, W, rgb};
 
 use crate::WHITE;
-use crate::anim::{Spring, Step, lerp};
+use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_26};
 use crate::host::{Account, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
@@ -107,7 +107,7 @@ impl AppMain {
 
     /// What's at `i` while choosing.
     fn choice(&self, i: i32, s: &Services) -> Tile<'_> {
-        self.tile(match self.item(i, s) {
+        self.waits.tile(match self.item(i, s) {
             Item::Song => s.playback.art,
             Item::List(i) => self.lists[i].art,
             Item::Someone => return Tile::People(self.people()),
@@ -116,11 +116,7 @@ impl AppMain {
 
     /// The song that's on, or one around it.
     fn song(&self, i: i32, s: &Services) -> Tile<'_> {
-        self.tile(s.playback.art.filter(|_| i == 0).or_else(|| s.queue.next(i)?.cover?.large))
-    }
-
-    fn tile(&self, art: Option<Image>) -> Tile<'_> {
-        art.map_or(Tile::Blank(self.waits.blank), Tile::Picture)
+        self.waits.tile(s.playback.art.filter(|_| i == 0).or_else(|| s.queue.next(i)?.cover?.large))
     }
 
     /// The first thing on screen without its cover.
@@ -152,7 +148,7 @@ impl AppMain {
         if !AppMain::has_song(s) {
             return &[];
         }
-        let nobody = self.code.is_some() && matches!(self.account, Account::Nobody | Account::Failed | Account::Uninvited);
+        let nobody = self.code.is_some() && self.account.is_out();
         match (s.queue.of > 1, self.count > 0, nobody) {
             (true, true, _) => &[SONGS, LISTS],
             (false, true, _) => &[LISTS],
@@ -185,7 +181,7 @@ impl AppMain {
     fn signs_in(&self, s: &Services) -> bool {
         self.code.is_some()
             && self.account != Account::Busy
-            && (self.adding || !AppMain::has_song(s) && self.count == 0 && matches!(self.account, Account::Nobody | Account::Failed | Account::Uninvited))
+            && (self.adding || !AppMain::has_song(s) && self.count == 0 && self.account.is_out())
     }
 
     fn item(&self, i: i32, s: &Services) -> Item {
@@ -204,7 +200,7 @@ impl AppMain {
 
     /// Once the row has come to rest: a tap plays what's in the middle.
     fn offer(&self, l: &mut List, s: &Services) {
-        if s.silent().is_none() && !self.choice.held() && self.choice.at.at == self.choice.at.to {
+        if s.silent().is_none() && self.choice.rests() {
             stage::play_badge(l);
         }
     }
@@ -407,8 +403,7 @@ impl App for AppMain {
     }
 
     fn status(&self, s: &Services) -> Str<48> {
-        let on = AppMain::has_song(s) && s.playback.state == State::Playing;
-        if on { Str::from(s.playback.title.as_str()) } else { Str::new() }
+        s.playback.heard(Source::Spotify)
     }
 
     fn stays(&self, s: &Services) -> Stays {
@@ -461,14 +456,7 @@ impl App for AppMain {
         if self.signs_in(s)
             && let Some(code) = self.code
         {
-            stage::code(l, code, PAPER);
-            let (title, about) = match self.account {
-                Account::Failed => ("That didn\u{2019}t work", "Scan to try again"),
-                Account::Uninvited => ("Not invited yet", "Add them to your Spotify app"),
-                _ if self.adding => ("Scan to sign in", "Tap to go back"),
-                _ => ("Scan to sign in", "for your playlists"),
-            };
-            return stage::code_caption(l, title, about);
+            return stage::sign_in(l, code, PAPER, self.account, if self.adding { "Tap to go back" } else { "for your playlists" });
         }
         if self.account == Account::Busy && !AppMain::listening(s) {
             stage::countdown(l, s);
@@ -476,11 +464,11 @@ impl App for AppMain {
             return stage::caption(l, "Signing in", "Getting your playlists");
         }
         let choosing = self.choosing(s);
-        let browse = self.browse.at.clamp(0.0, 1.0);
+        let browse = self.browse.at;
         if self.count > 0 && (choosing || browse > 0.02) {
             let on = self.choice.points_at();
-            stage::tiles(l, self.choice.at.at, lerp(FAR, NEAR, browse), SMALL, s.press, |i| {
-                Some(if !choosing && i == on { self.tile(p.art) } else { self.choice(i, s) })
+            stage::tiles(l, self.choice.at.at, stage::gap(browse), SMALL, s.press, |i| {
+                Some(if !choosing && i == on { self.waits.tile(p.art) } else { self.choice(i, s) })
             });
             if choosing {
                 return self.draw_choice(l, s);
