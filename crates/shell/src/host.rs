@@ -14,6 +14,9 @@ pub enum Action {
     Network(Seek),
     Assistant(Ask),
     Haptic(Haptic),
+    /// Someone looks at what leaves from this stop, by its place in
+    /// `Event::Stops`. Say it in `Event::Leaving`.
+    Leaving(u8),
     /// Remember these.
     Prefer(Preferences),
     /// Install the newer version.
@@ -158,6 +161,11 @@ pub enum Event<'a> {
     Songs { first: usize, of: usize, songs: &'a [Listed<'a>] },
     /// Of the song in that place in the queue.
     SongCover(usize, Cover),
+    /// Leads a phone to where people choose their stops.
+    StopsAt(&'static Code),
+    Stops(&'a [&'a str]),
+    /// From that one, or nothing if nobody could say.
+    Leaving(u8, Option<&'a [Departure<'a>]>),
 }
 
 /// How far they are with signing in to Spotify.
@@ -186,6 +194,22 @@ pub struct Playlist<'a> {
     pub about: &'a str,
     /// A bit for each of the people who play it, the first one's being 1.
     pub whose: u8,
+}
+
+pub const MAX_STOPS: usize = 4;
+pub const MAX_LEAVING: usize = 32;
+/// How many times of each.
+pub const MAX_NEXT: usize = 3;
+
+/// One line in one direction.
+#[derive(Clone, Copy, Debug)]
+pub struct Departure<'a> {
+    pub line: &'a str,
+    pub to: &'a str,
+    pub color: u16,
+    pub ink: u16,
+    /// Milliseconds since midnight, the soonest first.
+    pub at: [Option<u32>; MAX_NEXT],
 }
 
 pub const MAX_LISTS: usize = 24;

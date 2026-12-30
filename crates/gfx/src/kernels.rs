@@ -446,26 +446,24 @@ knob_blend_pixels:
     loopnez a4, 1f
     // Unaligned source: join two neighboring vectors.
     ee.vld.128.ip q1, a3, -16
-    ee.vld.128.ip q0, a3, 16
+    ee.vld.128.ip q0, a3, 32
     ee.src.q q0, q0, q1
     ee.vld.128.ip q1, a2, 0
     ee.andq q2, q0, q4
     ee.andq q3, q1, q4
     ee.vsubs.s16 q2, q2, q3
     ee.vmul.s16 q2, q2, q7
-    addi a3, a3, 16
+    ee.andq q6, q0, q5
     ee.vadds.s16 q2, q2, q3
-    ee.andq q6, q2, q4
-    ee.andq q2, q0, q5
     ee.andq q3, q1, q5
-    ee.vsubs.s16 q2, q2, q3
-    ee.vmul.s16 q2, q2, q7
-    nop
-    ee.vadds.s16 q2, q2, q3
-    ee.andq q2, q2, q5
-    ee.orq q6, q6, q2
+    ee.vsubs.s16 q6, q6, q3
+    ee.vmul.s16 q6, q6, q7
+    ee.andq q2, q2, q4
+    ee.vadds.s16 q6, q6, q3
     ee.vldbc.16 q3, a10
+    ee.andq q6, q6, q5
     ee.vmul.u16 q0, q0, q3
+    ee.orq q6, q6, q2
     ee.vmul.u16 q1, q1, q3
     ee.vldbc.16 q3, a11
     ee.andq q0, q0, q3

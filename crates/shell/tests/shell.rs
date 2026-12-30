@@ -4,7 +4,7 @@ use shell::gfx::list::{Cmd, Shape};
 use shell::gfx::{Align, Code, Image, List, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Event, Input, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
     Progress, Seek, Shell, Sky, Source, State, Station, View, Weather, first_song,
 };
 
@@ -160,7 +160,7 @@ fn removing_the_app_in_front_leaves_it() {
 #[test]
 fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
     let after = |app, dy, ms| {
-        let mut h = Hand::new("radio,sonos,spotify,timer,alarm,assistant");
+        let mut h = Hand::new("radio,sonos,spotify,timer,alarm,departures,assistant");
         h.shell.open(app);
         h.wait(300);
         h.drag(0, dy, ms);
@@ -1614,4 +1614,97 @@ fn a_swipe_takes_back_a_step_of_setting_an_alarm() {
     h.drag(120, 0, 150);
     assert!(says(&mut h, "New alarm"));
     assert_eq!(h.shell.services.preferences.alarms[0].map(|a| a.minute), Some(SEVEN));
+}
+
+/// A stop with two lines: one in 4 and 14 minutes, one in 90 seconds.
+fn at_the_stop() -> Hand {
+    let mut h = Hand::new("radio,departures");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::Stops(&["Home", "Work"]));
+    h.shell.open(Module::Departures);
+    h.wait(300);
+    assert_eq!(h.actions(), [Action::Leaving(0)]);
+    let at = |ms: &[u32]| std::array::from_fn(|i| ms.get(i).map(|ms| LUNCH.since_midnight + ms));
+    let line = |line, to, at| Departure { line, to, color: 0, ink: 0xffff, at };
+    h.shell.event(Event::Leaving(0, Some(&[line("11", "North", at(&[270_000, 870_000])), line("31", "South", at(&[90_000]))])));
+    h.wait(100);
+    h
+}
+
+#[test]
+fn departures_count_down_and_make_way_for_the_next() {
+    let mut h = at_the_stop();
+    assert!(says(&mut h, "4 min") && says(&mut h, "1 min"));
+    let later = |h: &mut Hand, ms| {
+        h.shell.event(Event::Time(Clock { since_midnight: LUNCH.since_midnight + ms, ..LUNCH }));
+        h.wait(100);
+    };
+    later(&mut h, 60_000);
+    assert!(says(&mut h, "3 min") && says(&mut h, "Now"));
+    later(&mut h, 120_000);
+    assert!(!says(&mut h, "South"), "it has left");
+    later(&mut h, 280_000);
+    assert!(says(&mut h, "9 min"));
+}
+
+#[test]
+fn someone_who_looks_gets_the_latest_and_nobody_else_asks() {
+    let mut h = at_the_stop();
+    h.actions();
+    for _ in 0..4 {
+        h.shell.input(Input::Turn(1));
+        h.wait(16_000);
+    }
+    assert_eq!(h.actions(), [Action::Leaving(0)], "the same one twice takes one place in line");
+    h.shell.open(Module::Radio);
+    h.wait(1000);
+    h.actions();
+    h.wait(120_000);
+    assert_eq!(h.actions(), []);
+}
+
+#[test]
+fn a_departure_can_be_kept_in_sight() {
+    let mut h = at_the_stop();
+    h.tap_on("South");
+    assert!(says(&mut h, "31") && !says(&mut h, "North"));
+    h.shell.input(Input::Turn(-1));
+    h.wait(300);
+    assert!(says(&mut h, "North") && says(&mut h, "4"));
+    let new = Departure { line: "1", to: "East", color: 0, ink: 0xffff, at: [Some(LUNCH.since_midnight + 600_000), None, None] };
+    let north = Departure { line: "11", to: "North", ..new };
+    h.shell.event(Event::Leaving(0, Some(&[new, north])));
+    h.wait(100);
+    assert!(says(&mut h, "North"), "another line came in before it");
+    h.tap();
+    h.tap_on("Home");
+    h.tap_on("Work");
+    assert!(h.actions().contains(&Action::Leaving(1)));
+    // What was asked of the other stop comes late.
+    h.shell.event(Event::Leaving(0, Some(&[])));
+    h.wait(100);
+    assert!(says(&mut h, "Looking"));
+    h.shell.event(Event::Leaving(1, None));
+    h.wait(100);
+    assert!(says(&mut h, "No answer"));
+}
+
+#[test]
+fn a_stop_added_with_a_phone_is_there_at_once() {
+    let mut h = Hand::new("radio,departures");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::StopsAt(&CODE));
+    h.shell.event(Event::Stops(&[]));
+    h.shell.open(Module::Departures);
+    h.wait(300);
+    assert!(says(&mut h, "Scan to add a stop"));
+    h.shell.event(Event::Stops(&["Home"]));
+    h.wait(100);
+    assert!(says(&mut h, "Home"));
+    assert_eq!(h.actions(), [Action::Leaving(0)]);
+    h.tap_on("Home");
+    h.tap_on("Add or remove");
+    h.shell.event(Event::Stops(&[]));
+    h.wait(100);
+    assert!(says(&mut h, "Scan to add a stop"));
 }

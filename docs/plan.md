@@ -4,7 +4,7 @@
 
 | Part | State |
 | --- | --- |
-| Simulator, renderer, launcher, six apps and a speaker module, manifests | Works in the simulator and browser |
+| Simulator, renderer, launcher, seven apps and a speaker module, manifests | Works in the simulator and browser |
 | Web page for choosing apps and installing | Reading, checking and writing works on a real knob. Not tried yet: a whole install, with our own bootloader |
 | Running on a knob, Wi-Fi, setup with a phone | Works: `./try-on-knob.sh`. Not tried yet: joining from a real phone, and a knob that knows no network |
 | Sonos | Shows rooms, groups, songs and covers. Playing, grouping and the sound of timers and alarms haven't been tried on real speakers |
@@ -108,6 +108,7 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - The last app, station, timer length and brightness are remembered, and so are the alarms.
 - An alarm needs the time, which comes from the network. After a power cut it's back once Wi-Fi is. One that came due while the knob was off doesn't ring late.
 - A timer or an alarm nobody answers sounds for ten minutes.
+- Departures asks [Entur](https://developer.entur.org) only while someone looks at it. A phone chooses the stops, on a page the knob serves at `/stops`; the phone searches for them itself.
 
 ## Setting up a knob from the browser
 

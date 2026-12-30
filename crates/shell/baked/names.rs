@@ -25,6 +25,7 @@ pub const CHARGING: &str = "\u{e015}";
 pub const BELL: &str = "\u{e016}";
 pub const BELL_OFF: &str = "\u{e017}";
 pub const PLUS: &str = "\u{e018}";
+pub const PIN: &str = "\u{e019}";
 pub const SUN: &str = "\u{e100}";
 pub const MOON: &str = "\u{e101}";
 pub const CLOUD: &str = "\u{e102}";

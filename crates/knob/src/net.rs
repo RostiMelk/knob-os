@@ -11,6 +11,7 @@ use esp_hal::peripherals::WIFI;
 use esp_hal::rng::{Rng, Trng, TrngSource};
 use esp_println::println;
 use esp_radio::wifi::{Config, ControllerConfig, Interface};
+use house::departures::Board;
 use house::link::{News, sought, tell};
 use house::memory::networks;
 use house::spotify::Desk;
@@ -39,6 +40,7 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         .with_rx_queue_size(16)
         .with_tx_queue_size(16);
     static DESK: Desk = Desk::new();
+    static BOARD: Board = Board::new();
     let controller = Wifi::new(wifi, config).expect("Wi-Fi starts");
     // SAFETY: the radio is on from here, and its noise makes the numbers random.
     unsafe { TrngSource::increase_entropy_source_counter() };
@@ -62,7 +64,8 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         spawner.spawn(speakers(web, store, &DESK, stations).unwrap());
         spawner.spawn(outside(web, store).unwrap());
         spawner.spawn(playlists(web, store, &DESK).unwrap());
-        crate::serve::start(spawner, stack, &DESK);
+        spawner.spawn(departures(web, store, &BOARD).unwrap());
+        crate::serve::start(spawner, stack, &DESK, &BOARD);
     })
 }
 
@@ -92,6 +95,11 @@ async fn outside(web: Web, store: &'static Store) {
 #[embassy_executor::task]
 async fn playlists(web: Web, store: &'static Store, desk: &'static Desk) {
     Box::pin(house::spotify::run(&web, store, desk, || Rng::new().random())).await
+}
+
+#[embassy_executor::task]
+async fn departures(web: Web, store: &'static Store, board: &'static Board) {
+    Box::pin(house::departures::run(&web, store, board)).await
 }
 
 fn wait_s(tries: u32) -> u64 {

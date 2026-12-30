@@ -65,7 +65,11 @@ class Icon:
         m=cover(d); inside=np.where(m>.5); y0,y1=span or (inside[0].min()*U,inside[0].max()*U)
         t=np.clip((Y-y0)/max(1,y1-y0),0,1)
         # shadow, a little of the light's color
-        if shade: s.over(blur(np.roll(m,int(drop/U),0),drop*1.1)*shade*(1-m*.0),hexc(shadow))
+        if shade:
+            under=np.roll(m,int(drop/U),0)
+            # What runs off the bottom doesn't come back in at the top.
+            if drop>0: under[:int(drop/U)]=m[:1]
+            s.over(blur(under,drop*1.1)*shade,hexc(shadow))
         # what shows through: frosted, and bent near the edge
         nx,ny=normal(blur(d,2)); band=np.clip(1+d/46,0,1)**2*bend
         bx=np.clip((X+nx*band)/U,0,G-1).astype(int); by=np.clip((Y+ny*band)/U,0,G-1).astype(int)
@@ -160,6 +164,19 @@ def alarm():
     i.ink(line(512,560,512,372,48),'3a1f5c'); i.ink(line(512,560,442,682,48),'3a1f5c')
     i.glass(box(512,1000,1300,480,0),'ff9a6a','ff6a5a',a=(.55,.72),frost=22,shadow='7a2440',shade=.3,drop=-10,bend=30)
     return i
+def departures():
+    # A corner of a transit map, where three lines meet.
+    i=Icon('fdf8ec','ece2cd')
+    def track(pts,top,bottom,shadow):
+        d=union(*[line(*a,*b,118) for a,b in zip(pts,pts[1:])])
+        i.glass(d,top,bottom,a=(.97,.95),shadow=shadow,shade=.35,drop=14,span=(0,1024),frost=10)
+    track([(-80,250),(300,250),(560,510),(560,1100)],'2f8cff','0b5fe0','0a2f70')
+    track([(1100,190),(860,190),(230,820),(230,1100)],'ffb02e','f58a07','7a3d00')
+    track([(-80,600),(200,600),(1100,600)],'ff5147','e3211b','7a0d0a')
+    ring=circle(520,560,150)
+    i.glass(ring,'ffffff','f4efe6',a=(1,1),shadow='3a2a18',shade=.5,drop=18)
+    i.ink(cut(circle(520,560,104),circle(520,560,58)),'2b2622')
+    return i
 def assistant():
     # A voice, as light: where its colors overlap they add up.
     i=Icon('2b1d66','110a2c')
@@ -181,7 +198,7 @@ def settings():
     i.px=i.px*(1-m)+metal*m; i.glass(d,'ffffff',a=(0,0),frost=0,bend=0,shade=0,rim=.9)
     i.glass(line(512,236,512,336,46),'ff8a3a','ff5a00',a=(1,1),shade=.2,shadow='000000',drop=4,rim=.5)
     return i
-APPS=(radio,sonos,spotify,timer,alarm,assistant,settings)
+APPS=(radio,sonos,spotify,timer,alarm,departures,assistant,settings)
 
 if __name__=='__main__':
     args=sys.argv[1:]; into=None

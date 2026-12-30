@@ -8,6 +8,7 @@ pub mod art;
 pub mod aside;
 pub mod chime;
 pub mod covers;
+pub mod departures;
 pub mod form;
 pub mod http;
 pub mod json;
@@ -29,5 +30,5 @@ pub mod zone;
 pub use memory::{Key, Memory};
 
 /// How many connections all of this can have at once: for the covers of songs
-/// and of playlists, for that of what's on, to a speaker, and for the weather.
-pub const CONNECTIONS: usize = covers::AT_ONCE + spotify::COVERS_AT_ONCE + 3;
+/// and of playlists, for that of what's on, to a speaker, for the weather and for timetables.
+pub const CONNECTIONS: usize = covers::AT_ONCE + spotify::COVERS_AT_ONCE + 4;

@@ -65,7 +65,7 @@ impl Scenario {
 }
 
 use Input::{Down, Move, Turn, Up};
-use Module::{Alarm, Assistant, Radio, Settings, Sonos, Spotify, Timer};
+use Module::{Alarm, Assistant, Departures, Radio, Settings, Sonos, Spotify, Timer};
 
 const RIGHT: Input = Turn(1);
 const LEFT: Input = Turn(-1);
@@ -188,6 +188,21 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "alarm-first", data: Data::Empty, app: Alarm, ms: 1500, from: 300, shots: &[250, 1400],
         input: &[(600, PRESS), (660, Up)],
+        ..BASE
+    },
+    // One of them for a while, then another stop.
+    Scenario {
+        name: "departures", app: Departures, ms: 6200, from: 100, shots: &[400, 1900, 2700, 3600, 4400, 5300, 6100],
+        input: &[(700, RIGHT), (900, RIGHT), (1200, PRESS), (1260, Up), (2100, LEFT), (2300, LEFT), (2900, PRESS), (2960, Up), (3100, down(180, 46)), (3160, Up), (3800, down(180, 160)), (3860, Up), (4600, RIGHT), (4700, RIGHT), (4800, RIGHT), (4900, SPIN), (5500, PRESS), (5560, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "departures-first", data: Data::Stranger, app: Departures, ms: 1000, from: 0, shots: &[900],
+        ..BASE
+    },
+    Scenario {
+        name: "departures-crowded", data: Data::Crowded, app: Departures, ms: 1800, from: 100, shots: &[500, 1700],
+        input: &[(700, down(180, 46)), (760, Up)],
         ..BASE
     },
     Scenario {

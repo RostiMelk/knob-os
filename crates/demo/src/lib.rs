@@ -7,7 +7,7 @@ use shell::knob::Host;
 use shell::gfx::{Code, H, Image, W, pixels};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
-    Access, Account, Action, Ask, Clock, Cover, Event, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Event, Listed, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Progress, Seek, Shell,
     Sky, Source, State, THUMB, TILE, Weather, first_song,
 };
 
@@ -181,6 +181,32 @@ const HARSH: Weather = Weather {
     sun: Some((9 * 60 + 18, 15 * 60 + 21)), image: sky(NIGHT),
 };
 
+/// Line, where to, its color, and in how many minutes the next ones leave.
+type Line = (&'static str, &'static str, u32, [u32; MAX_NEXT]);
+
+const AT_HOME: [Line; 4] =
+    [("11", "Kjels\u{e5}s", 0x0b91ef, [4, 14, 24]), ("11", "Majorstuen", 0x0b91ef, [1, 11, 21]), ("17", "Rikshospitalet", 0x0b91ef, [7, 17, 27]), ("17", "Ljabru", 0x0b91ef, [9, 19, 29])];
+const DOWNTOWN: [Line; 7] = [
+    ("1", "Frognerseteren", 0x00b2f0, [6, 21, 36]),
+    ("2", "\u{d8}ster\u{e5}s", 0xec700c, [0, 15, 30]),
+    ("3", "Kols\u{e5}s", 0xec700c, [9, 24, 39]),
+    ("31", "Snar\u{f8}ya", 0xe60000, [3, 13, 23]),
+    ("81", "Fornebu", 0xe60000, [12, 32, 52]),
+    ("RE10", "Drammen", 0x003a70, [18, 78, 138]),
+    ("FB5A", "Oslo lufthavn via Bryn og Helsfyr", 0x7a1fa2, [64, 124, 184]),
+];
+
+fn leaving(shell: &mut Shell, stop: u8) {
+    let Some(now) = shell.services.time() else { return };
+    let lines: &[Line] = if stop == 0 { &AT_HOME } else { &DOWNTOWN };
+    let mut all = [Departure { line: "", to: "", color: 0, ink: 0xffff, at: [None; MAX_NEXT] }; DOWNTOWN.len()];
+    for (leaves, (line, to, color, next)) in all.iter_mut().zip(lines) {
+        let at = next.map(|minutes| Some((now + minutes * 60_000 + 25_000) % (24 * 3_600_000)));
+        *leaves = Departure { line, to, color: gfx::rgb(*color), at, ..*leaves };
+    }
+    shell.event(Event::Leaving(stop, Some(&all[..lines.len()])));
+}
+
 const fn alarm(hour: u16, minute: u16, days: Days, on: bool) -> Option<Alarm> {
     Some(Alarm { minute: hour * 60 + minute, days, on })
 }
@@ -316,6 +342,7 @@ impl Home {
             Action::Network(seek) => self.setup = self.seek(seek, now),
             Action::Assistant(ask) => self.talk(ask, shell, now),
             Action::Update => self.update_since = Some(now),
+            Action::Leaving(stop) => leaving(shell, stop),
             Action::Prefer(_) | Action::Haptic(_) => {}
         }
     }
@@ -466,6 +493,12 @@ impl Host for Home {
                 }
             }
             shell.event(Event::SignIn(&CODE));
+            shell.event(Event::StopsAt(&CODE));
+            match self.data {
+                Data::Normal => shell.event(Event::Stops(&["Frydenlund", "Nationaltheatret"])),
+                Data::Crowded => shell.event(Event::Stops(&["Oslo lufthavn Gardermoen bussterminal", "Jernbanetorget", "Majorstuen", "Stavanger S"])),
+                _ => {}
+            }
             match self.data {
                 Data::Normal => self.share(shell, &PEOPLE, &LISTS),
                 Data::Crowded => self.share(shell, &["Ida", "Maximilian Alexander the Third"], &MANY_LISTS),

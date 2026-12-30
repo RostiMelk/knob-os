@@ -17,7 +17,7 @@ use shell::Account;
 use super::List;
 use super::api::{Failed, authorize, shared};
 use crate::form::field;
-use crate::pages::{Reply, Request, page};
+use crate::pages::{Reply, Request, html, page};
 use crate::sonos::Playable;
 
 /// The page a code on the knob leads to.
@@ -282,8 +282,4 @@ fn wait(title: &str, about: &str) -> Reply {
 
 fn again(about: &str) -> Cow<'static, str> {
     laid_out("sorry", "That didn\u{2019}t work", about, AGAIN)
-}
-
-fn html(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }

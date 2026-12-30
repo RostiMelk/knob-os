@@ -151,7 +151,10 @@ pub fn veil(l: &mut List, rect: Rect, radius: i32, alpha: u32) {
 
 /// On top, small: where something plays, or what.
 pub fn pill(l: &mut List, icon: &str, label: &str) {
-    let y = PILL_Y;
+    pill_at(l, PILL_Y, icon, label);
+}
+
+pub fn pill_at(l: &mut List, y: i32, icon: &str, label: &str) {
     let label = fit(&TEXT_16, label, PILL_TEXT);
     let text = TEXT_16.measure(label.as_str());
     let x = MID - (text + 23) / 2;
@@ -467,6 +470,8 @@ pub enum End<'a> {
     Chosen(bool),
     /// Who it's by, below, and whether it's the one that's on.
     Song { by: &'a str, cover: Option<Image>, on: bool },
+    /// The line in its colors, in front, and when it leaves.
+    Leaves { line: &'a str, color: u16, ink: u16, next: Str<48> },
 }
 
 pub struct Row<'a> {
@@ -613,7 +618,34 @@ fn song_row(l: &mut List, y: i32, lit: f32, title: &str, by: &str, cover: Option
     }
 }
 
+/// How wide the sign of a bus or a tram is.
+pub fn badge_width(line: &str) -> i32 {
+    (TEXT_16.measure(line) + 14).max(34)
+}
+
+pub fn badge(l: &mut List, x: i32, y: i32, line: &str, color: u16, ink: u16) {
+    let wide = badge_width(line);
+    l.round(Rect::sized(x, y - 12, wide, 24), 8, color, 32);
+    l.text_at(x + wide / 2, y - TEXT_16.line_height() / 2, Align::Center, TEXT_16, line, ink, 32);
+}
+
+fn leaves_row(l: &mut List, y: i32, lit: f32, to: &str, (line, color, ink): (&str, u16, u16), next: &str) {
+    let (left, right) = (MID - SONG_W / 2, MID + SONG_W / 2);
+    veil(l, Rect::sized(left, y - 25, SONG_W, 50), 25, lerp(3.0, 7.0, lit) as u32);
+    badge(l, left + 13, y, line, color, ink);
+    // Those above and below start in the same place, unless one has a long name.
+    let x = left + 13 + badge_width(line).max(38) + 10;
+    let strong = lerp(SOFT as f32, 32.0, lit) as u32;
+    let wide = TEXT_18.measure(next);
+    l.text_at(right - 18, y - TEXT_18.line_height() / 2, Align::Right, TEXT_18, next, WHITE, strong);
+    let to = fit(&TEXT_18, to, right - 18 - wide - 10 - x);
+    l.text_at(x, y - TEXT_18.line_height() / 2, Align::Left, TEXT_18, to.as_str(), WHITE, strong);
+}
+
 fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
+    if let End::Leaves { line, color, ink, next } = r.end {
+        return leaves_row(l, y, lit, r.name, (line, color, ink), next.as_str());
+    }
     if let End::Song { by, cover, on } = r.end {
         return song_row(l, y, lit, r.name, by, cover, on);
     }
@@ -637,7 +669,7 @@ fn pill_row(l: &mut List, y: i32, lit: f32, r: Row) {
                 icon(l, right - 25, y, ICONS_26, assets::RING, WHITE, FAINT);
             }
         }
-        End::Song { .. } => {}
+        End::Song { .. } | End::Leaves { .. } => {}
         End::Value(v) => {
             // The longer one gives way, down to half the row.
             let room = right - 20 - x - 12;

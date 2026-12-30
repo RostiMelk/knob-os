@@ -399,8 +399,9 @@ impl Services {
                 }
                 self.weather = Some(w);
             }
-            // These are for setup, and for whichever app shows music.
+            // These are for setup, and for the apps they're about.
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
+            Event::StopsAt(_) | Event::Stops(_) | Event::Leaving(..) => {}
             Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) => {}
         }
     }

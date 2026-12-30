@@ -14,7 +14,7 @@ use gfx::font::{Drawn, pack};
 use resvg::{tiny_skia, usvg};
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 25] = [
+const ICONS: [(&str, &str); 26] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
@@ -40,6 +40,7 @@ const ICONS: [(&str, &str); 25] = [
     ("BELL", "bell"),
     ("BELL_OFF", "bell-off"),
     ("PLUS", "plus"),
+    ("PIN", "map-pin"),
 ];
 
 /// And the ones that say what it's like outside.

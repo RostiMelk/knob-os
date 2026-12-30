@@ -12,9 +12,11 @@ use embassy_sync::signal::Signal;
 use shell::gfx::{Code, Image};
 use shell::knob::Host;
 use shell::{
-    Access, Action, Event, Haptic, Listed, MAX_LISTS, MAX_NETWORKS, MAX_PEOPLE, MAX_ROOMS, MAX_SONGS, Network, Order, Own, Playlist,
+    Access, Action, Departure, Event, Haptic, Listed, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_STOPS, MAX_PEOPLE, MAX_ROOMS, MAX_SONGS, Network, Order, Own, Playlist,
     Preferences, Seek, Shell, Source, State,
 };
+
+use crate::departures::Leaves;
 
 /// An `Event` that owns what it says.
 #[derive(Clone)]
@@ -28,6 +30,8 @@ pub enum News {
     Welcome { code: &'static Code, name: String, key: String },
     Playlists { people: Vec<String>, lists: Vec<Album> },
     Songs { first: usize, of: usize, songs: Vec<Line> },
+    Stops(Vec<String>),
+    Leaving(u8, Option<Vec<Leaves>>),
 }
 
 impl From<Event<'static>> for News {
@@ -63,6 +67,7 @@ static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
 static ORDERS: Mutex<CriticalSectionRawMutex, RefCell<VecDeque<Order>>> = Mutex::new(RefCell::new(VecDeque::new()));
 static ORDERED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
+static ASKED: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 static PREFERRED: Signal<CriticalSectionRawMutex, Preferences> = Signal::new();
 
 /// Tells the interface. Waits only while it's far behind.
@@ -110,6 +115,11 @@ pub async fn sought() -> Seek {
     SEEKS.receive().await
 }
 
+/// The stop someone looks at.
+pub async fn asked() -> u8 {
+    ASKED.wait().await
+}
+
 /// How they like it now.
 pub async fn preferred() -> Preferences {
     PREFERRED.wait().await
@@ -142,6 +152,7 @@ impl Host for Front {
                 // The network isn't keeping up if there's no room for more, and
                 // there's nothing better to do with it than drop it.
                 Action::Network(seek) => _ = SEEKS.try_send(seek),
+                Action::Leaving(stop) => ASKED.signal(stop),
                 Action::Speakers(wish) if !self.hands_off => order(wish),
                 Action::Prefer(preferences) if !self.hands_off => PREFERRED.signal(preferences),
                 Action::Speakers(_) | Action::Prefer(_) => {}
@@ -177,6 +188,17 @@ fn deliver(shell: &mut Shell, news: News) {
         News::Rooms(names, group) => {
             let (some, n) = borrow::<_, _, MAX_ROOMS>(names, "", |name| name.as_str());
             shell.event(Event::Rooms(&some[..n], *group))
+        }
+        News::Stops(names) => {
+            let (some, n) = borrow::<_, _, MAX_STOPS>(names, "", |name| name.as_str());
+            shell.event(Event::Stops(&some[..n]))
+        }
+        News::Leaving(stop, None) => shell.event(Event::Leaving(*stop, None)),
+        News::Leaving(stop, Some(all)) => {
+            let none = Departure { line: "", to: "", color: 0, ink: 0, at: [None; MAX_NEXT] };
+            let (some, n) =
+                borrow::<_, _, MAX_LEAVING>(all, none, |l| Departure { line: &l.line, to: &l.to, color: l.color, ink: l.ink, at: l.at });
+            shell.event(Event::Leaving(*stop, Some(&some[..n])))
         }
         News::Networks(all) => {
             let none = Network { name: "", bars: 0, access: Access::Locked };

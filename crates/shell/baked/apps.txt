@@ -105,6 +105,13 @@ label = "OpenAI key"
 kind = "secret"
 help = "Stays on the knob"
 
+# departures
+name = "Departures"
+tagline = "Next one out"
+about = "When the next bus, tram, train or boat leaves from your stops in Norway. Choose them with your phone."
+order = 50
+permissions = ["network"]
+
 # settings
 name = "Settings"
 tagline = "Wi-Fi, updates"

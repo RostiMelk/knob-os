@@ -130,7 +130,7 @@ export function App() {
     <main data-finish={finish}>
       <section className="hero">
         <h1>A small OS for a round knob</h1>
-        <p>Radio and Spotify on your Sonos speakers. Timers, alarms, the time and the weather.</p>
+        <p>Radio and Spotify on your Sonos speakers. Timers, alarms, the weather and your next bus.</p>
         <div className="hero-links">
           <Button label="Choose your apps" size="lg" variant="primary" href="#apps" />
           <Button label="See the code" size="lg" variant="secondary" href="https://github.com/RostiMelk/knob-os" />

@@ -1,0 +1,347 @@
+use gfx::{Align, Code, List, W, rgb};
+
+use crate::alarms::DAY;
+use crate::anim::{Spring, Step};
+use crate::app::{App, Stays};
+use crate::host::{Action, Event, Haptic, MAX_LEAVING, MAX_NEXT, MAX_STOPS};
+use crate::services::Services;
+use crate::stage::{self, End, QUIET, Row, Rows};
+use crate::text::{Str, fit};
+use crate::touch::Swipe;
+use crate::{WHITE, assets};
+
+const MINUTE: u32 = 60_000;
+/// How long a timetable is good for while someone looks at it.
+const FRESH_MS: u32 = 30_000;
+const PAPER: stage::Paper = stage::Paper { card: rgb(0xFFEBCB), ink: rgb(0x4A2A05), around: rgb(0x1A1206) };
+const PILL_Y: i32 = 46;
+
+#[derive(Clone, Copy)]
+struct Line {
+    name: Str<8>,
+    to: Str<40>,
+    color: u16,
+    ink: u16,
+    /// Milliseconds since midnight, the soonest first.
+    at: [Option<u32>; MAX_NEXT],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    List,
+    /// One line, for as long as they wait for it.
+    One,
+    Stops,
+    /// For a phone to add stops, or take them away.
+    Scan,
+}
+
+pub struct AppMain {
+    page: Page,
+    stops: [Str<32>; MAX_STOPS],
+    count: usize,
+    /// Which of them it's about.
+    stop: usize,
+    code: Option<&'static Code>,
+    /// The one they wait for.
+    line: Line,
+    lines: [Line; MAX_LEAVING],
+    known: usize,
+    /// Nobody could say, last time.
+    lost: bool,
+    /// When it asked last.
+    asked: Option<u32>,
+    rows: Rows,
+    places: Rows,
+    lit: Spring,
+}
+
+/// How long until then, unless it has been.
+fn left(at: u32, now: u32) -> Option<u32> {
+    // Nothing is known half a day ahead.
+    Some((at + DAY - now) % DAY).filter(|left| *left < DAY / 2)
+}
+
+impl Line {
+    const NONE: Line = Line { name: Str::new(), to: Str::new(), color: 0, ink: 0, at: [None; MAX_NEXT] };
+
+    /// When they leave from now on.
+    fn next(&self, now: u32) -> impl Iterator<Item = (u32, u32)> {
+        self.at.into_iter().flatten().filter_map(move |at| Some((at, left(at, now)?)))
+    }
+}
+
+/// `4 min`, `Now` or, further ahead, `19:42`.
+fn soon(at: u32, left: u32) -> Str<48> {
+    let mut out = Str::new();
+    match left / MINUTE {
+        0 => out.push("Now"),
+        minutes @ 1..60 => {
+            out.number(minutes);
+            out.push(" min");
+        }
+        _ => out.hours((at / MINUTE) as u16),
+    }
+    out
+}
+
+impl AppMain {
+    pub const fn new() -> AppMain {
+        AppMain {
+            page: Page::List,
+            stops: [Str::new(); MAX_STOPS],
+            count: 0,
+            stop: 0,
+            code: None,
+            line: Line::NONE,
+            lines: [Line::NONE; MAX_LEAVING],
+            known: 0,
+            lost: false,
+            asked: None,
+            rows: Rows::new(102, 4),
+            places: Rows::new(102, 4),
+            lit: Spring::new(0.0, 24.0),
+        }
+    }
+
+    /// Those that something still leaves on.
+    fn lines(&self, s: &Services) -> impl Iterator<Item = &Line> {
+        let now = s.time();
+        self.lines[..self.known].iter().filter(move |l| now.is_some_and(|now| l.next(now).next().is_some()))
+    }
+
+    /// Which of those they wait for. Others come and go around it.
+    fn place(&self, s: &Services) -> Option<usize> {
+        self.lines(s).position(|l| l.name == self.line.name && l.to == self.line.to)
+    }
+
+    fn change(&mut self, to: usize) {
+        (self.stop, self.known, self.asked, self.lost) = (to, 0, None, false);
+        self.rows.jump(0);
+        self.page = Page::List;
+    }
+
+    fn back(&mut self) {
+        self.page = match self.page {
+            Page::Scan if self.count > 0 => Page::Stops,
+            page if self.count == 0 => page,
+            _ => Page::List,
+        };
+    }
+}
+
+impl App for AppMain {
+    fn event(&mut self, e: &Event, _s: &mut Services) {
+        match *e {
+            Event::StopsAt(code) => self.code = Some(code),
+            Event::Stops(names) => {
+                let more = self.count > 0 && names.len() > self.count;
+                let on = self.stops[self.stop];
+                self.count = names.len().min(MAX_STOPS);
+                self.stops.iter_mut().zip(names).for_each(|(to, name)| *to = Str::from(name));
+                let still = self.stops[..self.count].iter().position(|name| *name == on);
+                match still {
+                    _ if self.page == Page::Scan && self.count > 0 && !more => self.change(still.unwrap_or(0)),
+                    // The one they just added is what they want to see.
+                    _ if self.page == Page::Scan && more => self.change(self.count - 1),
+                    Some(i) => self.stop = i,
+                    None => self.change(0),
+                }
+                if self.count == 0 {
+                    self.page = Page::Scan;
+                }
+            }
+            Event::Leaving(stop, all) if stop as usize == self.stop => {
+                self.lost = all.is_none();
+                let Some(all) = all else { return };
+                self.known = all.len().min(MAX_LEAVING);
+                for (to, l) in self.lines.iter_mut().zip(all) {
+                    *to = Line { name: Str::from(l.line), to: Str::from(l.to), color: l.color, ink: l.ink, at: l.at };
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn enter(&mut self, _asked: bool, _s: &mut Services) {
+        self.page = if self.count == 0 { Page::Scan } else { Page::List };
+        self.rows.jump(0);
+    }
+
+    fn turn(&mut self, by: i32, s: &mut Services) -> bool {
+        let count = self.lines(s).count();
+        match self.page {
+            Page::List => self.rows.turn(by, count, s),
+            Page::One => {
+                let at = self.place(s).unwrap_or(0);
+                let to = (at as i32 + by).clamp(0, count.max(1) as i32 - 1) as usize;
+                let line = self.lines(s).nth(to).copied();
+                if to != at && let Some(line) = line {
+                    self.line = line;
+                    self.rows.jump(to);
+                    s.act(Haptic::Tick);
+                }
+            }
+            Page::Stops => self.places.turn(by, self.count + 1, s),
+            Page::Scan => {}
+        }
+        true
+    }
+
+    fn tap(&mut self, _x: i32, y: i32, s: &mut Services) {
+        match self.page {
+            Page::List if y < 76 => {
+                self.places.jump(self.stop);
+                self.page = Page::Stops;
+            }
+            Page::List => {
+                let count = self.lines(s).count();
+                let line = self.rows.tap(y, count).and_then(|i| self.lines(s).nth(i).copied());
+                if let Some(line) = line {
+                    (self.line, self.page) = (line, Page::One);
+                }
+            }
+            Page::Stops => match self.places.tap(y, self.count + 1) {
+                Some(i) if i < self.count && i != self.stop => self.change(i),
+                Some(i) if i < self.count => self.page = Page::List,
+                Some(_) => self.page = Page::Scan,
+                None => {}
+            },
+            Page::One | Page::Scan => self.back(),
+        }
+    }
+
+    fn swipe(&mut self, to: Swipe, _s: &mut Services) {
+        if to == Swipe::Right {
+            self.back();
+        }
+    }
+
+    fn bar_at(&self, _s: &Services) -> i32 {
+        if self.page == Page::One { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
+    }
+
+    fn stays(&self, _s: &Services) -> Stays {
+        if matches!(self.page, Page::One | Page::Scan) { Stays::Long } else { Stays::Briefly }
+    }
+
+    fn status(&self, _s: &Services) -> Str<48> {
+        Str::from(self.stops[..self.count].get(self.stop).map_or("", |name| name.as_str()))
+    }
+
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
+        let now = s.now();
+        if self.count > 0 && self.asked.is_none_or(|t| now.wrapping_sub(t) > FRESH_MS) {
+            self.asked = Some(now);
+            s.act(Action::Leaving(self.stop as u8));
+        }
+        let place = self.place(s);
+        // The last one of the day can leave while they look at it.
+        if self.page == Page::One && place.is_none() {
+            self.page = Page::List;
+        }
+        self.lit.to = match self.page {
+            Page::One => {
+                let next = s.time().and_then(|now| self.lines(s).nth(place?)?.next(now).next());
+                next.map_or(0.0, |(_, left)| (left / 7500) as f32 / 8.0).min(60.0)
+            }
+            _ => 0.0,
+        };
+        if (self.lit.to - self.lit.at).abs() <= 0.25 {
+            self.lit.jump(self.lit.to);
+        }
+        self.lit.step(by) | self.rows.tick(by) | self.places.tick(by)
+    }
+
+    fn ground(&self, _s: &Services) -> Option<u16> {
+        (self.page == Page::Scan).then_some(PAPER.around)
+    }
+
+    fn draw(&self, l: &mut List, s: &Services) {
+        match self.page {
+            Page::Scan => {
+                let Some(code) = self.code else {
+                    return stage::note(l, 158, "No network", ["Departures need Wi-Fi", ""]);
+                };
+                stage::code(l, code, PAPER);
+                if self.count == 0 {
+                    stage::code_caption(l, "Scan to add a stop", "Buses, trams, trains and boats");
+                } else {
+                    stage::code_caption(l, "Scan for other stops", "Tap to go back");
+                }
+            }
+            Page::Stops => {
+                stage::line(l, 46, assets::TEXT_22, "Stops", WHITE, 32);
+                self.places.draw(l, self.count + 1, |i| match self.stops[..self.count].get(i) {
+                    Some(name) => Row { icon: "", name: name.as_str(), end: End::Chosen(i == self.stop) },
+                    None => Row { icon: assets::PLUS, name: "Add or remove", end: End::Value(Str::new()) },
+                });
+            }
+            Page::List => {
+                stage::pill_at(l, PILL_Y, assets::PIN, fit(&assets::TEXT_16, self.stops[self.stop].as_str(), 144).as_str());
+                let count = self.lines(s).count();
+                let Some(now) = s.time().filter(|_| count > 0) else {
+                    let (title, about) = match self.lost {
+                        true => ("No answer", "Trying again"),
+                        false if self.known > 0 || self.asked.is_some_and(|t| s.now().wrapping_sub(t) > 8000) => ("Nothing leaves", "for the next few hours"),
+                        false => ("Looking", "What leaves from here"),
+                    };
+                    return stage::note(l, 158, title, [about, ""]);
+                };
+                self.rows.draw(l, count, |i| {
+                    let line = self.lines(s).nth(i).unwrap_or(&Line::NONE);
+                    let next = line.next(now).next().map_or(Str::new(), |(at, left)| soon(at, left));
+                    Row { icon: "", name: line.to.as_str(), end: End::Leaves { line: line.name.as_str(), color: line.color, ink: line.ink, next } }
+                });
+            }
+            Page::One => {
+                let Some((now, line)) = s.time().zip(self.place(s).and_then(|i| self.lines(s).nth(i))) else { return };
+                stage::ticks(l, self.lit.at, stage::ORANGE, 32);
+                self.draw_line(l, line);
+                let mut then = Str::<48>::new();
+                for (i, (at, left)) in line.next(now).enumerate() {
+                    if i == 0 {
+                        draw_left(l, at, left);
+                    } else {
+                        then.push(if i == 1 { "Then " } else { " and " });
+                        then.hours((at / MINUTE) as u16);
+                    }
+                }
+                stage::line(l, 236, assets::TEXT_16, then.as_str(), WHITE, QUIET);
+            }
+        }
+    }
+}
+
+impl AppMain {
+    /// Which one, over how long it takes.
+    fn draw_line(&self, l: &mut List, line: &Line) {
+        const Y: i32 = 106;
+        let to = fit(&assets::TEXT_18, line.to.as_str(), 150);
+        let badge = stage::badge_width(line.name.as_str());
+        let x = (W - badge - 8 - assets::TEXT_18.measure(to.as_str())) / 2;
+        stage::badge(l, x, Y, line.name.as_str(), line.color, line.ink);
+        l.text_at(x + badge + 8, Y - assets::TEXT_18.line_height() / 2, Align::Left, assets::TEXT_18, to.as_str(), WHITE, 32);
+    }
+}
+
+/// As large as a timer.
+fn draw_left(l: &mut List, at: u32, left: u32) {
+    const UNIT: &str = "min";
+    let minutes = left / MINUTE;
+    if minutes >= 60 {
+        return stage::hours(l, stage::CLOCK_Y, (at / MINUTE) as u16, [32; 2]);
+    }
+    if minutes == 0 {
+        return stage::line(l, stage::CLOCK_Y, assets::TITLE_28, "Leaves now", WHITE, 32);
+    }
+    let mut number = Str::<4>::new();
+    number.number(minutes);
+    let (big, small) = (assets::DIGITS_84, assets::TEXT_22);
+    let wide = big.measure(number.as_str());
+    let x = (W - wide - 8 - small.measure(UNIT)) / 2;
+    l.text_at(x, stage::CLOCK_Y - big.line_height() / 2, Align::Left, big, number.as_str(), WHITE, 32);
+    // On the same line as the digits.
+    let foot = stage::CLOCK_Y - big.line_height() / 2 + big.ink('0').y1;
+    l.text_at(x + wide + 8, foot - small.ink('m').y1, Align::Left, small, UNIT, WHITE, QUIET);
+}

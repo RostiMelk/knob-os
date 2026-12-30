@@ -7,22 +7,24 @@ use embassy_net::Stack;
 use embassy_net::tcp::TcpSocket;
 use embassy_time::Duration;
 use house::chime;
+use house::departures::{self, Board};
 use house::pages::{Reply, Request, answer};
 use house::spotify::Desk;
 
 /// They all fetch the timer's sound at the same time.
 pub const AT_ONCE: usize = shell::MAX_ROOMS;
 
-pub fn start(spawner: Spawner, stack: Stack<'static>, spotify: &'static Desk) {
+pub fn start(spawner: Spawner, stack: Stack<'static>, spotify: &'static Desk, stops: &'static Board) {
     for _ in 0..AT_ONCE {
-        spawner.spawn(serve(stack, spotify).unwrap());
+        spawner.spawn(serve(stack, spotify, stops).unwrap());
     }
 }
 
 #[embassy_executor::task(pool_size = AT_ONCE)]
-async fn serve(stack: Stack<'static>, spotify: &'static Desk) {
+async fn serve(stack: Stack<'static>, spotify: &'static Desk, stops: &'static Board) {
     listen(stack, |ask| match stack.config_v4() {
         _ if ask.path == chime::PATH => Reply::Chime,
+        _ if ask.path == departures::PAGE => stops.answer(ask),
         Some(us) => spotify.answer(ask, us.address.address()),
         None => Reply::Unknown,
     })

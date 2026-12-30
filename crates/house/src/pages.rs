@@ -44,6 +44,10 @@ pub fn page(rest: &str) -> Cow<'static, str> {
     [HEAD, rest].concat().into()
 }
 
+pub fn html(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 impl Reply {
     pub fn head(&self) -> String {
         const HTML: &str = "text/html; charset=utf-8";
