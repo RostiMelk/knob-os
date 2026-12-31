@@ -1,4 +1,4 @@
-use gfx::{Code, Image, List, W, rgb};
+use gfx::{Image, List, W, rgb};
 
 use crate::WHITE;
 use crate::anim::{Spring, Step};
@@ -88,7 +88,6 @@ enum Item {
 /// their place.
 pub struct AppMain {
     page: Page,
-    code: Option<&'static Code>,
     account: Account,
     shows: [Show; MAX_SHOWS],
     count: usize,
@@ -123,7 +122,6 @@ impl AppMain {
     pub const fn new() -> AppMain {
         AppMain {
             page: Page::Shows,
-            code: None,
             account: Account::Unknown,
             shows: [NO_SHOW; MAX_SHOWS],
             count: 0,
@@ -155,7 +153,7 @@ impl AppMain {
     }
 
     fn signs_in(&self, s: &Services) -> bool {
-        self.code.is_some() && !AppMain::has_one(s) && self.account.is_out()
+        s.codes.is_some() && !AppMain::has_one(s) && self.account.is_out()
     }
 
     /// The first thing on screen without its cover.
@@ -237,7 +235,6 @@ impl AppMain {
 impl App for AppMain {
     fn event(&mut self, e: &Event, s: &mut Services) {
         match *e {
-            Event::SignIn(code) => self.code = Some(code),
             Event::Account(account) => {
                 self.account = account;
                 if account == Account::Nobody {
@@ -419,9 +416,9 @@ impl App for AppMain {
             return self.draw_episodes(l, s);
         }
         if self.signs_in(s)
-            && let Some(code) = self.code
+            && let Some(codes) = s.codes
         {
-            return stage::sign_in(l, code, PAPER, self.account, "for your podcasts on Spotify");
+            return stage::sign_in(l, codes.spotify, PAPER, self.account, "for your podcasts on Spotify");
         }
         let choosing = self.choosing(s);
         let browse = self.browse.at;

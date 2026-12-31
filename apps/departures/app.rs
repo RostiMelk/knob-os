@@ -1,4 +1,4 @@
-use gfx::{Align, Code, List, W, rgb};
+use gfx::{Align, List, W, rgb};
 
 use crate::alarms::DAY;
 use crate::anim::Step;
@@ -41,7 +41,6 @@ pub struct AppMain {
     count: usize,
     /// Which of them it's about.
     stop: usize,
-    code: Option<&'static Code>,
     /// The one they wait for.
     line: Line,
     lines: [Line; MAX_LEAVING],
@@ -91,7 +90,6 @@ impl AppMain {
             stops: [Str::new(); MAX_STOPS],
             count: 0,
             stop: 0,
-            code: None,
             line: Line::NONE,
             lines: [Line::NONE; MAX_LEAVING],
             known: 0,
@@ -138,7 +136,6 @@ impl AppMain {
 impl App for AppMain {
     fn event(&mut self, e: &Event, _s: &mut Services) {
         match *e {
-            Event::StopsAt(code) => self.code = Some(code),
             Event::Stops(names) => {
                 let more = self.count > 0 && names.len() > self.count;
                 let on = self.stops[self.stop];
@@ -280,7 +277,7 @@ impl App for AppMain {
                     0 => ("Scan to add a stop", "Buses, trams, trains and boats"),
                     _ => ("Scan for other stops", "Tap to go back"),
                 };
-                stage::scan(l, self.code, PAPER, title, about, "Departures need Wi-Fi");
+                stage::scan(l, s.codes.map(|c| c.stops), PAPER, title, about, "Departures need Wi-Fi");
             }
             Page::Stops => {
                 stage::title(l, "Stops");

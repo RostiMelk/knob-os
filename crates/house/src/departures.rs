@@ -9,13 +9,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, Timer};
+use embassy_time::Duration;
 use shell::gfx::rgb;
-use shell::{Event, MAX_LEAVING, MAX_NEXT, MAX_STOPS};
+use shell::{MAX_LEAVING, MAX_NEXT, MAX_STOPS};
 
 use crate::assistant::pick;
 use crate::form::field;
@@ -23,7 +23,7 @@ use crate::link::{News, asked, tell};
 use crate::memory::{pack, unpack};
 use crate::net::{Ask, Net};
 use crate::pages::{Reply, Request, html, searching};
-use crate::{Key, Memory, json, qr};
+use crate::{Key, Memory, json};
 
 pub const PAGE: &str = "/stops";
 const DAY: u32 = 24 * 60 * 60_000;
@@ -96,14 +96,15 @@ impl Board {
     pub fn answer(&self, ask: &Request) -> Reply {
         match (ask.method, ask.path) {
             ("GET", PAGE) => {
-                let row = |s: &Stop| format!("<li><button name=\"remove\" value=\"{}\"><span>{}</span><b>Remove</b></button></li>", s.id, html(&s.name));
+                let row = |s: &Stop| format!("<li><div class=\"row\"><span>{}</span><button class=\"out\" name=\"remove\" value=\"{}\">Remove</button></div></li>", html(&s.name), s.id);
                 let (rows, count) = self.with(|all| (all.iter().map(row).collect::<String>(), all.len()));
                 let hidden = |yes| if yes { "hidden" } else { "" };
                 Reply::Page(searching(
                     &include_str!("../pages/stops.html")
                         .replace("{stops}", &rows)
                         .replace("{none}", hidden(count == 0))
-                        .replace("{full}", hidden(count == MAX_STOPS)),
+                        .replace("{full}", hidden(count == MAX_STOPS))
+                        .replace("{few}", hidden(count < MAX_STOPS)),
                 ))
             }
             ("POST", PAGE) => {
@@ -215,21 +216,16 @@ pub async fn run(net: &impl Net, memory: impl Memory, board: &Board) -> ! {
     let known = unpack(&memory.get(Key::Stops).unwrap_or_default());
     board.with(|all| *all = known.into_iter().map(|[id, name]| Stop { id, name }).collect());
     tell_stops(board).await;
-    let mut lead = qr::Lead::new(PAGE);
     loop {
-        if let Some(code) = lead.new_one(net) {
-            tell(Event::StopsAt(code)).await;
-        }
-        match select3(asked(), board.changed.wait(), Timer::after(Duration::from_secs(5))).await {
-            Either3::First(which) => {
+        match select(asked(), board.changed.wait()).await {
+            Either::First(which) => {
                 let Some(stop) = board.with(|all| all.get(which as usize).cloned()) else { continue };
                 tell(News::Leaving(which, look(net, &stop).await)).await;
             }
-            Either3::Second(()) => {
+            Either::Second(()) => {
                 memory.set(Key::Stops, &pack(board.with(|all| all.clone()).into_iter().map(|s| [s.id, s.name])));
                 tell_stops(board).await;
             }
-            Either3::Third(()) => {}
         }
     }
 }

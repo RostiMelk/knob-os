@@ -21,12 +21,7 @@
 .two label:has(:checked){background:var(--ground);color:var(--text);box-shadow:0 1px 3px #0000001f}
 .two label:has(:focus-visible),.switch:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .two input{position:absolute;opacity:0;pointer-events:none;width:0}
-.switch{flex:none;appearance:none;width:52px;min-height:32px;padding:3px;background:var(--line);box-shadow:none;cursor:pointer;transition:background .2s}
-.switch::before{content:"";display:block;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0000004d;transition:translate .2s cubic-bezier(.2,.8,.2,1)}
-.switch:checked{background:#34a853}
-.switch:checked::before{translate:20px}
 .option:has(:disabled){color:var(--quiet)}
-.switch:disabled{opacity:.5}
 input[type=file]{position:absolute;width:1px;opacity:0;pointer-events:none}
 #pick:focus-visible+label{outline:2px solid var(--text);outline-offset:2px}
 label.main,label.quiet{font-size:17px}

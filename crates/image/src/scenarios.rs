@@ -290,12 +290,12 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "settings", app: Settings, ms: 3200, from: 300, shots: &[250, 1200, 3100],
-        input: &[(300, RIGHT), (700, down(180, 276)), (760, Up), (1400, down(232, 246)), (1460, Up)],
+        input: &[(280, RIGHT), (300, RIGHT), (700, down(180, 276)), (760, Up), (1400, down(232, 246)), (1460, Up)],
         ..BASE
     },
     Scenario {
         name: "settings-light", app: Settings, ms: 3600, from: 300, shots: &[1200, 3500],
-        input: &[(400, down(180, 218)), (460, Up), (900, LEFT), (960, LEFT), (1020, LEFT), (1500, PRESS), (1560, Up), (2000, SPIN)],
+        input: &[(400, down(180, 276)), (460, Up), (900, LEFT), (960, LEFT), (1020, LEFT), (1500, PRESS), (1560, Up), (2000, SPIN)],
         ..BASE
     },
     Scenario {
@@ -310,32 +310,32 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "settings-town", app: Settings, ms: 1600, from: 300, shots: &[600, 1500],
-        input: &[(300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up)],
+        input: &[(180, RIGHT), (300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up)],
         ..BASE
     },
     Scenario {
         name: "settings-speaker", app: Settings, ms: 3000, from: 300, shots: &[600, 1500, 2900],
-        input: &[(200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (320, RIGHT), (700, down(180, 218)), (760, Up), (1700, RIGHT), (2100, down(180, 160)), (2160, Up)],
+        input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (320, RIGHT), (700, down(180, 218)), (760, Up), (1700, RIGHT), (2100, down(180, 160)), (2160, Up)],
         ..BASE
     },
     Scenario {
         name: "settings-rest", app: Settings, ms: 2600, from: 300, shots: &[1000, 1300, 2500],
-        input: &[(280, RIGHT), (300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up), (1100, LEFT), (1700, SPIN), (2100, PRESS), (2160, Up)],
+        input: &[(180, RIGHT), (280, RIGHT), (300, RIGHT), (320, RIGHT), (340, RIGHT), (360, RIGHT), (700, down(180, 218)), (760, Up), (1100, LEFT), (1700, SPIN), (2100, PRESS), (2160, Up)],
         ..BASE
     },
     Scenario {
         name: "crowded-settings", data: Data::Crowded, app: Settings, ms: 1000, from: 300, shots: &[250, 900],
-        input: &[(400, down(180, 102)), (460, Up)],
+        input: &[(400, down(180, 160)), (460, Up)],
         ..BASE
     },
     Scenario {
         name: "crowded-networks", data: Data::Crowded, app: Settings, ms: 3600, from: 300, shots: &[3500],
-        input: &[(400, down(180, 102)), (460, Up), (2800, SPIN)],
+        input: &[(400, down(180, 160)), (460, Up), (2800, SPIN)],
         ..BASE
     },
     Scenario {
         name: "empty-settings", data: Data::Empty, app: Settings, ms: 1000, from: 300, shots: &[250, 900],
-        input: &[(400, down(180, 102)), (460, Up)],
+        input: &[(400, down(180, 160)), (460, Up)],
         ..BASE
     },
     Scenario {
@@ -411,43 +411,43 @@ pub const SCENARIOS: &[Scenario] = &[
     // Chooses each clock in Settings, then leaves it alone until that comes up.
     Scenario {
         name: "clocks", app: Settings, ms: 4600, from: 300, shots: &[700, 1250, 1500, 1950, 2300, 2900, 4500],
-        input: &[(300, down(180, 262)), (360, Up), (1200, RIGHT), (1800, RIGHT), (2600, RIGHT), (3300, PRESS), (3440, DRAG_LEFT), (3450, Up), (4200, PRESS), (4260, Up)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (1200, RIGHT), (1800, RIGHT), (2600, RIGHT), (3300, PRESS), (3440, DRAG_LEFT), (3450, Up), (4200, PRESS), (4260, Up)],
         ..BASE
     },
     Scenario {
         name: "idle-track", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
-        input: &[(300, down(180, 262)), (360, Up), (500, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
         ..BASE
     },
     Scenario {
         name: "idle-sunburst", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
-        input: &[(300, down(180, 262)), (360, Up), (500, RIGHT), (520, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, RIGHT), (520, RIGHT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
         ..BASE
     },
     Scenario {
         name: "idle-contour", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3400, 3700, 4500],
-        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (520, LEFT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, LEFT), (520, LEFT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
         ..BASE
     },
     Scenario {
         name: "idle-photo", app: Settings, leap: (1500, 60_000), ms: 4600, from: 400, shots: &[1000, 1900, 2100, 3000, 4500],
-        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
         ..BASE
     },
     Scenario {
         name: "idle-photo-night", data: Data::Crowded, app: Settings, leap: (1500, 60_000), ms: 3000, from: 400, shots: &[1000, 2900],
-        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
         ..BASE
     },
     // Without one yet, there's a code to scan.
     Scenario {
         name: "photo", data: Data::Stranger, app: Settings, ms: 2600, from: 400, shots: &[1000, 1300, 2000],
-        input: &[(300, down(180, 262)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, LEFT), (1100, PRESS), (1160, Up)],
         ..BASE
     },
     Scenario {
         name: "wifi", app: Settings, ms: 7600, from: 300, shots: &[250, 1000, 2700, 3300, 4200, 6000, 7500],
-        input: &[(400, down(180, 102)), (460, Up), (3000, RIGHT), (3100, RIGHT), (3500, PRESS), (3560, Up)],
+        input: &[(400, down(180, 160)), (460, Up), (3000, RIGHT), (3100, RIGHT), (3500, PRESS), (3560, Up)],
         ..BASE
     },
 ];

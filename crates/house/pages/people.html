@@ -1,0 +1,12 @@
+<title>Spotify</title>
+<main>
+<h1>Spotify</h1>
+<p>Everyone’s playlists and podcasts are on the knob.</p>
+<form method="post" action="/spotify"><ul class="rows">{people}<li><a class="row add" href="{more}">Add someone</a></li></ul></form>
+<form method="post" action="/spotify">
+<label>Is a playlist missing, like Discover Weekly? Open it in Spotify, then tap Share and Copy link.
+<input name="link" type="url" placeholder="https://open.spotify.com/playlist/…" required autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
+<p class="wrong" role="alert" {hidden}>That isn’t a link to a playlist or an album on Spotify.</p>
+<button class="main">Add to the knob</button>
+</form>
+</main>

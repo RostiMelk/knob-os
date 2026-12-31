@@ -8,6 +8,7 @@ use shell::gfx::sky::{Clouds, Glow, Look};
 use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
+    Codes,
     Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Shell,
     Show, Sky, Source, State, THUMB, TILE, Unfinished, Weather, first_song,
 };
@@ -626,11 +627,7 @@ impl Host for Home {
                     self.setup = Some((now, LOOKING, None));
                 }
             }
-            shell.event(Event::SignIn(&CODE));
-            shell.event(Event::StopsAt(&CODE));
-            shell.event(Event::LampsAt(&CODE));
-            shell.event(Event::PhotoAt(&CODE));
-            shell.event(Event::PlaceAt(&CODE));
+            shell.event(Event::Codes(Codes { all: &CODE, spotify: &CODE, stops: &CODE, lamps: &CODE, place: &CODE, photo: &CODE }));
             shell.event(Event::Place(if self.data == Data::Crowded { "Llanfairpwllgwyngyllgogerychwyrndrobwll" } else { "Oslo" }));
             if self.data != Data::Stranger {
                 shell.event(Event::Photo(Photo { picture: &PHOTO, ink: rgb(0xffdccc), low: self.data == Data::Crowded }));

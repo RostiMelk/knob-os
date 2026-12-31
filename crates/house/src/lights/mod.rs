@@ -16,14 +16,14 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
-use shell::{Dim, Event, MAX_LAMPS};
+use shell::{Dim, MAX_LAMPS};
 
 use crate::form::field;
 use crate::link::{Bulbs, News, Wish, WISHES, tell};
 use crate::memory::{pack, unpack};
-use crate::net::{Net, Trouble, Wire};
-use crate::pages::{Reply, Request, page};
-use crate::{Key, Memory, json, qr};
+use crate::net::{Net, Trouble, Whereabouts, Wire};
+use crate::pages::{Reply, Request, part};
+use crate::{Key, Memory, json};
 use coap::{Client, Method};
 
 pub mod coap;
@@ -297,6 +297,17 @@ impl Door {
         self.how.lock(|h| h.set(how));
     }
 
+    /// How many there are, or nothing before anyone typed the code.
+    pub fn about(&self) -> String {
+        let count = self.lamps.lock(|l| json::items(&format!("[{}]", l.borrow())).count());
+        match count {
+            _ if self.how.lock(|h| h.get()) != How::Knows => String::new(),
+            0 => "Connected".into(),
+            1 => "1 lamp".into(),
+            many => format!("{many} lamps"),
+        }
+    }
+
     pub fn answer(&self, ask: &Request) -> Reply {
         match (ask.method, ask.path) {
             ("GET", PAGE) => {
@@ -307,7 +318,7 @@ impl Door {
                     How::Nobody => "Can’t find the gateway. Is it on the same network as the knob?",
                     _ => "",
                 };
-                Reply::Page(page(
+                Reply::Page(part(
                     &include_str!("../../pages/lights.html")
                         .replace("{tries}", if how == How::Tries { "<meta http-equiv=\"refresh\" content=\"1\">" } else { "" })
                         .replace("{busy}", hidden(how == How::Tries))
@@ -567,12 +578,11 @@ pub async fn run(net: &impl Net, wire: &impl Wire, memory: impl Memory, door: &D
         groups: Vec::new(),
         rested: Vec::new(),
     };
-    let mut lead = qr::Lead::new(PAGE);
+    let mut at = Whereabouts::default();
     // When to look again, whether or not anyone asks.
     let mut next = None;
     loop {
-        if let Some(code) = lead.new_one(net) {
-            tell(Event::LampsAt(code)).await;
+        if at.changed(net).is_some() {
             next = lights.pass.is_some().then(Instant::now);
         }
         match (lights.pass.is_some(), door.how.lock(|h| h.get())) {

@@ -14,7 +14,7 @@ use shell::knob::Host;
 use shell::services::Talk;
 use shell::{
     Access, Action, Ask, Departure, Dim, Event, Haptic, Lamps, Listed, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
-    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished,
+    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished, Watch,
 };
 
 use crate::assistant::{Brief, Errand, Outcome, brief, carry_out};
@@ -66,6 +66,28 @@ pub enum News {
     Say,
     /// Something the assistant wants done.
     Errand(Errand),
+    /// Something someone set on their phone.
+    Change(Change),
+}
+
+/// What someone can set on their phone, besides what an app has a page for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Change {
+    Light(u8),
+    Calm(bool),
+    Watch(Watch),
+    Rest(u16),
+    /// The knob's own room.
+    Room(u8),
+}
+
+/// How things are set, for that page.
+#[derive(Clone)]
+pub struct Set {
+    pub preferences: Preferences,
+    pub rooms: Vec<String>,
+    pub home: Option<u8>,
+    pub wifi: String,
 }
 
 /// `shell::Ask`
@@ -104,6 +126,8 @@ pub struct Around {
     pub access: Access,
 }
 
+static SET: Mutex<CriticalSectionRawMutex, RefCell<Set>> =
+    Mutex::new(RefCell::new(Set { preferences: Preferences::DEFAULT, rooms: Vec::new(), home: None, wifi: String::new() }));
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
 static ORDERS: Queue<Order> = Queue::new();
 pub(crate) static WISHES: Queue<Wish> = Queue::new();
@@ -159,7 +183,26 @@ impl<T: Copy> Queue<T> {
 
 /// Tells the interface. Waits only while it's far behind.
 pub async fn tell(news: impl Into<News>) {
-    NEWS.send(news.into()).await
+    let news = news.into();
+    let set = |f: &dyn Fn(&mut Set)| SET.lock(|s| f(&mut s.borrow_mut()));
+    match &news {
+        News::Plain(Event::Preferences(preferences)) => set(&|s| s.preferences = *preferences),
+        News::Plain(Event::Home(home)) => set(&|s| s.home = *home),
+        News::Rooms(names, _) => set(&|s| s.rooms = names.clone()),
+        News::Wifi { name, .. } => set(&|s| s.wifi = name.clone()),
+        _ => {}
+    }
+    NEWS.send(news).await
+}
+
+pub fn how_it_is_set() -> Set {
+    SET.lock(|s| s.borrow().clone())
+}
+
+/// Has the interface set something, as if someone had done it there. Says
+/// whether it's listening.
+pub fn change(change: Change) -> bool {
+    NEWS.try_send(News::Change(change)).is_ok()
 }
 
 fn order(order: Order) {
@@ -201,6 +244,10 @@ pub async fn wondered() -> u32 {
 /// people.
 pub async fn signed_out() -> u8 {
     SIGNED_OUT.receive().await
+}
+
+pub fn sign_out(who: u8) {
+    _ = SIGNED_OUT.try_send(who);
 }
 
 /// How they like it now.
@@ -263,8 +310,11 @@ impl Host for Front {
                 Action::Leaving(stop) => ASKED.signal(stop),
                 Action::Episodes(show) => WONDERED.signal(show),
                 Action::Speakers(wish) if !self.hands_off => order(wish),
-                Action::Prefer(preferences) if !self.hands_off => PREFERRED.signal(preferences),
-                Action::SignOut(who) if !self.hands_off => _ = SIGNED_OUT.try_send(who),
+                Action::Prefer(preferences) if !self.hands_off => {
+                    SET.lock(|s| s.borrow_mut().preferences = preferences);
+                    PREFERRED.signal(preferences);
+                }
+                Action::SignOut(who) if !self.hands_off => sign_out(who),
                 Action::Lamps => WISHES.add(Wish::Look, |last| *last == Wish::Look),
                 Action::Lamp(which, dim) if !self.hands_off => {
                     // Only where a turn ends matters, as with the volume.
@@ -301,6 +351,7 @@ impl Front {
                 self.spoke = true;
                 shell.services.act(Order::Say);
             }
+            News::Change(change) => apply(shell, change),
             news => {
                 if let News::Lamps(lamps) = &news {
                     self.lamps = if let Bulbs::All(all) = lamps { all.clone() } else { Vec::new() };
@@ -308,6 +359,22 @@ impl Front {
                 deliver(shell, news);
             }
         }
+    }
+}
+
+fn apply(shell: &mut Shell, change: Change) {
+    let s = &mut shell.services;
+    let now = s.preferences;
+    match change {
+        Change::Light(light) => s.prefer(Preferences { light, ..now }),
+        Change::Calm(calm) => s.prefer(Preferences { calm, ..now }),
+        Change::Watch(watch) => s.prefer(Preferences { watch, ..now }),
+        Change::Rest(rest) => s.prefer(Preferences { rest, ..now }),
+        Change::Room(room) if (room as usize) < s.playback.room_count => {
+            s.playback.home = Some(room);
+            s.act(Order::Room(room));
+        }
+        Change::Room(_) => {}
     }
 }
 
@@ -341,7 +408,7 @@ fn deliver(shell: &mut Shell, news: News) {
         News::Heard(text) => shell.event(Event::Heard(text)),
         News::Reply(text) => shell.event(Event::Reply(text)),
         // `Front` has seen to these.
-        News::Say | News::Errand(_) => {}
+        News::Say | News::Errand(_) | News::Change(_) => {}
         News::Welcome { code, name, key } => shell.event(Event::Welcome(Own { code, name, key })),
         News::Rooms(names, group) => {
             let (some, n) = borrow::<_, _, MAX_ROOMS>(names, "", |name| name.as_str());

@@ -27,7 +27,7 @@ fn it_is_the_city_of_the_zone_until_someone_says_better() {
     assert_eq!((place.name.as_str(), place.at), ("Bergen <b>", (60.39, 5.32)));
     assert_eq!(notes.get(Key::Zone).as_deref(), Some("Europe/Oslo"));
     let Reply::Page(page) = ask(&town, "GET", "") else { panic!() };
-    assert!(page.contains("in Bergen &lt;b&gt;."));
+    assert!(page.contains("Bergen &lt;b&gt;"));
 
     // They moved, and set up Wi-Fi there.
     notes.set(Key::Zone, "Europe/London");

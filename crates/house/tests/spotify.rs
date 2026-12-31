@@ -194,6 +194,8 @@ fn a_phone_is_led_to_spotify() {
     *net.trouble.borrow_mut() = Some((400, r#"{"error":"invalid_grant"}"#));
     ask(&desk, "POST", "/spotify", "", &format!("id={APP}"));
     block_on(s.check(APP));
+    // They can still change their mind.
+    assert!(matches!(ask(&desk, "GET", "/spotify", "app", ""), Reply::Page(page) if page.contains("dashboard")));
     let sign_in = see(&desk, "/spotify");
     for part in [APP, "code_challenge_method=S256", "state=10.0.0.200", "redirect_uri=https%3A%2F%2F", "user-read-recently-played"] {
         assert!(sign_in.contains(part), "{part}");
@@ -214,6 +216,8 @@ fn a_phone_hears_how_it_went() {
     assert!(see(&desk, "/signed-in").contains("Signing you in"));
     block_on(s.welcome("Ida")).unwrap();
     assert!(see(&desk, "/signed-in").contains("Hi, Ida"));
+    let home = see(&desk, "/spotify");
+    assert!(home.contains("Ida</span>") && home.contains("accounts.spotify.com"), "someone else can sign in too");
     *net.uninvited.borrow_mut() = true;
     ask(&desk, "GET", back, "code=Jonas", "");
     assert_eq!(block_on(s.welcome("Jonas")), Err(Failed::Uninvited));
@@ -353,14 +357,17 @@ fn a_pasted_link_goes_first() {
     for wrong in ["", "https://open.spotify.com/track/37i9dQZEVXcAbcdefghijk", "https://open.spotify.com/playlist/1%22", "https://example.com"] {
         assert_eq!(shared(wrong), None, "{wrong}");
     }
-    assert_eq!(ask(&desk, "POST", "/signed-in", "", &format!("link={link}")), Reply::Unknown, "not from just anyone");
-    ask(&desk, "GET", "/callback", "code=Ida", "");
     block_on(s.welcome("Ida")).unwrap();
-    assert!(!complains(&see(&desk, "/signed-in")));
-    ask(&desk, "POST", "/signed-in", "", "link=nothing");
-    assert!(complains(&see(&desk, "/signed-in")));
-    ask(&desk, "POST", "/signed-in", "", &format!("link={link}"));
-    assert!(see(&desk, "/signed-in").contains("Adding it"));
+    let send = |link: &str| assert_eq!(ask(&desk, "POST", "/spotify", "", &format!("link={link}")), leads("/spotify?added"));
+    let page = || match ask(&desk, "GET", "/spotify", "added", "") {
+        Reply::Page(page) => page.into_owned(),
+        other => panic!("{other:?}"),
+    };
+    assert!(!complains(&see(&desk, "/spotify")));
+    send("nothing");
+    assert!(complains(&page()) && !complains(&see(&desk, "/spotify")), "only whoever sent it hears about it");
+    send(&link);
+    assert!(page().contains("Adding it"));
     assert_eq!(block_on(s.add(WEEKLY)).as_deref(), Some("Discover Weekly"));
     assert_eq!(titles(&block_on(s.lists()).unwrap())[0], "Discover Weekly (Made for Ida)");
     assert_eq!(block_on(s.add("spotify:playlist:unknown")), None);

@@ -8,7 +8,7 @@ const search = (action, find, none, trouble) => {
   const say = (text) => { wrong.textContent = text; wrong.hidden = !text }
   const look = async () => {
     const text = input.value.trim(), mine = ++last
-    if (text.length < 2) { list.replaceChildren(); return say('') }
+    if (text.length < 2) { list.hidden = true; return say('') }
     try {
       const all = await find(encodeURIComponent(text))
       if (mine !== last) return
@@ -17,11 +17,13 @@ const search = (action, find, none, trouble) => {
         const name = document.createElement('span'), what = document.createElement('b')
         name.textContent = label
         what.textContent = action
+        button.className = 'row'
         button.append(name, what)
         button.onclick = () => { for (const [name, value] of Object.entries(sends)) choose.elements[name].value = value }
         item.append(button)
         return item
       }))
+      list.hidden = !all.length
       say(all.length ? '' : none)
     } catch {
       if (mine === last) say(trouble)

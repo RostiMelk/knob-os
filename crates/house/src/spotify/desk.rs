@@ -18,7 +18,8 @@ use super::List;
 use super::podcasts::{Episode, Show};
 use super::api::{Failed, authorize, shared};
 use crate::form::field;
-use crate::pages::{Reply, Request, html, page};
+use crate::link::sign_out;
+use crate::pages::{Reply, Request, html, part};
 use crate::sonos::Playable;
 
 /// The page a code on the knob leads to.
@@ -27,6 +28,8 @@ pub const PAGE: &str = "/spotify";
 const BACK: &str = "/callback";
 /// Where someone who just signed in sees how it went.
 const GUEST: &str = "/signed-in";
+/// After the `?`, for whoever just sent a link.
+const ADDED: &str = "added";
 
 /// Where Spotify sends people. The app has to list the same.
 pub const RETURN: &str = "https://rostimelk.github.io/knob-os/callback/";
@@ -81,8 +84,8 @@ pub(super) struct State {
     /// Only who has this can use what Spotify gives the phone.
     pub secret: String,
     pub guest: Guest,
-    /// Someone has, with this app. So it's the right one.
-    pub signed_in: bool,
+    /// Who's signed in with this app. So it's the right one.
+    pub people: Vec<String>,
     /// To ask with, and until when.
     works: Option<(String, Instant)>,
     pub lists: Vec<List>,
@@ -115,7 +118,7 @@ impl Desk {
             app: App::None,
             secret: String::new(),
             guest: Guest::None,
-            signed_in: false,
+            people: Vec::new(),
             works: None,
             lists: Vec::new(),
             before: Vec::new(),
@@ -146,9 +149,13 @@ impl Desk {
             Guest::Here(_) | Guest::Busy => Account::Busy,
             Guest::Out(Failed::Uninvited) => Account::Uninvited,
             Guest::Out(_) => Account::Failed,
-            Guest::None | Guest::In(_) if s.signed_in => Account::Someone,
+            Guest::None | Guest::In(_) if !s.people.is_empty() => Account::Someone,
             Guest::None | Guest::In(_) => Account::Nobody,
         })
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.with(|s| s.people.clone())
     }
 
     /// By the name it has, if Spotify knows it.
@@ -205,17 +212,33 @@ impl Desk {
         match (ask.method, ask.path) {
             ("GET", PAGE) => self.with(|s| match &s.app {
                 App::None => form("hidden"),
+                App::Known(_) if ask.query == "app" && s.people.is_empty() => form("hidden"),
+                App::Known(app) if !s.people.is_empty() => s.at_home(ask.query == ADDED, &authorize(app, &s.secret, us)),
                 App::Wrong => form(""),
                 App::Asking(_) => wait("Checking with Spotify", "This takes a moment."),
                 App::Known(app) => said(
                     "spotify",
                     "Sign in to Spotify",
                     "Your knob gets to see your playlists, your podcasts and what you played lately. It can\u{2019}t change anything.",
-                    &format!("<a class=\"main\" href=\"{}\">Continue to Spotify</a>", authorize(app, &s.secret, us).replace('&', "&amp;")),
+                    &format!(
+                        "<a class=\"main\" href=\"{}\">Continue to Spotify</a><a class=\"quiet\" href=\"{PAGE}?app\">Use another Client ID</a>",
+                        html(&authorize(app, &s.secret, us))
+                    ),
                 ),
             }),
-            // Once it works, no page someone happens to open can break it.
-            ("POST", PAGE) if !self.with(|s| s.signed_in) => {
+            ("POST", PAGE) if !self.with(|s| s.people.is_empty()) => {
+                if let Some(i) = field(ask.body, "out").and_then(|i| i.parse().ok()) {
+                    // They're gone from here at once, and soon from everywhere.
+                    self.with(|s| (i < s.people.len()).then(|| s.people.remove(i))).inspect(|_| sign_out(i as u8));
+                    return Reply::See(PAGE.into());
+                }
+                // Once it works, no page someone happens to open can break it.
+                let Some(link) = field(ask.body, "link") else { return Reply::Unknown };
+                self.with(|s| s.link = shared(&link).map_or(Link::Wrong, Link::Here));
+                self.bell.signal(());
+                Reply::See(format!("{PAGE}?{ADDED}"))
+            }
+            ("POST", PAGE) => {
                 // 32 letters and digits, and nothing that could go anywhere else.
                 let id = field(ask.body, "id").map(|id| String::from(id.trim()));
                 let id = id.filter(|id| (16..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()));
@@ -225,7 +248,7 @@ impl Desk {
             }
             ("GET", BACK) => match field(ask.query, "code").filter(|c| !c.is_empty()) {
                 Some(code) => {
-                    self.with(|s| (s.guest, s.link) = (Guest::Here(code), Link::None));
+                    self.with(|s| s.guest = Guest::Here(code));
                     self.bell.signal(());
                     Reply::See(GUEST.into())
                 }
@@ -234,20 +257,12 @@ impl Desk {
             ("GET", GUEST) => self.with(|s| match &s.guest {
                 Guest::None => Reply::See(PAGE.into()),
                 Guest::Here(_) | Guest::Busy => wait("Signing you in", "Your playlists are on their way to the knob."),
-                Guest::In(_) if matches!(s.link, Link::Here(_) | Link::Busy) => wait("Adding it", "This takes a moment."),
-                Guest::In(name) => {
-                    let title = match &s.link {
-                        Link::In(title) => format!("{} is on the knob", html(title)),
-                        _ => format!("Hi, {}", html(name)),
-                    };
-                    let hidden = if matches!(s.link, Link::Wrong) { "" } else { "hidden" };
-                    said(
-                        "done",
-                        &title,
-                        "What you play shows up on the knob, the latest first. Someone else at home can sign in too: turn past the last playlist.",
-                        &LINK_FORM.replace("{hidden}", hidden),
-                    )
-                }
+                Guest::In(name) => said(
+                    "done",
+                    &format!("Hi, {}", html(name)),
+                    "What you play shows up on the knob, the latest first.",
+                    DONE,
+                ),
                 Guest::Out(Failed::Uninvited) => said(
                     "sorry",
                     "You\u{2019}re not invited yet",
@@ -256,18 +271,30 @@ impl Desk {
                 ),
                 Guest::Out(_) => Reply::Page(again("Spotify didn\u{2019}t let the knob in.")),
             }),
-            ("POST", GUEST) if self.with(|s| matches!(s.guest, Guest::In(_))) => {
-                let uri = field(ask.body, "link").and_then(|l| shared(&l));
-                self.with(|s| s.link = uri.map_or(Link::Wrong, Link::Here));
-                self.bell.signal(());
-                Reply::See(GUEST.into())
-            }
             _ => Reply::Unknown,
         }
     }
 }
 
 impl State {
+    /// Who's signed in, and what came of a link if someone just `added` one.
+    /// `more` is where someone else can sign in.
+    fn at_home(&self, added: bool, more: &str) -> Reply {
+        match &self.link {
+            Link::Here(_) | Link::Busy if added => return wait("Adding it", "This takes a moment."),
+            Link::In(title) if added => return said("done", &format!("{} is on the knob", html(title)), "It\u{2019}s among the playlists.", DONE),
+            _ => {}
+        }
+        let person = |(i, name): (usize, &String)| {
+            format!("<li><div class=\"row\"><span>{}</span><button class=\"out\" name=\"out\" value=\"{i}\">Sign out</button></div></li>", html(name))
+        };
+        let people: String = self.people.iter().enumerate().map(person).collect();
+        let hidden = if added && matches!(self.link, Link::Wrong) { "" } else { "hidden" };
+        Reply::Page(part(
+            &include_str!("../../pages/people.html").replace("{hidden}", hidden).replace("{more}", &html(more)).replace("{people}", &people),
+        ))
+    }
+
     fn next(&mut self) -> Option<Task> {
         if let App::Asking(id) = &self.app {
             return Some(Task::Check(id.clone()));
@@ -287,16 +314,16 @@ impl State {
 }
 
 const APP_PAGE: &str = include_str!("../../pages/app.html");
-const LINK_FORM: &str = include_str!("../../pages/link.html");
+const DONE: &str = "<a class=\"main\" href=\"/spotify\">Done</a>";
 const AGAIN: &str = "<a class=\"main\" href=\"/spotify\">Try again</a>";
 
 fn form(hidden: &str) -> Reply {
-    Reply::Page(page(&APP_PAGE.replace("{return}", RETURN).replace("{hidden}", hidden)))
+    Reply::Page(part(&APP_PAGE.replace("{return}", RETURN).replace("{hidden}", hidden)))
 }
 
 /// `shows` is what's on the knob on top, from `pages/page.css`.
 fn laid_out(shows: &str, title: &str, about: &str, more: &str) -> Cow<'static, str> {
-    page(&format!(
+    part(&format!(
         "<title>{title}</title><div class=\"stage\"><div class=\"knob {shows}\"></div></div>\
          <main><h1>{title}</h1><p>{about}</p>{more}</main>"
     ))

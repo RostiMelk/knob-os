@@ -74,6 +74,8 @@ pub struct Services {
     pub photo: Option<Photo>,
     /// Shows in place of that while someone tries it.
     pub trial: Option<Photo>,
+    /// None until there's a network.
+    pub codes: Option<Codes>,
     /// What its picture looks like from afar.
     pub shade: u16,
     pub queue: Queue,
@@ -102,6 +104,7 @@ impl Services {
             weather: None,
             photo: None,
             trial: None,
+            codes: None,
             shade: PLAIN,
             queue: Queue::EMPTY,
             go: None,
@@ -244,6 +247,7 @@ impl Services {
             Event::Weather(None) => self.weather = None,
             Event::Photo(photo) => (self.photo, self.trial) = (Some(photo), None),
             Event::Trial(photo) => self.trial = Some(photo),
+            Event::Codes(codes) => self.codes = Some(codes),
             Event::Queue { at, of } => self.queue.is_at(at, of),
             // Those of a queue that isn't in use anymore.
             Event::Songs { .. } if self.queue.of == 0 => {}
@@ -256,10 +260,10 @@ impl Services {
             }
             // These are for setup, and for the apps they're about.
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
-            Event::StopsAt(_) | Event::Stops(_) | Event::Leaving(..) => {}
-            Event::LampsAt(_) | Event::Lamps(_) => {}
+            Event::Stops(_) | Event::Leaving(..) => {}
+            Event::Lamps(_) => {}
             Event::Shows(_) | Event::ShowCover(..) | Event::Episodes(..) | Event::Unfinished(_) => {}
-            Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) | Event::PhotoAt(_) | Event::PlaceAt(_) => {}
+            Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) => {}
         }
     }
 

@@ -46,5 +46,5 @@ fn main() -> ! {
     knob::on_second_core(chip.cores, move || ui::run(parts, modules));
     esp_rtos::start(SystemTimer::new(system.timer).alarm0);
     house::aside::at(aside::aside);
-    net::run(chip.wifi, store, stations, power::Gauge::new(battery), ears::Ears::new(ears))
+    net::run(chip.wifi, store, modules, stations, power::Gauge::new(battery), ears::Ears::new(ears))
 }

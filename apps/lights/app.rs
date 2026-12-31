@@ -1,4 +1,4 @@
-use gfx::{Code, List, Shine, W, rgb};
+use gfx::{List, Shine, W, rgb};
 
 use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
@@ -110,7 +110,6 @@ pub struct AppMain {
     page: Page,
     rooms: Rows,
     lamps: Rows,
-    code: Option<&'static Code>,
     /// When it asked last.
     asked: Option<u32>,
 }
@@ -124,7 +123,6 @@ impl AppMain {
             page: Page::Rooms,
             rooms: Rows::new(102, 4),
             lamps: Rows::new(102, 3),
-            code: None,
             asked: None,
         }
     }
@@ -301,7 +299,6 @@ fn shines_at(place: &Place) -> f32 {
 impl App for AppMain {
     fn event(&mut self, e: &Event, _s: &mut Services) {
         match *e {
-            Event::LampsAt(code) => self.code = Some(code),
             Event::Lamps(how) => {
                 self.how = match how {
                     Lamps::Nobody => How::Nobody,
@@ -453,10 +450,11 @@ impl App for AppMain {
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
+        let code = s.codes.map(|c| c.lamps);
         if self.how != How::Here || self.count == 0 {
             let (title, about) = match self.how {
-                _ if self.how == How::Locked || self.code.is_none() => {
-                    return stage::scan(l, self.code, PAPER, "Scan to add your lamps", "Works with IKEA lamps", NEEDS);
+                _ if self.how == How::Locked || code.is_none() => {
+                    return stage::scan(l, code, PAPER, "Scan to add your lamps", "Works with IKEA lamps", NEEDS);
                 }
                 How::Unknown if s.system.wifi.is_empty() => ("No Wi-Fi", ["Tap to connect", ""]),
                 How::Unknown => ("Looking", ["for your lamps", ""]),
@@ -480,7 +478,7 @@ impl App for AppMain {
                 list(l, self.places[i].name.as_str(), &self.lamps, Some(i));
                 stage::back(l);
             }
-            Page::Scan => stage::scan(l, self.code, PAPER, "Scan to arrange rooms", "From your phone", NEEDS),
+            Page::Scan => stage::scan(l, code, PAPER, "Scan to arrange rooms", "From your phone", NEEDS),
         }
     }
 }

@@ -9,20 +9,17 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
-use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, Timer};
 use shell::gfx::photo::{FRONT, Front};
 use shell::gfx::{self, rgb};
 use shell::{Event, Photo};
 
 use crate::art::{Frame, photo};
 use crate::link::tell;
-use crate::net::Net;
-use crate::pages::{Reply, Request, page};
-use crate::qr;
+use crate::pages::{Reply, Request, part};
 
 pub const PAGE: &str = "/photo";
 /// The page keeps the JPEG below 75,000 bytes.
@@ -40,6 +37,7 @@ pub trait Album {
 pub struct Studio {
     /// And whether it's one to keep.
     sent: Signal<CriticalSectionRawMutex, (Vec<u8>, bool)>,
+    has_one: AtomicBool,
 }
 
 impl Default for Studio {
@@ -50,12 +48,16 @@ impl Default for Studio {
 
 impl Studio {
     pub const fn new() -> Studio {
-        Studio { sent: Signal::new() }
+        Studio { sent: Signal::new(), has_one: AtomicBool::new(false) }
+    }
+
+    pub fn has_one(&self) -> bool {
+        self.has_one.load(Ordering::Relaxed)
     }
 
     pub fn answer(&self, ask: &Request) -> Reply {
         match ask.method {
-            "GET" => Reply::Page(page(include_str!("../baked/photo.html"))),
+            "GET" => Reply::Page(part(include_str!("../baked/photo.html"))),
             "POST" if ask.bytes.len() < MOST && Sent::read(ask.bytes).is_some() => {
                 self.sent.signal((ask.bytes.into(), ask.query != "try"));
                 Reply::Json("{}".into())
@@ -113,7 +115,7 @@ impl Sheet {
     }
 }
 
-pub async fn run(net: &impl Net, album: &impl Album, studio: &Studio) -> ! {
+pub async fn run(album: &impl Album, studio: &Studio) -> ! {
     // The one they keep, the one they tried last, and one to draw the next on:
     // what shows stays as it is meanwhile.
     let mut sheets = [const { None::<Sheet> }; 3];
@@ -122,19 +124,16 @@ pub async fn run(net: &impl Net, album: &impl Album, studio: &Studio) -> ! {
         sheets.swap(if keep { 0 } else { 1 }, 2);
         Some(photo)
     };
-    let mut lead = qr::Lead::new(PAGE);
     if let Some(photo) = album.load().and_then(|kept| develop(&kept, true)) {
+        studio.has_one.store(true, Ordering::Relaxed);
         tell(Event::Photo(photo)).await;
     }
     loop {
-        if let Some(code) = lead.new_one(net) {
-            tell(Event::PhotoAt(code)).await;
-        }
-        if let Either::First((new, keep)) = select(studio.sent.wait(), Timer::after(Duration::from_secs(5))).await
-            && let Some(photo) = develop(&new, keep)
-        {
+        let (new, keep) = studio.sent.wait().await;
+        if let Some(photo) = develop(&new, keep) {
             tell(if keep { Event::Photo(photo) } else { Event::Trial(photo) }).await;
             if keep {
+                studio.has_one.store(true, Ordering::Relaxed);
                 album.save(&new).await;
             }
         }

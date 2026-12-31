@@ -1,8 +1,5 @@
-mod common;
-
 use std::cell::RefCell;
 
-use common::Household;
 use embassy_futures::block_on;
 use embassy_futures::select::select;
 use embassy_time::Timer;
@@ -53,8 +50,7 @@ fn after(album: &Drawer, studio: &Studio) -> Option<shell::Photo> {
 }
 
 fn shown(album: &Drawer, studio: &Studio) -> Box<Shell> {
-    let home = Household::usual();
-    block_on(select(run(&home, album, studio), Timer::after_millis(400)));
+    block_on(select(run(album, studio), Timer::after_millis(400)));
     let mut shell = Box::new(Shell::new(Modules::from_ids("radio")));
     Front::new().tick(&mut shell, 0);
     shell

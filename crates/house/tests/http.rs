@@ -5,6 +5,7 @@ use house::net::{Ask, Trouble, split};
 use house::pages::{Reply, answer};
 use house::chime;
 use house::sounds::{Piece, address};
+use shell::Module;
 
 /// Answers with a script, a few bytes at a time.
 struct Wire {
@@ -123,6 +124,28 @@ fn speakers_get_as_much_sound_as_they_were_told() {
         wire.heard.len() - head
     };
     assert_eq!((of("HEAD"), of("GET")), (0, chime::LENGTH));
+}
+
+#[test]
+fn a_page_finds_its_style() {
+    let page = house::pages::page("");
+    let at = page.split_once("href=\"").unwrap().1.split_once('"').unwrap().0;
+    let mut wire = wire(&format!("GET {at} HTTP/1.1\r\n\r\n"));
+    _ = block_on(answer(&mut wire, |_| panic!("everyone gets it")));
+    let heard = String::from_utf8_lossy(&wire.heard);
+    assert!(heard.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/css") && heard.contains("Content-Encoding: gzip\r\n"));
+}
+
+#[test]
+fn an_icon_is_a_picture_browsers_know() {
+    let mut wire = wire("GET /icon/lights HTTP/1.1\r\n\r\n");
+    _ = block_on(answer(&mut wire, |_| Reply::Icon(Module::Lights)));
+    let at = wire.heard.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let (head, bmp) = wire.heard.split_at(at);
+    let px = Module::Lights.icon().px;
+    assert!(String::from_utf8_lossy(head).contains(&format!("Content-Length: {}\r\n", bmp.len())));
+    assert_eq!((&bmp[..2], bmp.len()), (&b"BM"[..], 66 + px.len() * 2));
+    assert_eq!(bmp[66..68], px[0].to_le_bytes());
 }
 
 #[test]

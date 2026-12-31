@@ -9,6 +9,7 @@
 mod faces;
 
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 use base64::Engine;
@@ -20,7 +21,7 @@ use resvg::{tiny_skia, usvg};
 use sky::Sky;
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 30] = [
+const ICONS: [(&str, &str); 31] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
@@ -51,6 +52,7 @@ const ICONS: [(&str, &str); 30] = [
     ("FORWARD", "forward"),
     ("NIGHT", "moon"),
     ("CLOCK", "clock"),
+    ("PHONE", "smartphone"),
 ];
 
 /// And the ones that say what it's like outside.
@@ -205,23 +207,40 @@ fn main() {
     }
     save("liked.565", Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap(), TILE).to_565());
 
-    // Pages for phones share everything up to their title.
+    // Pages for phones share a style. They fetch it once, packed, and again when
+    // it has another address.
     let pages = root.join("crates/house/pages");
     let read = |name: &str| fs::read_to_string(pages.join(name)).unwrap();
     let font = |name: &str| {
         let bytes = fs::read(root.join("assets/fonts").join(name)).unwrap();
         base64::engine::general_purpose::STANDARD.encode(bytes)
     };
+    let house = root.join("crates/house/baked");
+    fs::create_dir_all(&house).unwrap();
+    let packed = |name: &str, text: &str| -> String {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        gz.write_all(text.as_bytes()).unwrap();
+        fs::write(house.join(format!("{name}.gz")), gz.finish().unwrap()).unwrap();
+        // FNV-1a, which stays the same from one compiler to the next.
+        let hash = text.bytes().fold(0x811c9dc5_u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193));
+        format!("/{name}?{hash:08x}")
+    };
+    let head = |style: &str| {
+        format!(
+            "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
+             <meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n{style}\n"
+        )
+    };
     let style = read("page.css").replace("{font}", &font("GoogleSansFlex-Page.woff2"));
-    let head = format!(
-        "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
-         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<style>\n{style}</style>\n"
-    );
-    fs::create_dir_all(root.join("crates/house/baked")).unwrap();
-    fs::write(root.join("docs/callback/index.html"), format!("{head}{}", read("callback.html"))).unwrap();
-    fs::write(root.join("crates/house/baked/head.html"), head).unwrap();
+    // This one isn't on the knob, so it brings its own.
+    let callback = head(&format!("<style>\n{style}</style>")) + &read("callback.html");
+    fs::write(root.join("docs/callback/index.html"), callback).unwrap();
+    fs::write(house.join("head.html"), head(&format!("<link rel=\"stylesheet\" href=\"{}\">", packed("style.css", &style)))).unwrap();
     let photo = read("photo.html").replace("{hours}", &font("GoogleSansFlex-Hours.woff2"));
-    fs::write(root.join("crates/house/baked/photo.html"), photo).unwrap();
+    let (page, script) = photo.split_once("<script>\n").unwrap();
+    let script = packed("photo.js", script.trim_end().strip_suffix("</script>").unwrap());
+    fs::write(house.join("photo.html"), format!("{page}<script src=\"{script}\"></script>\n")).unwrap();
+    fs::write(house.join("my-knob.html"), with_icons(&root, &read("my-knob.html"))).unwrap();
 
     // Album art arrives over the network on a real one, too. One under the other.
     let (covers, shows) = (pictures("assets/covers"), pictures("assets/shows"));
@@ -245,6 +264,21 @@ fn main() {
         let px: Vec<u8> = all.iter().flat_map(|c| c.shrink(size).to_565()).collect();
         fs::write(demo.join(format!("{name}.565")), px).unwrap();
     }
+}
+
+/// `{icon:moon}` becomes a picture for the style of a page.
+fn with_icons(root: &Path, page: &str) -> String {
+    let mut parts = page.split("{icon:");
+    let mut out = String::from(parts.next().unwrap());
+    for part in parts {
+        let (name, rest) = part.split_once('}').unwrap();
+        let svg = fs::read_to_string(root.join(format!("assets/icons/{name}.svg"))).unwrap().replace("currentColor", "gray");
+        // Without the license, which `assets/icons` has.
+        let svg = svg.split_once("-->").map_or(svg.as_str(), |(_, svg)| svg).split_whitespace().collect::<Vec<_>>().join(" ");
+        out += &format!("url(data:image/svg+xml,{})", svg.replace('%', "%25").replace(' ', "%20").replace('"', "%27").replace('<', "%3C").replace('>', "%3E"));
+        out += rest;
+    }
+    out
 }
 
 fn text_font(font: &fontdue::Font, px: f32, tracking: f32, chars: &str) -> Vec<u8> {

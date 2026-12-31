@@ -5,6 +5,7 @@ use shell::gfx::sky::{ACROSS, Clouds, DOWN, Glow, Look};
 use shell::gfx::{Align, Code, Image, List, Photo, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
+    Codes,
     Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
     Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, Unfinished, View, Watch, Weather, first_song,
 };
@@ -393,7 +394,8 @@ fn the_speakers_on_top_open_the_list_and_back_closes_it() {
     assert_eq!(h.actions(), [], "the list is gone, and nothing plays to pause");
 }
 
-static CODE: Code = Code { side: 0, rows: [0; 41] };
+static CODE: Code = Code { side: 21, rows: [0; 41] };
+const CODES: Codes = Codes { all: &CODE, spotify: &CODE, stops: &CODE, lamps: &CODE, place: &CODE, photo: &CODE };
 const PHONE: Own = Own { code: &CODE, name: "Knob", key: "secret" };
 const AROUND: [Network; 3] = [
     Network { name: "Home", bars: 3, access: Access::Here },
@@ -1149,12 +1151,11 @@ fn a_title_too_long_to_keep_is_still_the_same_song() {
     assert_eq!(h.shell.services.playback.songs, songs);
 }
 
-static QR: Code = Code { side: 21, rows: [0; 41] };
 
 /// In the Spotify app, with nothing playing.
 fn signed_in(lists: &[&str]) -> Hand {
     let mut h = Hand::new("radio,sonos,spotify,timer");
-    h.shell.event(Event::SignIn(&QR));
+    h.shell.event(Event::Codes(CODES));
     h.shell.event(Event::Account(if lists.is_empty() { Account::Nobody } else { Account::Someone }));
     let all: Vec<_> = (0..).zip(lists).map(|(id, title)| Playlist { id, title, about: "", whose: 1 }).collect();
     h.shell.event(Event::Playlists { people: &["Ida"], lists: &all });
@@ -2122,7 +2123,7 @@ fn a_departure_can_be_kept_in_sight() {
 fn a_stop_added_with_a_phone_is_there_at_once() {
     let mut h = Hand::new("radio,departures");
     h.shell.event(Event::Time(LUNCH));
-    h.shell.event(Event::StopsAt(&CODE));
+    h.shell.event(Event::Codes(CODES));
     h.shell.event(Event::Stops(&[]));
     h.shell.open(Module::Departures);
     h.wait(300);
@@ -2350,7 +2351,7 @@ fn inside(lamp: Lamp<'static>) -> Lamp<'static> {
 
 fn with_lamps(all: &[Lamp]) -> Hand {
     let mut h = Hand::new("lights");
-    h.shell.event(Event::LampsAt(&CODE));
+    h.shell.event(Event::Codes(CODES));
     h.shell.open(Module::Lights);
     h.shell.event(Event::Lamps(Lamps::All(all)));
     h.wait(300);
@@ -2365,7 +2366,7 @@ fn told(h: &mut Hand) -> Option<Action> {
 #[test]
 fn a_room_is_switched_in_the_list_and_dimmed_with_a_turn() {
     let mut h = Hand::new("lights");
-    h.shell.event(Event::LampsAt(&CODE));
+    h.shell.event(Event::Codes(CODES));
     h.shell.open(Module::Lights);
     h.wait(300);
     assert!(h.actions().contains(&Action::Lamps), "it wants to know how they are");
@@ -2501,11 +2502,11 @@ fn the_knob_can_get_another_speaker_of_its_own() {
 #[test]
 fn a_phone_says_where_the_weather_is_from() {
     let mut h = Hand::new("radio");
-    h.shell.event(Event::PlaceAt(&CODE));
+    h.shell.event(Event::Codes(CODES));
     h.shell.event(Event::Place("Oslo"));
     h.shell.open(Module::Settings);
     h.wait(300);
-    h.shell.input(Input::Turn(4));
+    h.shell.input(Input::Turn(5));
     h.wait(800);
     h.find("Oslo");
     h.tap_on("Location");
@@ -2525,7 +2526,7 @@ fn a_photo_from_a_phone_becomes_the_clock() {
     let photo = Event::Photo(shell::Photo { picture: &PICTURE, ink: 0xffff, low: false });
     let trial = Event::Trial(shell::Photo { picture: &PICTURE, ink: 0xffff, low: true });
     let mut h = Hand::new("radio");
-    h.shell.event(Event::PhotoAt(&CODE));
+    h.shell.event(Event::Codes(CODES));
     h.shell.open(Module::Settings);
     h.wait(300);
     h.tap_on("Clock");
@@ -2554,6 +2555,21 @@ fn a_photo_from_a_phone_becomes_the_clock() {
     h.find("Scan to add a photo");
 }
 
+#[test]
+fn one_code_leads_to_all_there_is_to_set_on_a_phone() {
+    let mut h = Hand::new("radio");
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.tap_on("My Knob");
+    h.find("No network");
+    h.shell.event(Event::Codes(CODES));
+    h.wait(60_000);
+    h.find("Scan for My Knob");
+    assert!(shows_code(&mut h));
+    h.tap();
+    h.find("Settings on your phone");
+}
+
 const ON_AIR: Event = Event::Track { source: Source::Station(0), title: "One", by: "", art: None, state: State::Playing };
 
 fn radio_on(ids: &str) -> Hand {
@@ -2568,7 +2584,7 @@ fn radio_on(ids: &str) -> Hand {
 #[test]
 fn a_tap_on_the_code_to_sign_in_leaves_the_radio_on() {
     let mut h = radio_on("radio,sonos,spotify");
-    h.shell.event(Event::SignIn(&CODE));
+    h.shell.event(Event::Codes(CODES));
     h.shell.event(Event::Account(Account::Nobody));
     h.shell.open(Module::Spotify);
     h.wait(500);

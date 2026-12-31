@@ -1,4 +1,4 @@
-use gfx::{Code, List, W, Zoom, rgb};
+use gfx::{List, W, Zoom, rgb};
 
 use crate::anim::Step;
 use crate::app::{App, Stays};
@@ -17,6 +17,7 @@ const STEP: i32 = 5;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Item {
+    Phone,
     Wifi,
     Battery,
     Light,
@@ -38,7 +39,7 @@ fn items(s: &Services) -> impl Iterator<Item = Item> {
         Group => s.has_rooms() && s.playback.room_count > 1,
         _ => true,
     };
-    [Wifi, Battery, Light, Clock, Place, Rest, Software, Speaker, Group, Motion].into_iter().filter(there)
+    [Phone, Wifi, Battery, Light, Clock, Place, Rest, Software, Speaker, Group, Motion].into_iter().filter(there)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,6 +54,8 @@ enum Page {
     Scan,
     /// For one to say where this is.
     Town,
+    /// And for all of what's set on one.
+    Phone,
     /// Which one is the knob's own.
     Speaker,
     /// There's an update; it asks first.
@@ -67,9 +70,6 @@ pub struct AppMain {
     /// The clocks to choose from. They go round.
     clocks: Carousel,
     hours: Hours,
-    /// Where phones go for a photo, and for a town.
-    photo_at: Option<&'static Code>,
-    place_at: Option<&'static Code>,
 }
 
 /// How wide the clock in the middle is, how high, and how far the next one.
@@ -95,11 +95,12 @@ fn clock(i: i32) -> Watch {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(122, 3), clocks: Carousel::new(), hours: Hours::new(), photo_at: None, place_at: None }
+        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(122, 3), clocks: Carousel::new(), hours: Hours::new() }
     }
 
     fn row(item: Item, s: &Services) -> Row<'static> {
         let (icon, name, value) = match item {
+            Item::Phone => (assets::PHONE, "My Knob", Str::from("Settings on your phone")),
             Item::Wifi => {
                 let icon = match s.system.bars {
                     1 => assets::WIFI_WEAK,
@@ -146,6 +147,7 @@ impl AppMain {
 
     fn choose(&mut self, item: Item, s: &mut Services) {
         match item {
+            Item::Phone => self.page = Page::Phone,
             Item::Wifi => s.go = Some(Place::Networks),
             Item::Group => s.go = Some(Place::Speakers),
             Item::Speaker => {
@@ -171,8 +173,6 @@ impl AppMain {
 impl App for AppMain {
     fn event(&mut self, e: &Event, s: &mut Services) {
         match *e {
-            Event::PhotoAt(code) => self.photo_at = Some(code),
-            Event::PlaceAt(code) => self.place_at = Some(code),
             Event::Place(_) if self.page == Page::Town => self.page = Page::List,
             Event::Trial(_) => self.page = Page::Scan,
             // It's what they came for.
@@ -214,7 +214,7 @@ impl App for AppMain {
                 self.clocks.by(by);
                 s.act(Haptic::Tick);
             }
-            Page::Scan | Page::Town | Page::Offer | Page::Update => {}
+            Page::Scan | Page::Town | Page::Phone | Page::Offer | Page::Update => {}
         }
         true
     }
@@ -234,7 +234,7 @@ impl App for AppMain {
                     self.page = Page::List;
                 }
             }
-            Page::Light | Page::Rest | Page::Town => self.page = Page::List,
+            Page::Light | Page::Rest | Page::Town | Page::Phone => self.page = Page::List,
             Page::Clock => {
                 let side = x - W / 2;
                 if side.abs() > CLOCK as i32 / 2 && y < CLOCK_Y + CLOCK as i32 / 2 {
@@ -288,13 +288,13 @@ impl App for AppMain {
     fn stays(&self, _s: &Services) -> Stays {
         match self.page {
             Page::Update => Stays::On,
-            Page::Scan | Page::Town => Stays::Long,
+            Page::Scan | Page::Town | Page::Phone => Stays::Long,
             _ => Stays::Briefly,
         }
     }
 
     fn ground(&self, _s: &Services) -> Option<u16> {
-        matches!(self.page, Page::Scan | Page::Town).then_some(PAPER.around)
+        matches!(self.page, Page::Scan | Page::Town | Page::Phone).then_some(PAPER.around)
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
@@ -304,7 +304,7 @@ impl App for AppMain {
     fn back(&mut self, _s: &mut Services) {
         self.page = match self.page {
             Page::Scan => Page::Clock,
-            Page::Offer | Page::Speaker | Page::Light | Page::Rest | Page::Town => Page::List,
+            Page::Offer | Page::Speaker | Page::Light | Page::Rest | Page::Town | Page::Phone => Page::List,
             page => page,
         };
     }
@@ -374,8 +374,9 @@ impl App for AppMain {
                 }
             }
             Page::Scan if s.trial.is_some() => faces::draw_trial(l, s, &self.hours),
-            Page::Scan => stage::scan(l, self.photo_at, PAPER, "Scan to add a photo", "From your phone", "Photos come over Wi-Fi"),
-            Page::Town => stage::scan(l, self.place_at, PAPER, "Scan to set your town", "For the weather and the time", "Your phone sets it over Wi-Fi"),
+            Page::Scan => stage::scan(l, s.codes.map(|c| c.photo), PAPER, "Scan to add a photo", "From your phone", "Photos come over Wi-Fi"),
+            Page::Phone => stage::scan(l, s.codes.map(|c| c.all), PAPER, "Scan for My Knob", "Its settings, on your phone", "Your phone reaches it over Wi-Fi"),
+            Page::Town => stage::scan(l, s.codes.map(|c| c.place), PAPER, "Scan to set your town", "For the weather and the time", "Your phone sets it over Wi-Fi"),
             Page::Offer => {
                 stage::icon(l, W / 2, 84, assets::ICONS_38, assets::DOWNLOAD, WHITE, 32);
                 let mut title = Str::<32>::from("Version ");

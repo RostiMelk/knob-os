@@ -83,6 +83,10 @@ impl Town {
         self.name.lock(|n| *n.borrow_mut() = name.into());
     }
 
+    pub fn name(&self) -> String {
+        self.name.lock(|n| n.borrow().clone())
+    }
+
     pub fn expect(&self, ahead: String) {
         self.ahead.lock(|a| *a.borrow_mut() = ahead);
     }
@@ -98,7 +102,7 @@ impl Town {
     pub fn answer(&self, ask: &Request) -> Reply {
         match ask.method {
             "GET" => {
-                let name = self.name.lock(|n| html(&n.borrow()));
+                let name = html(&self.name());
                 Reply::Page(searching(&include_str!("../pages/place.html").replace("{name}", &name)))
             }
             "POST" => {

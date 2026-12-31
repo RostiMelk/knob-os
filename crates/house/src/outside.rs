@@ -16,9 +16,9 @@ use crate::json;
 use crate::aside::aside;
 use crate::link::{News, tell};
 use crate::net::{Ask, Net};
-use crate::place::{self, Place, Town};
+use crate::place::{Place, Town};
 use crate::zone::{self, Date, Zone};
-use crate::{Memory, qr};
+use crate::Memory;
 
 const CLOCKS: [&str; 2] = ["time.cloudflare.com", "pool.ntp.org"];
 /// They ask to be told who's asking.
@@ -243,7 +243,6 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
     let mut skies = Skies::default();
     // When this device was started, in ms since 1970, and when that was checked.
     let mut started: Option<(i64, Instant)> = None;
-    let mut lead = qr::Lead::new(place::PAGE);
     let mut place = Place::read(memory);
     let mut here = place.zone();
     town.show(&place.name);
@@ -251,9 +250,6 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
     let mut sun_of: Option<(Date, Option<(u16, u16)>)> = None;
     let (mut look_at, mut seen_at, mut failed) = (Instant::now(), None::<Instant>, 0);
     loop {
-        if let Some(code) = lead.new_one(net) {
-            tell(Event::PlaceAt(code)).await;
-        }
         let now_at = Place::read(memory);
         if now_at != place {
             (here, place, sun_of, look_at) = (now_at.zone(), now_at, None, Instant::now());

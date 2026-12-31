@@ -18,6 +18,7 @@ pub mod json;
 pub mod lights;
 pub mod link;
 pub mod memory;
+pub mod my_knob;
 pub mod net;
 pub mod outside;
 pub mod pages;

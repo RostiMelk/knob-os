@@ -63,6 +63,18 @@ pub enum Trouble {
     Refused,
 }
 
+/// Notices when the knob gets an address, and when it gets another.
+#[derive(Default)]
+pub struct Whereabouts(Option<Ipv4Addr>);
+
+impl Whereabouts {
+    pub fn changed(&mut self, net: &impl Net) -> Option<Ipv4Addr> {
+        let us = net.address().filter(|us| self.0 != Some(*us))?;
+        self.0 = Some(us);
+        Some(us)
+    }
+}
+
 #[allow(async_fn_in_trait)]
 pub trait Net {
     async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble>;

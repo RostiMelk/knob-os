@@ -14,11 +14,10 @@ mod find;
 mod podcasts;
 
 pub use api::{Failed, challenge, load, parse, shared};
-pub use desk::{Desk, RETURN};
+pub use desk::{PAGE, Desk, RETURN};
 pub use find::Found;
 pub use podcasts::{Episode, Show, episodes, followed, fresh};
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -35,11 +34,11 @@ use crate::boxed::{at_once, boxed};
 use crate::form::escape;
 use crate::link::{Album, Line, News, signed_out, tell};
 use crate::memory::{pack, unpack};
-use crate::net::Net;
+use crate::net::{Net, Whereabouts};
 use crate::sonos::{Kind, LIKED, Playable};
-use crate::{Key, Memory, json, qr};
+use crate::{Key, Memory, json};
 use api::{MAY, Me, ask, checked, get, look_up, me, recent, trade};
-use desk::{App, Guest, PAGE, Task};
+use desk::{App, Guest, Task};
 
 /// Covers of playlists.
 pub const COVERS_AT_ONCE: usize = 3;
@@ -126,7 +125,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
             })
             .collect();
         let app = memory.get(Key::SpotifyApp);
-        desk.with(|d| (d.app, d.signed_in) = (app.map_or(App::None, App::Known), !people.is_empty()));
+        desk.with(|d| (d.app, d.people) = (app.map_or(App::None, App::Known), people.iter().map(|p| p.name.clone()).collect()));
         let mut spotify = Spotify { net, memory, desk, random, people, played, shows: Vec::new() };
         spotify.renew();
         spotify
@@ -138,7 +137,7 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
     }
 
     fn save(&self) {
-        self.desk.with(|d| d.signed_in = !self.people.is_empty());
+        self.desk.with(|d| d.people = self.people.iter().map(|p| p.name.clone()).collect());
         let people = self.people.iter().cloned().map(|Person { id, name, keeps, .. }| [id, name, keeps]);
         self.memory.set(Key::People, &pack(people));
         let played = (self.played.iter().cloned())
@@ -438,16 +437,13 @@ async fn keep<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -
     let (mut shelf, mut faces, mut shows) = (Shelf::default(), Sleeves::default(), Shelf::default());
     let mut look_at = Instant::now();
     let mut told = Account::Unknown;
-    let mut at = None;
+    let mut at = Whereabouts::default();
     loop {
-        let Some(us) = net.address() else {
+        if net.address().is_none() {
             Timer::after(Duration::from_secs(2)).await;
             continue;
-        };
-        if at != Some(us) {
-            at = Some(us);
-            // Leaked, as the interface may keep it. It's rarely a new address.
-            tell(Event::SignIn(Box::leak(Box::new(qr::draw(&format!("http://{us}{PAGE}")))))).await;
+        }
+        if at.changed(net).is_some() {
             look_at = Instant::now();
         }
         if !spotify.people.is_empty() && Instant::now() >= look_at {

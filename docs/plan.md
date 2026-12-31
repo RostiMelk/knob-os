@@ -140,6 +140,12 @@ Without a computer, the knob does it with a phone.
 2. **Speaker.** The knob lists what it finds. Turn and tap.
 3. **Try it.** Turn, swipe up, swipe down, hold, each once. Skippable.
 
+### My Knob
+
+What's easier on a phone is on one page there, `http://<knob>/`, laid out like a phone's own settings: the clock, its photo, brightness, motion, the main speaker, the town, and a row for each app that has something to set. Settings on the knob shows a code for it. Codes elsewhere lead right to a part, `/photo`, `/place`, `/spotify`, `/lights` or `/stops`, and every part leads back.
+
+`crates/house/src/my_knob.rs` puts it together. A change goes to the interface as if someone had made it there, so there's one place that decides and saves. App icons are the ones in the firmware, sent as bitmaps. Anyone on the home network can open it, as with a speaker's app.
+
 Pages for phones share their look, `crates/house/pages/page.css`, with the one on the web, but not its code: they come from the knob. `bake` puts them together, and `docs/callback` too.
 
 The code is black on white with a clear edge because phones have to read it. Rounder squares in its corners, or loose dots around it, made it harder to scan in simulated camera pictures.
@@ -149,11 +155,11 @@ Spotify isn't part of it. The Spotify app shows its own QR code until someone ha
 ### Signing in to Spotify
 
 1. Scan the code. It leads to `http://<knob>/spotify`, so the phone has to be on the same Wi-Fi.
-2. The page leads to Spotify, for the household's own app there. Its Client ID was typed when knob-os was installed. If it wasn't, the page asks for it, explains how to get one, and the knob checks it with Spotify.
+2. The page leads to Spotify, for the household's own app there. Its Client ID was typed when knob-os was installed. If it wasn't, the page asks for it, explains how to get one, and the knob checks it with Spotify. Until someone has signed in, it can also be changed there.
 3. Spotify only sends people back to an https address. That's [`docs/callback`](callback/index.html), which has a button to the knob and is published with GitHub Pages. The Spotify app has to list its address.
 4. The knob keeps a token for each person, up to five, and may only read playlists and what was played lately. It's in flash, unencrypted, like the Wi-Fi password. The phone sees how signing in went.
 
-Everyone's playlists are in one row, 24 at most, taking turns, and each says whose it is. Liked Songs come first, then what someone played lately. The last place says who's signed in. A tap there lists them, to add someone or sign one out. While music plays, the row is behind the button under the song. Radio has the same button for its stations.
+Everyone's playlists are in one row, 24 at most, taking turns, and each says whose it is. Liked Songs come first, then what someone played lately. The last place says who's signed in. A tap there lists them, to add someone or sign one out. So does My Knob. While music plays, the row is behind the button under the song. Radio has the same button for its stations.
 
 **Spotify doesn't list the playlists it makes for people**, such as Discover Weekly. It does say what a song was played from, so one shows up once it's been played, on any device, and the knob then remembers it. Name and cover come from Spotify's public page about it.
 

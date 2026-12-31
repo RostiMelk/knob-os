@@ -9,12 +9,22 @@ use alloc::vec::Vec;
 
 use embedded_io_async::{Read, Write};
 
+use shell::Module;
+use shell::gfx::Image;
+
 use crate::assistant::Speech;
 use crate::chime;
 use crate::sounds::{FRAME, Piece, SHELF};
 
 /// How every page for phones starts, so that they look alike.
 const HEAD: &str = include_str!("../baked/head.html");
+
+/// What pages need besides, packed, and what it is. It has another address
+/// whenever it changes, so phones can keep it.
+const FILES: [(&str, &str, &[u8]); 2] = [
+    ("/style.css", "text/css", include_bytes!("../baked/style.css.gz")),
+    ("/photo.js", "text/javascript", include_bytes!("../baked/photo.js.gz")),
+];
 
 /// Browsers say a lot about themselves.
 const MOST: usize = 4096;
@@ -45,6 +55,10 @@ pub enum Reply {
     /// certain answer. This isn't it, so they show the one it leads to.
     Elsewhere(String),
     Chime,
+    /// One of `FILES`, by its kind.
+    File(&'static str, &'static [u8]),
+    /// The app's. It never changes.
+    Icon(Module),
     /// From that byte on.
     Sound(Piece, usize),
     /// The assistant's, as a WAV.
@@ -57,9 +71,19 @@ pub fn page(rest: &str) -> Cow<'static, str> {
     [HEAD, rest].concat().into()
 }
 
+/// One of My Knob's, with a way back to all of it.
+pub fn part(rest: &str) -> Cow<'static, str> {
+    let (title, rest) = rest.split_once("</title>").unwrap_or(("", rest));
+    // One that comes back to itself doesn't move aside for itself.
+    page(&format!(
+        "{title}</title><script>onpagereveal=e=>{{if(document.referrer.split('?')[0]===location.href.split('?')[0])e.viewTransition?.skipTransition()}}</script>\
+         <a class=\"back\" href=\"/\">My Knob</a>{rest}"
+    ))
+}
+
 /// One where people search. What they find, their phone looks up.
 pub fn searching(rest: &str) -> Cow<'static, str> {
-    page(&rest.replace("{search}", include_str!("../pages/search.js")))
+    part(&rest.replace("{search}", include_str!("../pages/search.js")))
 }
 
 pub fn html(text: &str) -> String {
@@ -77,6 +101,8 @@ impl Reply {
             Reply::See(to) => ("303 See Other", HTML, 0, Some(to)),
             Reply::Elsewhere(to) => ("302 Found", HTML, 0, Some(to)),
             Reply::Chime => ("200 OK", "audio/wav", chime::LENGTH, None),
+            Reply::File(kind, packed) => ("200 OK", *kind, packed.len(), None),
+            Reply::Icon(app) => ("200 OK", "image/bmp", BMP + app.icon().px.len() * 2, None),
             Reply::Sound(piece, 0) => ("200 OK", "audio/mpeg", piece.length(), None),
             Reply::Sound(piece, from) => ("206 Partial Content", "audio/mpeg", piece.length() - from, None),
             Reply::Answer(speech) => ("200 OK", "audio/wav", speech.length().unwrap_or(UNKNOWN), None),
@@ -87,16 +113,34 @@ impl Reply {
                 let of = piece.length();
                 format!("Content-Range: bytes {from}-{}/{of}\r\n", of - 1)
             }
+            Reply::File(..) => "Content-Encoding: gzip\r\n".into(),
             Reply::Sound(..) => "Accept-Ranges: bytes\r\n".into(),
             _ => to.map(|to| format!("Location: {to}\r\n")).unwrap_or_default(),
         };
         // Without one it's until the connection closes. Speakers take that for a
         // WAV, though not for an MP3.
         let length = if length == UNKNOWN { String::new() } else { format!("Content-Length: {length}\r\n") };
+        let keep = if matches!(self, Reply::Icon(_) | Reply::File(..)) { "max-age=604800" } else { "no-store" };
         format!(
-            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{length}{to}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{length}{to}Cache-Control: {keep}\r\nConnection: close\r\n\r\n"
         )
     }
+}
+
+const BMP: usize = 66;
+
+/// What comes before the pixels, which browsers then take as they are. It has to
+/// be an even number of them across.
+fn bmp(image: &Image) -> Vec<u8> {
+    let size = image.px.len() as u32 * 2;
+    let mut out = Vec::with_capacity(BMP);
+    out.extend_from_slice(b"BM");
+    // From the top down, with 16 bits each, and which of those are which color.
+    let across = [40, image.w as u32, (-(image.h as i32)) as u32, 16 << 16 | 1, 3, size, 0, 0, 0, 0, 0xf800, 0x07e0, 0x001f];
+    for part in [BMP as u32 + size, 0, BMP as u32].into_iter().chain(across) {
+        out.extend_from_slice(&part.to_le_bytes());
+    }
+    out
 }
 
 /// Reads one question from a connection and answers it, unless they hang up or
@@ -104,7 +148,8 @@ impl Reply {
 pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> Reply) -> Result<(), T::Error> {
     let mut buf = alloc::vec![0; MOST];
     let Some(request) = read(io, &mut buf).await? else { return Ok(()) };
-    let reply = with(&request);
+    let file = FILES.iter().find(|file| file.0 == request.path);
+    let reply = file.map_or_else(|| with(&request), |(_, kind, packed)| Reply::File(kind, packed));
     io.write_all(reply.head().as_bytes()).await?;
     if request.method != "HEAD" {
         match &reply {
@@ -124,6 +169,15 @@ pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> 
                 let round = chime::round();
                 for _ in 0..chime::ROUNDS {
                     io.write_all(&round).await?;
+                }
+            }
+            Reply::File(_, packed) => io.write_all(packed).await?,
+            Reply::Icon(app) => {
+                let image = app.icon();
+                io.write_all(&bmp(&image)).await?;
+                for some in image.px.chunks(1024) {
+                    let bytes: Vec<u8> = some.iter().flat_map(|px| px.to_le_bytes()).collect();
+                    io.write_all(&bytes).await?;
                 }
             }
             Reply::Sound(piece, from) => {

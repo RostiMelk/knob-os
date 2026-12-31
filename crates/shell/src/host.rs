@@ -173,8 +173,8 @@ pub enum Event<'a> {
     Time(Clock),
     /// Outside, or that nobody knows anymore.
     Weather(Option<Weather>),
-    /// Leads a phone to where people sign in to Spotify.
-    SignIn(&'static Code),
+    /// Where phones find the knob's own pages. Again if it gets another address.
+    Codes(Codes),
     Account(Account),
     /// Who's signed in, and what they have. Pictures of both come after them.
     Playlists { people: &'a [&'a str], lists: &'a [Playlist<'a>] },
@@ -200,23 +200,27 @@ pub enum Event<'a> {
     Songs { first: usize, of: usize, songs: &'a [Listed<'a>] },
     /// Of the song in that place in the queue.
     SongCover(usize, Cover),
-    /// Leads a phone to where people choose their stops.
-    StopsAt(&'static Code),
     Stops(&'a [&'a str]),
     /// From that one, or nothing if nobody could say.
     Leaving(u8, Option<&'a [Departure<'a>]>),
-    /// Leads a phone to where people type the gateway's code.
-    LampsAt(&'static Code),
     Lamps(Lamps<'a>),
-    /// Leads a phone to where people choose their town.
-    PlaceAt(&'static Code),
     /// Where the weather and the time are from.
     Place(&'a str),
-    /// Leads a phone to where people choose a photo.
-    PhotoAt(&'static Code),
     Photo(Photo),
     /// The one someone is choosing on their phone right now, to see how it looks.
     Trial(Photo),
+}
+
+/// They lead phones to the settings the knob has for them: to all of them, or
+/// right to some.
+#[derive(Clone, Copy)]
+pub struct Codes {
+    pub all: &'static Code,
+    pub spotify: &'static Code,
+    pub stops: &'static Code,
+    pub lamps: &'static Code,
+    pub place: &'static Code,
+    pub photo: &'static Code,
 }
 
 #[derive(Clone, Copy, Debug)]

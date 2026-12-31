@@ -15,6 +15,7 @@ use house::assistant::Others;
 use house::boxed::boxed;
 use house::departures::Board;
 use house::lights::Door;
+use house::my_knob::MyKnob;
 use house::link::{News, sought, tell};
 use house::memory::networks;
 use house::photo::Studio;
@@ -22,12 +23,11 @@ use house::place::Town;
 use house::sounds::SHELF;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
-use shell::{Seek, Station};
+use shell::{Modules, Seek, Station};
 use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::ears::Ears;
 use crate::power::{self, Gauge};
-use crate::serve::Pages;
 use crate::setup::{End, choose};
 use crate::store::Store;
 use crate::web::{Line, Web, roots};
@@ -40,7 +40,7 @@ static TOWN: Town = Town::new();
 /// And one to get an address, one to look up others, and one for the lamps.
 const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 3;
 
-pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gauge: Gauge, ears: Ears) -> ! {
+pub fn run(wifi: WIFI<'static>, store: Store, modules: Modules, stations: &'static [Station], gauge: Gauge, ears: Ears) -> ! {
     static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
     // 10 KB that must never pass through this function's stack, which stays.
     static RESOURCES: ConstStaticCell<StackResources<SOCKETS>> = ConstStaticCell::new(StackResources::new());
@@ -80,9 +80,9 @@ pub fn run(wifi: WIFI<'static>, store: Store, stations: &'static [Station], gaug
         spawner.spawn(playlists(web, store, &DESK).unwrap());
         spawner.spawn(departures(web, store, &BOARD).unwrap());
         spawner.spawn(lights(web, store, &DOOR).unwrap());
-        spawner.spawn(photo_and_sounds(web, store).unwrap());
+        spawner.spawn(small_things(web, store).unwrap());
         spawner.spawn(assistant(web, store, ears, Others { desk: &DESK, board: &BOARD, town: &TOWN }).unwrap());
-        crate::serve::start(spawner, stack, Pages { spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO, place: &TOWN });
+        crate::serve::start(spawner, stack, MyKnob { modules, spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO, place: &TOWN });
     })
 }
 
@@ -125,10 +125,10 @@ async fn lights(web: Web, store: &'static Store, door: &'static Door) {
     boxed(|| house::lights::run(&web, &line, store, door, || Rng::new().random())).await
 }
 
-/// Neither has much to do, and a task of its own takes from the stack.
+/// None has much to do, and a task of its own takes from the stack.
 #[embassy_executor::task]
-async fn photo_and_sounds(web: Web, store: &'static Store) {
-    boxed(|| async move { join::join(house::photo::run(&web, store, &STUDIO), house::sounds::run(&web, &SHELF)).await.0 }).await
+async fn small_things(web: Web, store: &'static Store) {
+    boxed(|| async move { join::join3(house::photo::run(store, &STUDIO), house::sounds::run(&web, &SHELF), house::my_knob::run(&web)).await.0 }).await
 }
 
 #[embassy_executor::task]

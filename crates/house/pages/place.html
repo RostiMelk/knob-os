@@ -1,12 +1,10 @@
-<title>Your town</title>
-<div class="stage"><div class="knob place"></div></div>
+<title>Location</title>
 <main>
-<h1>Your town</h1>
-<p>The knob shows the weather and the time in {name}.</p>
-<form id="search">
-<label>Change it<input type="search" placeholder="Name of a town" autocapitalize="words" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
-</form>
-<form method="post" action="/place" id="choose"><input type="hidden" name="name"><input type="hidden" name="zone"><input type="hidden" name="north"><input type="hidden" name="east"><ul class="choices"></ul><p class="wrong" role="alert" hidden></p></form>
+<h1>Location</h1>
+<p>For the weather and the time.</p>
+<ul class="rows"><li><div class="row"><span>{name}</span></div></li></ul>
+<form id="search"><input type="search" aria-label="Find another town" placeholder="Find another town" autocapitalize="words" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></form>
+<form method="post" action="/place" id="choose"><input type="hidden" name="name"><input type="hidden" name="zone"><input type="hidden" name="north"><input type="hidden" name="east"><ul class="rows" hidden></ul><p class="wrong" role="alert" hidden></p></form>
 </main>
 <script>
 {search}

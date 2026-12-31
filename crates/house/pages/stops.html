@@ -1,13 +1,11 @@
-<title>Your stops</title>
-<div class="stage"><div class="knob stops"></div></div>
+<title>Departures</title>
 <main>
-<h1>Your stops</h1>
-<p>Buses, trams, trains and boats in Norway. Up to four stops.</p>
-<form method="post" action="/stops" {none}><ul class="choices">{stops}</ul></form>
-<form id="search" {full}>
-<label>Add a stop<input type="search" placeholder="Name of a stop" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
-</form>
-<form method="post" action="/stops" id="choose"><input type="hidden" name="id"><input type="hidden" name="name"><ul class="choices"></ul><p class="wrong" role="alert" hidden></p></form>
+<h1>Departures</h1>
+<p>Buses, trams, trains and boats in Norway.</p>
+<form method="post" action="/stops" {none}><ul class="rows">{stops}</ul></form>
+<form id="search" {full}><input type="search" aria-label="Add a stop" placeholder="Add a stop" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></form>
+<p class="note" {few}>That’s as many as the knob shows. Remove one to add another.</p>
+<form method="post" action="/stops" id="choose"><input type="hidden" name="id"><input type="hidden" name="name"><ul class="rows" hidden></ul><p class="wrong" role="alert" hidden></p></form>
 </main>
 <script>
 {search}

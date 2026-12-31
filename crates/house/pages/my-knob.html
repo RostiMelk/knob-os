@@ -1,0 +1,65 @@
+<title>My Knob</title>
+<style>
+::view-transition-old(root){animation-name:off;z-index:1;box-shadow:0 0 32px #0003}
+::view-transition-new(root){animation-name:back;box-shadow:none}
+@keyframes off{to{translate:100% 0}}
+@keyframes back{from{translate:-28% 0;filter:brightness(.9)}}
+h1{font-size:36px}
+main{padding-top:calc(44px + env(safe-area-inset-top))}
+.rows{--from:64px;margin-top:24px}
+.rows .row{gap:14px;padding:6px 16px}
+.device .row{min-height:92px;gap:16px}
+.device .knob{flex:none;width:64px;box-shadow:inset 0 0 0 .5px #274fc0,inset 1px 1px 1px #a6cdff80,0 3px 8px #0003}
+.device .knob::after{width:22px;height:22px}
+i,.row img{position:relative;flex:none;width:34px;height:34px;border-radius:10px;background:var(--on)}
+i::before{content:"";position:absolute;inset:0;background:#fff;-webkit-mask:var(--it) center/21px no-repeat;mask:var(--it) center/21px no-repeat}
+.row>.now{flex:0 1 auto;color:var(--quiet)}
+.row>span:not(.now){flex:1 0 auto}
+.device .row>span{flex:1 1 0!important}
+a.row::after{content:"";flex:none;width:8px;height:8px;margin:0 3px 0 -4px;border:solid var(--quiet);border-width:2px 2px 0 0;rotate:45deg;opacity:.6}
+select{appearance:none;flex:0 1 auto;min-width:0;max-width:60%;min-height:44px;margin-right:-6px;padding:0 24px 0 8px;border:0;border-radius:12px;background:var(--both) right 4px center/16px no-repeat;color:var(--quiet);font:inherit;text-align:right;text-align-last:right;text-overflow:ellipsis;cursor:pointer}
+input[type=range]{appearance:none;flex:1;min-width:0;min-height:44px;padding:0;background:none;box-shadow:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:9px;background:linear-gradient(90deg,var(--tint) var(--at),var(--line) 0)}
+input[type=range]::-moz-range-track{height:6px;border-radius:9px;background:linear-gradient(90deg,var(--tint) var(--at),var(--line) 0)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px #0001,0 2px 8px #0004}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px #0001,0 2px 8px #0004}
+:root{--both:{icon:chevrons-up-down}}
+</style>
+<main>
+<h1>My Knob</h1>
+<ul class="rows device"><li><div class="row"><div class="knob wifi"></div><span>{wifi}<small>knob-os {version}</small></span></div></li></ul>
+<ul class="rows">
+<li><label class="row"><i style="--on:light-dark(#1d1d20,#4a4a50);--it:{icon:clock}"></i><span>Clock</span><select name="watch">{watches}</select></label></li>
+<li><a class="row" href="/photo"><i style="--on:#c2548b;--it:{icon:image}"></i><span>Photo</span><span class="now">{photo}</span></a></li>
+<li><label class="row"><i style="--on:#5b57c8;--it:{icon:moon}"></i><span>Idle after</span><select name="rest">{rests}</select></label></li>
+</ul>
+<ul class="rows">
+<li><label class="row"><i style="--on:#d98a12;--it:{icon:sun-medium}"></i><input type="range" name="light" aria-label="Brightness" min="5" max="100" step="5" value="{light}"></label></li>
+<li><label class="row"><i style="--on:#2c8f62;--it:{icon:motion}"></i><span>Reduce motion</span><input type="checkbox" role="switch" class="switch" name="calm" {calm}></label></li>
+</ul>
+<ul class="rows">
+<li {speakers}><label class="row"><i style="--on:#c8452f;--it:{icon:speaker}"></i><span>Main speaker</span><select name="room">{rooms}</select></label></li>
+<li><a class="row" href="/place"><i style="--on:#2f6fdb;--it:{icon:map-pin}"></i><span>Location</span><span class="now">{place}</span></a></li>
+</ul>
+<ul class="rows" {apps}>{owned}</ul>
+<p class="toast" role="alert" hidden>That didn’t reach the knob. Is your phone on its Wi-Fi?</p>
+</main>
+<script>
+const toast = document.querySelector('.toast'), light = document.querySelector('[name=light]')
+const send = (name, value) => fetch('/', { method: 'POST', body: new URLSearchParams({ [name]: value }) })
+  .then((a) => a.ok, () => false).then((ok) => { toast.hidden = ok })
+document.onchange = ({ target: it }) => { if (it !== light) send(it.name, it.type === 'checkbox' ? +it.checked : it.value) }
+const fill = () => light.style.setProperty('--at', (light.value - light.min) / (light.max - light.min) * 100 + '%')
+// The knob follows along, one step at a time.
+let busy, next
+light.oninput = async () => {
+  fill()
+  next = light.value
+  if (busy) return
+  for (busy = true; next; ) { const now = next; next = null; await send('light', now) }
+  busy = false
+}
+fill()
+// Something may have been set elsewhere since.
+onpageshow = (e) => { if (e.persisted) location.reload() }
+</script>

@@ -1,22 +1,17 @@
-{tries}<title>Your lamps</title>
+{tries}<title>Lights</title>
 <style>
 #rooms{padding-bottom:96px}
-#rooms h2{margin:28px 0 8px}
-#rooms ul{padding:0 6px 0 16px;border-radius:26px;background:var(--fill);list-style:none}
-#rooms li{display:flex;align-items:center}
-#rooms li+li{border-top:1px solid var(--line)}
-#rooms label{flex:1;display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;color:var(--text);font-size:17px;cursor:pointer}
+#rooms h2{margin:28px 0 -18px;padding:0 18px;color:var(--quiet);font-size:15px;font-weight:400}
+#rooms label{flex:1;display:flex;align-items:center;gap:14px;min-width:0;min-height:52px;color:var(--text);font-size:17px;cursor:pointer}
 #rooms label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#rooms input{flex:none;width:24px;height:24px;min-height:0;padding:0;margin:0;accent-color:var(--text);box-shadow:none}
-#rooms button{flex:none;width:auto;min-height:44px;padding:0 14px;background:none;color:var(--quiet);font-size:15px}
+#rooms input{flex:none;width:24px;height:24px;min-height:0;padding:0;margin:0;accent-color:var(--tint);box-shadow:none}
 #rooms button:disabled{opacity:.5}
 #move{position:fixed;inset:auto 16px calc(16px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:440px;margin:auto;padding:8px 8px 8px 22px;border-radius:99px;background:var(--text);color:var(--ground);font-size:17px;box-shadow:0 12px 32px #0004}
 #move select{appearance:none;min-width:0;min-height:44px;padding:0 20px;border:0;border-radius:99px;background:var(--ground);color:var(--text);font:inherit;font-weight:600;text-align:center;cursor:pointer}
 </style>
-<div class="stage"><div class="knob lights"></div></div>
 <main>
 <div {busy}><h1>One moment</h1><p>The knob is introducing itself to the gateway.</p></div>
-<div {done}><h1>Your lamps</h1><p id="about">They’re on the knob. You can close this page, or say which rooms they’re in.</p>
+<div {done}><h1>Lights</h1><p id="about">Choose some to say which room they’re in.</p>
 <div id="rooms"></div>
 <label id="move" hidden><span></span><select aria-label="Move to"></select></label></div>
 <div {asks}><h1>Connect your lamps</h1>
@@ -43,14 +38,14 @@ const bar = () => {
 const show = () => {
   $('#rooms').replaceChildren(...rooms().flatMap((room) => [
     make('h2', { textContent: room }),
-    make('ul', {}, ...lamps.filter((l) => l.room === room).map((lamp) => {
+    make('ul', { className: 'rows' }, ...lamps.filter((l) => l.room === room).map((lamp) => {
       const box = make('input', { type: 'checkbox', checked: lamp.chosen, onchange: () => { lamp.chosen = box.checked; bar() } })
       const blink = make('button', { type: 'button', textContent: 'Blink', onclick: async () => {
         blink.disabled = true
         await post('blink', String(lamp.id)).catch(wrong)
         setTimeout(() => { blink.disabled = false }, 3000)
       } })
-      return make('li', {}, make('label', {}, box, make('span', { textContent: lamp.name })), blink)
+      return make('li', {}, make('div', { className: 'row' }, make('label', {}, box, make('span', { textContent: lamp.name })), blink))
     })),
   ]))
   const usual = ['Kitchen', 'Living room', 'Bedroom', 'Bathroom', 'Hall', 'Office']

@@ -1,4 +1,4 @@
-use gfx::{Code, Image, List, W, rgb};
+use gfx::{Image, List, W, rgb};
 
 use crate::WHITE;
 use crate::anim::{Spring, Step};
@@ -47,7 +47,6 @@ pub struct AppMain {
     /// Which of `Playback::songs` the row was last lined up with.
     song: u32,
     /// Leads a phone to where people sign in.
-    code: Option<&'static Code>,
     account: Account,
     /// Who's signed in, and how many of them.
     people: [Person; MAX_PEOPLE],
@@ -96,7 +95,6 @@ impl AppMain {
             row: Carousel::new(),
             asked: (0, 0),
             song: 0,
-            code: None,
             account: Account::Unknown,
             people: PEOPLE,
             signed_in: 0,
@@ -158,7 +156,7 @@ impl AppMain {
         if !AppMain::has_song(s) {
             return &[];
         }
-        let nobody = self.code.is_some() && self.account.is_out();
+        let nobody = s.codes.is_some() && self.account.is_out();
         match (s.queue.of > 1, self.count > 0, nobody) {
             (true, true, _) => &[SONGS, LISTS],
             (false, true, _) => &[LISTS],
@@ -185,14 +183,14 @@ impl AppMain {
 
     /// Whether it has a code to scan on screen.
     fn signs_in(&self, s: &Services) -> bool {
-        self.code.is_some()
+        s.codes.is_some()
             && self.account != Account::Busy
             && (self.adding || !AppMain::has_song(s) && self.count == 0 && self.account.is_out())
     }
 
     fn item(&self, i: i32, s: &Services) -> Item {
         let led = AppMain::has_song(s) as i32;
-        let n = led + self.count as i32 + self.code.is_some() as i32;
+        let n = led + self.count as i32 + s.codes.is_some() as i32;
         match i.rem_euclid(n.max(1)) - led {
             -1 => Item::Song,
             i if (i as usize) < self.count => Item::List(i as usize),
@@ -314,7 +312,6 @@ impl AppMain {
 impl App for AppMain {
     fn event(&mut self, e: &Event, s: &mut Services) {
         match *e {
-            Event::SignIn(code) => self.code = Some(code),
             Event::Account(account) => {
                 if account == Account::Busy {
                     self.page = Page::Music;
@@ -511,7 +508,7 @@ impl App for AppMain {
         let led = AppMain::has_song(s);
         if led != self.led {
             // It joined or left the row, in front of the others.
-            self.choice.led(self.led, led, self.count + self.code.is_some() as usize);
+            self.choice.led(self.led, led, self.count + s.codes.is_some() as usize);
             self.led = led;
         }
         let busy = self.adding || self.page != Page::Music || self.choice.held();
@@ -539,9 +536,9 @@ impl App for AppMain {
     fn draw(&self, l: &mut List, s: &Services) {
         let p = &s.playback;
         if self.signs_in(s)
-            && let Some(code) = self.code
+            && let Some(codes) = s.codes
         {
-            return stage::sign_in(l, code, PAPER, self.account, if self.adding { "Tap to go back" } else { "for your playlists" });
+            return stage::sign_in(l, codes.spotify, PAPER, self.account, if self.adding { "Tap to go back" } else { "for your playlists" });
         }
         if self.page != Page::Music {
             return self.draw_people(l);
