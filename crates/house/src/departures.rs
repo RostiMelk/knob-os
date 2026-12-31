@@ -41,6 +41,8 @@ pub struct Stop {
 /// `shell::Departure`
 #[derive(Clone, PartialEq, Debug)]
 pub struct Leaves {
+    /// `tram`, `bus`, `metro`, `rail`, `water`
+    pub by: String,
     pub line: String,
     pub to: String,
     pub color: u16,
@@ -73,22 +75,22 @@ impl Board {
         self.with(|all| all.iter().map(|s| s.name.clone()).collect())
     }
 
-    /// What leaves next, for the assistant. With no such stop it's from the
-    /// first one.
+    /// What leaves next, for the assistant. With no such stop it's from all of
+    /// them.
     pub async fn soon(&self, net: &impl Net, name: &str) -> String {
-        const MOST: usize = 12;
-        let stop = self.with(|all| all.get(pick(name, all.iter().map(|s| s.name.as_str())).unwrap_or(0)).cloned());
-        let Some(stop) = stop else { return "They haven't chosen any stops yet.".into() };
-        let Some(all) = look(net, &stop).await else { return "The timetable doesn't answer.".into() };
-        let mut soon: Vec<_> = all.iter().filter_map(|l| Some((l.at[0]?, l))).collect();
-        // Right after midnight comes after right before it.
-        let first = all.iter().filter_map(|l| l.at[0]).max().unwrap_or(0);
-        soon.sort_by_key(|(at, _)| if first - at > DAY / 2 { at + DAY } else { *at });
-        let one = |(_, l): &(u32, &Leaves)| {
-            let times = l.at.iter().flatten().map(|at| format!("{:02}:{:02}", at / 3_600_000, at / 60_000 % 60));
-            format!("{} to {} at {}", l.line, l.to, times.collect::<Vec<_>>().join(", "))
-        };
-        format!("From {}: {}.", stop.name, soon.iter().take(MOST).map(one).collect::<Vec<_>>().join("; "))
+        let mut stops = self.with(|all| all.clone());
+        if let Some(one) = pick(name, stops.iter().map(|s| s.name.as_str())) {
+            stops = Vec::from([stops.swap_remove(one)]);
+        }
+        let mut told = Vec::new();
+        for stop in &stops {
+            told.push(match look(net, stop).await {
+                Some(all) if all.is_empty() => format!("Nothing leaves from {} for hours.", stop.name),
+                Some(all) => format!("From {}: {}.", stop.name, in_words(&all)),
+                None => format!("The timetable doesn't answer for {}.", stop.name),
+            });
+        }
+        if told.is_empty() { "They haven't chosen any stops yet.".into() } else { told.join("\n") }
     }
 
     pub fn answer(&self, ask: &Request) -> Reply {
@@ -123,6 +125,19 @@ impl Board {
     }
 }
 
+/// The soonest first.
+fn in_words(all: &[Leaves]) -> String {
+    let mut soon: Vec<_> = all.iter().filter_map(|l| Some((l.at[0]?, l))).collect();
+    // Right after midnight comes after right before it.
+    let last = soon.iter().map(|(at, _)| *at).max().unwrap_or(0);
+    soon.sort_by_key(|(at, _)| if last - at > DAY / 2 { at + DAY } else { *at });
+    let one = |(_, l): &(u32, &Leaves)| {
+        let times = l.at.iter().flatten().map(|at| format!("{:02}:{:02}", at / 3_600_000, at / 60_000 % 60));
+        format!("{} {} to {} at {}", l.by, l.line, l.to, times.collect::<Vec<_>>().join(", "))
+    };
+    soon.iter().map(one).collect::<Vec<_>>().join("; ")
+}
+
 fn is_stop(id: &str) -> bool {
     id.strip_prefix("NSR:StopPlace:").is_some_and(|n| (1..=9).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -132,7 +147,7 @@ pub fn question(id: &str) -> String {
     format!(
         "{{\"query\":\"{{stopPlace(id:\\\"{id}\\\"){{estimatedCalls(numberOfDepartures:120,\
          numberOfDeparturesPerLineAndDestinationDisplay:{MAX_NEXT},timeRange:21600){{expectedDepartureTime cancellation \
-         destinationDisplay{{frontText}} serviceJourney{{line{{publicCode presentation{{colour textColour}}}}}}}}}}}}\"}}"
+         destinationDisplay{{frontText}} serviceJourney{{line{{publicCode transportMode presentation{{colour textColour}}}}}}}}}}}}\"}}"
     )
 }
 
@@ -157,7 +172,8 @@ pub fn parse(answer: &str) -> Option<Vec<Leaves>> {
             let (color, ink) = color("colour").zip(color("textColour")).unwrap_or((rgb(0x48484a), rgb(0xffffff)));
             let mut times = [None; MAX_NEXT];
             times[0] = Some(at);
-            all.push(Leaves { line, to, color, ink, at: times });
+            let by = json::text(call, "transportMode").unwrap_or_default();
+            all.push(Leaves { by, line, to, color, ink, at: times });
         }
     }
     all.sort_by(|a, b| number(&a.line).cmp(&number(&b.line)).then_with(|| a.to.cmp(&b.to)));

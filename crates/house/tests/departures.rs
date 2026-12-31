@@ -1,9 +1,45 @@
+use std::net::{Ipv4Addr, SocketAddrV4};
+
+use embassy_futures::block_on;
+use embassy_time::Duration;
 use house::departures::{Board, PAGE, parse, question};
+use house::net::{Answer, Ask, Net, Trouble};
 use house::pages::{Reply, Request};
 
+/// Trams leave from the first stop, nothing does from the second, and it
+/// doesn't know any other.
+struct Timetable;
+
+impl Net for Timetable {
+    async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
+        let asked = str::from_utf8(ask.body).unwrap();
+        let calls = if asked.contains("StopPlace:1\\") {
+            vec![call("12", "Majorstuen", "00:04:00", false), call("31", "Grorud", "23:58:10", false), call("12", "Majorstuen", "00:14:00", false)]
+        } else if asked.contains("StopPlace:2\\") {
+            vec![]
+        } else {
+            return Err(Trouble::Unreachable);
+        };
+        Ok(Answer { status: 200, body: answer(&calls).into() })
+    }
+
+    async fn shout(&self, _: SocketAddrV4, _: &[u8], _: Duration) -> Option<Vec<u8>> {
+        None
+    }
+
+    async fn find(&self, _: &str) -> Option<Ipv4Addr> {
+        None
+    }
+
+    fn address(&self) -> Option<Ipv4Addr> {
+        None
+    }
+}
+
 fn call(line: &str, to: &str, at: &str, cancelled: bool) -> String {
+    let by = if line == "12" { "tram" } else { "bus" };
     format!(
-        r#"{{"expectedDepartureTime":"2026-12-30T{at}+01:00","cancellation":{cancelled},"destinationDisplay":{{"frontText":"{to}"}},"serviceJourney":{{"line":{{"publicCode":"{line}","presentation":{{"colour":"E60000","textColour":"FFFFFF"}}}}}}}}"#
+        r#"{{"expectedDepartureTime":"2026-12-30T{at}+01:00","cancellation":{cancelled},"destinationDisplay":{{"frontText":"{to}"}},"serviceJourney":{{"line":{{"publicCode":"{line}","transportMode":"{by}","presentation":{{"colour":"E60000","textColour":"FFFFFF"}}}}}}}}"#
     )
 }
 
@@ -54,6 +90,20 @@ fn a_phone_adds_and_removes_stops() {
     assert_eq!(page().matches("name=\"remove\"").count(), 1);
     ask("POST", "remove=NSR%3AStopPlace%3A58366");
     assert_eq!(page().matches("name=\"remove\"").count(), 0);
+}
+
+#[test]
+fn the_assistant_hears_what_kind_leaves_and_from_where() {
+    let board = Board::new();
+    let soon = |name| block_on(board.soon(&Timetable, name));
+    assert_eq!(soon(""), "They haven't chosen any stops yet.");
+    for body in ["id=NSR%3AStopPlace%3A1&name=Torget", "id=NSR%3AStopPlace%3A2&name=Broen", "id=NSR%3AStopPlace%3A3&name=Parken"] {
+        board.answer(&Request { method: "POST", path: PAGE, query: "", body, bytes: body.as_bytes(), from: 0 });
+    }
+    let first = "From Torget: bus 31 to Grorud at 23:58; tram 12 to Majorstuen at 00:04, 00:14.";
+    assert_eq!(soon("torget"), first);
+    let all = format!("{first}\nNothing leaves from Broen for hours.\nThe timetable doesn't answer for Parken.");
+    assert_eq!(soon(""), all, "they didn't say which");
 }
 
 #[test]

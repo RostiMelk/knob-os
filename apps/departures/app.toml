@@ -7,5 +7,5 @@ permissions = ["network"]
 
 [[tools]]
 name = "next_departures"
-about = "Look up when the next buses, trams and trains leave"
-parameters = { stop = "Name of the stop" }
+about = "Look up when the next buses, trams, metros, trains and boats leave, and where they go"
+parameters = { stop = "Name of the stop, if they said one" }

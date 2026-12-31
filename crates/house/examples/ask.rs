@@ -1,9 +1,9 @@
 //! Asks the assistant something that's in a file, as the knob would, and shows
 //! what the knob would. Nothing can be heard. The recording has 24,000 samples a
-//! second of 16 bits, and nothing else.
+//! second of 16 bits, and nothing else. Stops to leave from can come after it.
 //!
 //! ```text
-//! cargo run -p house --example ask -- key.txt question.pcm
+//! cargo run -p house --example ask -- key.txt question.pcm NSR:StopPlace:58366=Jernbanetorget
 //! ```
 
 use std::cell::RefCell;
@@ -19,9 +19,10 @@ use embassy_futures::select::select;
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{ErrorType, Read, Write};
 use house::assistant::{Ears, Others, RATE, answer, run};
-use house::departures::Board;
+use house::departures::{Board, PAGE};
 use house::link::Front;
 use house::net::{Answer, Ask, Conversation, Net, Trouble};
+use house::pages::Request;
 use house::place::Town;
 use house::spotify::Desk;
 use house::{Key, Memory};
@@ -71,8 +72,14 @@ impl Write for Tunnel {
 struct Web;
 
 impl Net for Web {
-    async fn fetch(&self, _: &Ask<'_>) -> Result<Answer, Trouble> {
-        Err(Trouble::Unreachable)
+    async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
+        let mut run = Command::new("curl");
+        run.args(["-sf", "-m", "12", "-X", ask.method, ask.url, "--data-binary", str::from_utf8(ask.body).unwrap()]);
+        for (name, value) in ask.headers {
+            run.args(["-H", &format!("{name}: {value}")]);
+        }
+        let came = run.output().unwrap();
+        if came.status.success() { Ok(Answer { status: 200, body: came.stdout }) } else { Err(Trouble::Unreachable) }
     }
 
     async fn shout(&self, _: SocketAddrV4, _: &[u8], _: Duration) -> Option<Vec<u8>> {
@@ -146,7 +153,11 @@ fn main() {
     let mut shell = Box::new(Shell::new(Modules::ALL));
     shell.event(Event::Wifi { name: "Home", bars: 3 });
     shell.event(Event::Place("Oslo"));
-    shell.event(Event::Time(Clock { since_midnight: 14 * 3_600_000, weekday: 2, day: 30, date: 20817 }));
+    // Buses leave now.
+    let now = Command::new("date").args(["+%H %M %u %d"]).output().unwrap().stdout;
+    let now: Vec<u32> = str::from_utf8(&now).unwrap().split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let since_midnight = (now[0] * 60 + now[1]) * 60_000;
+    shell.event(Event::Time(Clock { since_midnight, weekday: now[2] as u8 - 1, day: now[3] as u8, date: 20817 }));
     // With no speaker of its own it would only write.
     shell.event(Event::Rooms(&["Kitchen", "Office"], 1));
     shell.event(Event::Home(Some(0)));
@@ -155,6 +166,11 @@ fn main() {
     let at = || format!("{:5.2} s", start.elapsed().as_secs_f32() - long);
     let (desk, board, town) = (Desk::new(), Board::new(), Town::new());
     town.expect("Wednesday 14:00 to 20:00: Cloudy, 3°C, 0 mm. Wednesday 18:00 to 00:00: Rain, 2°C, 4.1 mm.".into());
+    for stop in &args[2..] {
+        let (id, name) = stop.split_once('=').unwrap();
+        let body = format!("id={id}&name={name}");
+        board.answer(&Request { method: "POST", path: PAGE, query: "", body: &body, bytes: body.as_bytes(), from: 0 });
+    }
     let interface = async {
         let mut front = Front::new();
         let mut before = (Talk::Idle, String::new());

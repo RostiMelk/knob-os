@@ -301,10 +301,10 @@
     "tagline": "Next one out",
     "tools": [
       {
-        "about": "Look up when the next buses, trams and trains leave",
+        "about": "Look up when the next buses, trams, metros, trains and boats leave, and where they go",
         "name": "next_departures",
         "parameters": {
-          "stop": "Name of the stop"
+          "stop": "Name of the stop, if they said one"
         }
       }
     ]
