@@ -12,3 +12,4 @@ pub mod sky;
 pub mod squircle;
 pub mod swarm;
 pub mod text;
+pub mod web;

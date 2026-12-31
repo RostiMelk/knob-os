@@ -98,7 +98,7 @@ This follows Pebble: one app on screen, and a small set of shared services for w
 
 Every knob gets the same firmware, plus a stored list such as `radio,sonos,timer`. Changing apps changes the list, with no reflash.
 
-The alternative is loading apps as separate files, as Flipper Zero does or through WebAssembly. That lets strangers publish apps, but it costs memory, a stable interface to maintain and a security boundary. The apps' interface code and pictures come to about 0.7 MB of a 3.5 MB slot, so there's no space reason to do it. The manifests leave the door open.
+The alternative is loading apps as separate files, as Flipper Zero does or through WebAssembly. That lets strangers publish apps, but it costs memory, a stable interface to maintain and a security boundary. All of it takes 3.3 MB of a 3.7 MB slot, most of that the network and the system. The page shows this before an install. When it gets tight, the station logos can still be packed, which wins about 250 KB. The manifests leave the door open for more.
 
 ### What's in front
 
@@ -112,6 +112,7 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - A timer or an alarm nobody answers sounds for ten minutes.
 - Departures asks [Entur](https://developer.entur.org) only while someone looks at it. A phone chooses the stops, on a page the knob serves at `/stops`; the phone searches for them itself.
 - Ambiance plays recordings of rain, waves, surf, a stream, wind and a fireplace, all in the public domain. Each is a two-minute loop, on the same page as the installer. The knob fetches one when it's first played, keeps it until another is, and serves it to the speaker as a single MP3 that's as long as someone chose, up to eight hours. It turns the loudness down inside the MP3 itself, without decoding it, so it fades out by itself. It needs the internet to start, and has to stay on Wi-Fi all night.
+- Slip is a game for the ring: walls close in on six sides, and a click moves the arrow one side. It waits while anything is over it, and there's always a way through. A test plays 200 rounds of four minutes to make sure.
 - Lights talks to IKEA's older gateway, TRÅDFRI, over the home network (CoAP over DTLS). Someone types the code on the gateway's sticker on the knob's page `/lights`, once; the knob trades it for a key of its own and forgets it. HomeKit would reach more lamps, but a gateway that's in someone's Apple Home already doesn't let anyone else in. The newer DIRIGERA doesn't speak this.
 - Lights opens on the rooms, each with a switch. A room opens to dim it all at once, and from there to the lamps in it. Dimming leaves off what is, and switching a room back on brings back what was on.
 - The gateway doesn't know the rooms of Apple Home. A lamp's name says its room if it starts with one, then the gateway's groups do, and on the page `/lights` people put them where they are.
@@ -250,7 +251,7 @@ A frame of it takes about 13 ms with all the text on top.
 
 ## What's built for speed
 
-Both slots have to hold the whole firmware, 3.5 MB. Drawing, scaling covers and decoding them are built to be fast; everything else to be small, in `crates/knob/Cargo.toml`. That takes half a megabyte off, and the drawing code comes out the same.
+Both slots have to hold the whole firmware, 3.7 MB. Icons and pictures are packed in there, and unpacked once when the knob starts (`crates/knob/src/pictures.rs`). Drawing, scaling covers and decoding them are built to be fast; everything else to be small, in `crates/knob/Cargo.toml`. That takes half a megabyte off, and the drawing code comes out the same.
 
 The price is that the compiler then makes big things on the stack and copies them to where they belong. The network's stack ran out that way once. So what's big and async goes through `crates/house/src/boxed.rs`, and 12 KB of that stack is never used, after signing in and loading everything. `memory`, sent over the cable, tells how much that is.
 

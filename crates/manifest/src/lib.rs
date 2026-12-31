@@ -79,6 +79,7 @@ pub enum Group {
     Time,
     /// The home and what's outside it.
     Around,
+    Play,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]

@@ -34,6 +34,7 @@ pub fn read(memory: &impl Memory, stations: &[Station]) -> Preferences {
             .map_or(usual.station, |i| i as u8),
         minutes: number(Key::Minutes, 1..=u8::MAX, usual.minutes),
         alarms: alarms(&memory.get(Key::Alarms).unwrap_or_default()),
+        best: memory.get(Key::Best).and_then(|v| v.parse().ok()).unwrap_or(usual.best),
     }
 }
 
@@ -68,6 +69,7 @@ pub fn save(memory: &impl Memory, preferences: Preferences, stations: &[Station]
     let alarms = preferences.alarms.iter().flatten();
     let alarms: Vec<_> = alarms.map(|a| format!("{}/{}/{}", a.minute, a.days.bits(), a.on as u8)).collect();
     memory.set(Key::Alarms, &alarms.join(" "));
+    memory.set(Key::Best, &preferences.best.to_string());
 }
 
 pub async fn run(memory: &impl Memory, stations: &'static [Station]) {

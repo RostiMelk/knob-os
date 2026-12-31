@@ -24,6 +24,7 @@ import type { RingHandle } from "./Ring";
 import { Guide } from "./Guide";
 import { Install } from "./Install";
 import { type Gesture, Knob, type KnobHandle } from "./Knob";
+import { Room } from "./Room";
 import { Settings } from "./Settings";
 import { COMES_WITH, pack } from "./stations";
 import { Tuner } from "./Tuner";
@@ -199,6 +200,7 @@ export function App() {
             </List>
           </section>
         ))}
+        <Room stations={radio && chosen.has(radio.id) ? (stations ?? COMES_WITH).length : undefined} />
         <Install
           packed={packed}
           config={config}

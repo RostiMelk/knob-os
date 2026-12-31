@@ -45,6 +45,8 @@ pub const DETAIL_Y: i32 = 305;
 /// gap of the volume, or inside the sixty marks.
 pub const BAR_R: i32 = 170;
 pub const BAR_IN_TICKS_R: i32 = 128;
+/// Outside of the glass, for an app that needs all of it.
+pub const NO_BAR: i32 = 400;
 pub const CLOCK_Y: i32 = 172;
 const MID: i32 = W / 2;
 pub const SHEET_RADIUS: i32 = 36;

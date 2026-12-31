@@ -174,7 +174,7 @@ fn removing_the_app_in_front_leaves_it() {
 #[test]
 fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
     let after = |app, dy, ms| {
-        let mut h = Hand::new("radio,sonos,spotify,podcasts,ambiance,timer,alarm,departures,lights,assistant");
+        let mut h = Hand::new("radio,sonos,spotify,podcasts,ambiance,timer,alarm,departures,lights,slip,assistant");
         h.shell.open(app);
         h.wait(300);
         h.drag_from(330, dy, ms);
@@ -2666,4 +2666,42 @@ fn names_leave_out_what_there_are_no_letters_for() {
     for (name, shown) in [("\u{1f525} Hot \u{1f525} \u{e5}r", "Hot \u{e5}r"), ("Party \u{1f389}", "Party")] {
         signed_in(&[name, "B"]).find(shown);
     }
+}
+
+/// In a round of Slip, with nobody turning.
+fn slips() -> Hand {
+    let mut h = Hand::new("timer,slip");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.open(Module::Slip);
+    h.wait(600);
+    h.find("Tap to start");
+    h.tap();
+    h
+}
+
+#[test]
+fn a_round_ends_at_a_wall_and_the_best_time_stays() {
+    let mut h = slips();
+    let mut lasted = vec![];
+    for _ in 0..12 {
+        h.wait(20_000);
+        h.find("Tap to play again");
+        lasted.push(h.shell.services.preferences.best);
+        h.tap();
+    }
+    assert!(lasted[0] > 0 && lasted.is_sorted(), "{lasted:?}");
+    let saved = std::iter::from_fn(|| h.shell.services.take_action()).filter(|a| matches!(a, Action::Prefer(_))).count();
+    assert!(saved < 12, "only when it's better");
+}
+
+#[test]
+fn a_round_waits_while_something_else_is_in_front() {
+    let mut h = slips();
+    h.wait(800);
+    h.all_apps();
+    h.wait(20_000);
+    h.tap();
+    h.wait(100);
+    assert_eq!(h.shell.view(), View::App);
+    assert_eq!(h.shell.services.preferences.best, 0, "it would have ended by now");
 }

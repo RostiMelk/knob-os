@@ -288,6 +288,19 @@ h1 {
   color: var(--color-text-secondary);
   font-size: 14px;
 }
+.room {
+  display: grid;
+  gap: 12px;
+}
+.setup .room {
+  margin-top: 32px;
+}
+.room h3 {
+  margin: 0;
+}
+.room p {
+  font-size: 14px;
+}
 .title {
   margin: 0 0 8px;
   font-size: 40px;

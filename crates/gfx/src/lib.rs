@@ -41,6 +41,7 @@ pub use shape::shade::{Metal, Shade};
 pub use shape::sky;
 pub use shape::squircle::Shine;
 pub use shape::swarm::Swarm;
+pub use shape::web::{self, Web};
 
 pub const W: i32 = 360;
 pub const H: i32 = 360;

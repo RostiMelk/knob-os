@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 use embassy_futures::join::join;
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
-use shell::assets::LIKED_SONGS;
+use shell::assets::liked_songs;
 use shell::{Account, Cover, Event, MAX_LISTS, MAX_PEOPLE};
 
 use crate::art::{Shelf, Size, Sleeves};
@@ -505,7 +505,7 @@ async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Sh
     let wanted: Vec<_> = lists.iter().map(|l| l.cover.as_str()).collect();
     let mut missing = Vec::new();
     for (i, l) in lists.iter().enumerate() {
-        let here = if l.kind == Kind::Liked { Some(LIKED_SONGS) } else { shelf.find(&l.cover) };
+        let here = if l.kind == Kind::Liked { Some(liked_songs()) } else { shelf.find(&l.cover) };
         match here {
             Some(image) => tell(Event::Cover(i as u8, image)).await,
             None if l.cover.is_empty() => {}

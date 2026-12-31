@@ -1,0 +1,5 @@
+name = "Slip"
+tagline = "Turn to dodge"
+about = "Walls close in. Turn to slip through."
+group = "play"
+order = 55

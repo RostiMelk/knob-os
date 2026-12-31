@@ -70,6 +70,19 @@ pub fn run(p: Parts, modules: Modules) -> ! {
     let (mut last, mut last_turn, mut asked) = (Instant::now(), turn(), false);
     let mut lit = knob.shell.light();
     loop {
+        match cable.command() {
+            Some(Command::Input(input)) => {
+                // From a computer it's always a test, and a test shouldn't
+                // wake anyone or move their music.
+                knob.host.hands_off = true;
+                knob.shell.input(input);
+                asked = true;
+            }
+            Some(Command::Picture) => picture(knob, &mut cable),
+            Some(Command::Memory) => crate::room::tell(),
+            Some(Command::Restart) => esp_hal::system::software_reset(),
+            None => {}
+        }
         let touch = skin.touch();
         let turned = hand::turned();
         let news = touch != finger || turned != 0;
@@ -77,19 +90,6 @@ pub fn run(p: Parts, modules: Modules) -> ! {
         if turn() == last_turn || too_late() || !moving && last.elapsed().as_micros() < IDLE_US {
             // What was turned meanwhile still counts.
             hand::put_back(turned);
-            match cable.command() {
-                Some(Command::Input(input)) => {
-                    // From a computer it's always a test, and a test shouldn't
-                    // wake anyone or move their music.
-                    knob.host.hands_off = true;
-                    knob.shell.input(input);
-                    asked = true;
-                }
-                Some(Command::Picture) => picture(knob, &mut cable),
-                Some(Command::Memory) => crate::room::tell(),
-                Some(Command::Restart) => esp_hal::system::software_reset(),
-                None => {}
-            }
             continue;
         }
         (last, last_turn, asked) = (Instant::now(), turn(), false);

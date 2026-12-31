@@ -27,6 +27,10 @@ impl Shell {
         self.hand.is_none() && self.now.wrapping_sub(self.used_at) > patience
     }
 
+    pub(crate) fn covered(&self) -> bool {
+        !self.launcher.is_gone() || self.sheet.drawer.is_visible() || self.timer.drawer.is_visible() || self.alarm.is_visible()
+    }
+
     /// What plays decides which app is in front, unless someone is using
     /// another one.
     pub(crate) fn follow(&mut self) {
@@ -75,7 +79,7 @@ impl Shell {
             self.sheet.drawer.close();
             self.timer.close();
         }
-        let covered = !self.launcher.is_gone() || self.sheet.drawer.is_visible() || self.timer.drawer.is_visible() || self.alarm.is_visible();
+        let covered = self.covered();
         self.wanted &= self.idle.is_on();
         let may = s.clock.is_some() && !self.setup.is_on() && (self.wanted || !s.playback.shows() && stays != Stays::On);
         let quiet = s.rest_ms().max(if s.playback.state == State::Paused { PAUSED_MS } else { 0 });

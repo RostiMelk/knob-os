@@ -386,6 +386,7 @@ impl Shell {
             share.to = 1.0;
         }
         let settling = share.step(by);
+        self.services.covered = self.view() != View::App || self.covered() || ringing;
         busy |= self.apps.get(self.front).tick(by, &mut self.services) | settling;
         busy |= self.hand.is_none() && self.travel();
         busy |= self.launcher.tick(by, &mut self.services);

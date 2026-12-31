@@ -25,7 +25,8 @@ house = { path = "../house" }
 log = "0.4"
 mbedtls-rs = "0.4"
 image = { path = "../image", default-features = false, optional = true }
-shell = { path = "../shell" }
+miniz_oxide = { version = "0.9", default-features = false }
+shell = { path = "../shell", features = ["packed"] }
 static_cell = "2"
 
 [[bin]]

@@ -247,6 +247,45 @@ impl Source {
     }
 }
 
+/// Copies of the outermost pixel on either side, for the blend to run into.
+/// Enough for shrinking to a sixth.
+const PAD: usize = 8;
+
+/// Spreads rows of a picture out over the screen, from `start` on.
+struct Wider<'a> {
+    image: &'a Source,
+    w: i32,
+    /// Where `start` is in the picture, and each pixel after it, 16.16.
+    u0: i32,
+    step: i32,
+    start: i32,
+    lead: usize,
+    row: kernels::Line,
+}
+
+impl Wider<'_> {
+    /// The one between the picture's `vi` and the next, on the screen's `x0..x1`.
+    #[inline(never)]
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
+    fn put(&mut self, out: &mut kernels::Line, vi: i32, vf: u32, x0: i32, x1: i32) {
+        let (row, w, step) = (&mut self.row.0, self.w, self.step);
+        let at = |x: i32| self.u0 + (x - self.start) * step;
+        // In whole vectors, as far as there are any.
+        let first = (at(x0) >> 16).clamp(0, w - 1) as usize & !7;
+        let last = (((at(x1 - 1) >> 16) + 2).max(1) as usize).next_multiple_of(8).min(w as usize);
+        self.image.row(vi, vf, first, &mut row[first + PAD..last + PAD]);
+        let (left_end, right_end) = (row[first + PAD], row[last + PAD - 1]);
+        row[first + PAD - 4..first + PAD].fill(left_end);
+        row[last + PAD..last + PAD + 4].fill(right_end);
+        let from = self.lead + (x0 - self.start) as usize;
+        let u = at(x0) + ((PAD as i32) << 16);
+        debug_assert!(u >= 0 && ((u + (x1 - 1 - x0) * step) >> 16) + 1 < row.len() as i32);
+        // `x0..x1` maps to the picture give or take one screen pixel, which
+        // the padding covers.
+        unsafe { kernels::resample(&mut out.0[from..from + (x1 - x0) as usize], row.as_ptr(), u, step) };
+    }
+}
+
 /// Bilinear, for pictures caught between sizes or between pixels. All of it, or
 /// what's in `front` in one that's like the screen.
 #[inline(never)]
@@ -254,9 +293,6 @@ impl Source {
 #[allow(clippy::too_many_arguments)]
 pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &Source, front: Option<&Front>, a: u32) {
     const MAX: usize = 360;
-    /// Copies of the outermost pixel on either side, for the blend to run
-    /// into. Enough for shrinking to a sixth.
-    const PAD: usize = 8;
     let (w, h) = image.sides();
     if w as usize > MAX || size * 6 < w * 16 {
         return;
@@ -273,26 +309,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &S
     let at = |x: i32| u0 + (x - area.x0) * step;
     // Lines `out` up with the target for the vector copy.
     let lead = area.x0 as usize & 7;
-    let mut row = kernels::Line::new();
-    let row = &mut row.0;
-    // One row between the picture's `vi` and the next, spread out over the
-    // screen's `x0..x1`.
-    let mut widen = |vi: i32, vf: u32, out: &mut kernels::Line, x0: i32, x1: i32| {
-        // In whole vectors, as far as there are any.
-        let first = (at(x0) >> 16).clamp(0, w - 1) as usize & !7;
-        let last = (((at(x1 - 1) >> 16) + 2).max(1) as usize).next_multiple_of(8).min(w as usize);
-        let inner = first + PAD..last + PAD;
-        image.row(vi, vf, first, &mut row[inner]);
-        let (left_end, right_end) = (row[first + PAD], row[last + PAD - 1]);
-        row[first + PAD - 4..first + PAD].fill(left_end);
-        row[last + PAD..last + PAD + 4].fill(right_end);
-        let from = lead + (x0 - area.x0) as usize;
-        let u = at(x0) + ((PAD as i32) << 16);
-        debug_assert!(u >= 0 && ((u + (x1 - 1 - x0) * step) >> 16) + 1 < row.len() as i32);
-        // `x0..x1` maps to the picture give or take one screen pixel, which
-        // the padding covers.
-        unsafe { kernels::resample(&mut out.0[from..from + (x1 - x0) as usize], row.as_ptr(), u, step) };
-    };
+    let mut wider = Wider { image, w, u0, step, start: area.x0, lead, row: kernels::Line::new() };
     let mut out = kernels::Line::new();
     // Larger than it is, many rows come from the same two. Those are widened
     // once, and only the blend between them is done for every row.
@@ -324,7 +341,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &S
             for i in [vi, (vi + 1).min(h - 1)] {
                 let slot = i as usize & 1;
                 if holds[slot] != i {
-                    widen(i, 0, &mut wide[slot], left, right);
+                    wider.put(&mut wide[slot], i, 0, left, right);
                     holds[slot] = i;
                 }
             }
@@ -333,7 +350,7 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &S
                 blend_pixels(&mut out.0[span.clone()], &wide[(vi as usize + 1) & 1].0[span], vf);
             }
         } else {
-            widen(vi, vf, &mut out, x0, x1);
+            wider.put(&mut out, vi, vf, x0, x1);
         }
 
         let dst = t.row(y, area.x0, area.x1);

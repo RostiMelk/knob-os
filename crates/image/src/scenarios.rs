@@ -65,7 +65,7 @@ impl Scenario {
 }
 
 use Input::{Down, Move, Turn, Up};
-use Module::{Alarm, Ambiance, Assistant, Departures, Lights, Podcasts, Radio, Settings, Sonos, Spotify, Timer};
+use Module::{Alarm, Ambiance, Assistant, Departures, Lights, Podcasts, Radio, Settings, Slip, Sonos, Spotify, Timer};
 
 const RIGHT: Input = Turn(1);
 const LEFT: Input = Turn(-1);
@@ -272,6 +272,12 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "ambiance", app: Ambiance, ms: 4200, from: 300, shots: &[250, 1200, 1800, 4100],
         input: &[(500, RIGHT), (1300, down(180, 314)), (1360, Up), (2000, PRESS), (2060, Up), (3600, RIGHT), (3700, RIGHT)],
+        ..BASE
+    },
+    // A round, until they stop turning.
+    Scenario {
+        name: "slip", app: Slip, ms: 11_600, from: 300, shots: &[250, 2592, 4000, 6000, 8000, 11_500],
+        input: &[(304, PRESS), (368, Up), (2624, RIGHT), (3568, LEFT), (4528, RIGHT), (8544, LEFT)],
         ..BASE
     },
     Scenario {

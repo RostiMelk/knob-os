@@ -51,6 +51,9 @@ jobs:
         with:
           buildtargets: esp32s3
           ldproxy: false
+        env:
+          # It asks GitHub for the latest one, and strangers may not always.
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/knob -> ../../target/knob
@@ -68,6 +71,8 @@ jobs:
       - run: |
           mkdir firmware
           cp target/knob.bin crates/knob/bootloader/bootloader.bin crates/knob/bootloader/partitions.bin firmware
+          # Whoever downloads it packed can't tell from that.
+          wc -c < target/knob.bin > firmware/knob.size
       - uses: actions/upload-artifact@v7
         with:
           name: firmware

@@ -50,6 +50,7 @@ export const groups = [
   { id: "listen", name: "Listen" },
   { id: "time", name: "Time" },
   { id: "around", name: "Around you" },
+  { id: "play", name: "Play" },
 ].map((g) => ({ ...g, apps: optional.filter((a) => a.group === g.id) }));
 
 /** The app with the settings that `a` goes by, if a real knob gets it and there are any. */

@@ -167,6 +167,13 @@ name = "next_departures"
 about = "Look up when the next buses, trams, metros, trains and boats leave, and where they go"
 parameters = { stop = "Name of the stop, if they said one" }
 
+# slip
+name = "Slip"
+tagline = "Turn to dodge"
+about = "Walls close in. Turn to slip through."
+group = "play"
+order = 55
+
 # assistant
 name = "Assistant"
 tagline = "Ask out loud"

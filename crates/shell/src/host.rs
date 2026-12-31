@@ -531,9 +531,11 @@ pub struct Preferences {
     /// How long the timer was.
     pub minutes: u8,
     pub alarms: Set,
+    /// The longest anyone lasted in Slip, in seconds.
+    pub best: u16,
 }
 
 impl Preferences {
     pub const RESTS: [u16; 6] = [15, 30, 60, 120, 300, 600];
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, rest: 60, app: None, order: Module::ALL, station: 0, minutes: 5, alarms: [None; MOST_ALARMS] };
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, rest: 60, app: None, order: Module::ALL, station: 0, minutes: 5, alarms: [None; MOST_ALARMS], best: 0 };
 }

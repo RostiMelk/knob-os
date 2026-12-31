@@ -2,7 +2,7 @@
 //! Answers the shell's `Action`s the way a home would, on a fixed script.
 //! Firmware puts the real Sonos, Spotify, voice and OTA code here instead.
 
-use shell::assets::LIKED_SONGS;
+use shell::assets::liked_songs;
 use shell::knob::Host;
 use shell::gfx::sky::{Clouds, Glow, Look};
 use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
@@ -403,7 +403,7 @@ impl Home {
         let face = |px, side: i32| Image::new(side as u16, side as u16, px);
         shell.event(Event::Face(0, Cover { small: face(SMALL_FACE, THUMB), large: Some(face(FACE, TILE)) }));
         for (i, list) in lists.iter().enumerate() {
-            let cover = if list.id == LISTS[0].id { Some(LIKED_SONGS) } else { art(i) };
+            let cover = if list.id == LISTS[0].id { Some(liked_songs()) } else { art(i) };
             if let Some(cover) = cover.filter(|_| !self.slow) {
                 shell.event(Event::Cover(i as u8, cover));
             }

@@ -31,6 +31,7 @@ pub enum Key {
     Station,
     Minutes,
     Alarms,
+    Best,
     Stops,
     /// Where the gateway for the lamps is, and what it knows the knob by.
     Ikea,
@@ -66,6 +67,7 @@ impl Key {
             Key::Station => "station",
             Key::Minutes => "minutes",
             Key::Alarms => "alarms",
+            Key::Best => "best",
             Key::Stops => "stops",
             Key::Ikea => "ikea",
             Key::Rooms => "rooms",

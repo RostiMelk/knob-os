@@ -81,6 +81,8 @@ pub struct Services {
     pub queue: Queue,
     /// Where the app in front wants to go.
     pub go: Option<Place>,
+    /// Something is over the app in front, or has taken its place.
+    pub covered: bool,
     /// How far the finger has pushed in what's on screen, 0..=1.
     pub press: f32,
     now: u32,
@@ -108,6 +110,7 @@ impl Services {
             shade: PLAIN,
             queue: Queue::EMPTY,
             go: None,
+            covered: false,
             press: 0.0,
             now: 0,
             actions: [None; QUEUE],

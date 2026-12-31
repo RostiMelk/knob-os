@@ -1,7 +1,12 @@
 //! Written by `crates/bake`, read straight from flash.
 
+#[cfg(feature = "packed")]
+use core::sync::atomic::{AtomicPtr, Ordering};
+
 use gfx::{Dial, DialInk, Font, Image, Mark};
 
+use crate::app::Module;
+use crate::sounds::Sound;
 use crate::stations::Station;
 
 macro_rules! font {
@@ -55,20 +60,52 @@ pub static CONTOUR: [(i32, i32, Mark); 12] = {
     include!("../baked/contour.rs")
 };
 
+const SIZE: usize = (TILE * TILE) as usize;
+const APPS: usize = Module::ALL.len();
+const SOUNDS: usize = Sound::ALL.len();
+/// How many pixels all pictures have that this comes with, but for the logos.
+pub const PICTURES: usize = (APPS + SOUNDS + 1) * SIZE;
+
+/// Those pixels, for a knob to unpack: they take four times the room in its
+/// flash. They're little-endian, and `zlib` packed them.
+#[cfg(feature = "packed")]
+pub static PACKED: &[u8] = include_bytes!("../baked/pictures.z");
+
+#[cfg(feature = "packed")]
+static UNPACKED: AtomicPtr<[u16; PICTURES]> = AtomicPtr::new(core::ptr::null_mut());
+
+/// Say where they are before anything is drawn.
+#[cfg(feature = "packed")]
+pub fn unpacked(pictures: &'static mut [u16; PICTURES]) {
+    UNPACKED.store(pictures, Ordering::Release);
+}
+
+#[cfg(feature = "packed")]
+fn pictures() -> &'static [u16] {
+    // SAFETY: it's nothing, or what `unpacked` was given for good.
+    unsafe { UNPACKED.load(Ordering::Acquire).as_ref() }.expect("nobody unpacked the pictures")
+}
+
+#[cfg(not(feature = "packed"))]
+fn pictures() -> &'static [u16] {
+    tiles!("pictures")
+}
+
+fn picture(i: usize) -> Image {
+    Image::new(TILE as u16, TILE as u16, &pictures()[i * SIZE..][..SIZE])
+}
+
 pub fn app_icon(app: usize) -> Image {
-    static ALL: &[u16] = tiles!("apps");
-    one_of(ALL, app)
+    picture(app)
 }
 
 /// Drawn by `assets/sounds/draw.py`.
 pub fn sound_picture(sound: usize) -> Image {
-    static ALL: &[u16] = tiles!("sounds");
-    one_of(ALL, sound)
+    picture(APPS + sound)
 }
 
-fn one_of(all: &'static [u16], i: usize) -> Image {
-    const SIZE: usize = TILE as usize;
-    Image::new(SIZE as u16, SIZE as u16, &all[i * SIZE * SIZE..][..SIZE * SIZE])
+pub fn liked_songs() -> Image {
+    picture(APPS + SOUNDS)
 }
 
 // How large a tile and a thumbnail are, and the icons, which are characters in
@@ -77,5 +114,3 @@ include!("../baked/names.rs");
 
 /// From `assets/stations`.
 pub static STATIONS: &[Station] = &include!("../baked/stations.rs");
-
-pub const LIKED_SONGS: Image = Image::new(TILE as u16, TILE as u16, tiles!("liked"));

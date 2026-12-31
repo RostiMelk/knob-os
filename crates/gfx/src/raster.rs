@@ -11,24 +11,26 @@ use crate::list::{Cmd, List, Shape};
 use crate::shape::squircle::Source;
 use crate::shape::shade::Faded;
 use crate::shape::swarm::Dots;
-use crate::shape::{arc, bar, code, dial, mark, photo, round, shade, sky, squircle, swarm, text};
+use crate::shape::{arc, bar, code, dial, mark, photo, round, shade, sky, squircle, swarm, text, web};
 use crate::tile::Target;
 
 /// What every tile needs, worked out once for each frame.
 pub struct Ready {
     dots: Dots,
     faded: Faded,
+    web: web::Ready,
 }
 
 impl Ready {
     pub const fn new() -> Ready {
-        Ready { dots: Dots::new(), faded: Faded::new() }
+        Ready { dots: Dots::new(), faded: Faded::new(), web: web::Ready::new() }
     }
 
-    pub fn place(&mut self, cmds: &[Cmd]) {
-        for c in cmds {
+    pub fn place(&mut self, list: &List) {
+        for c in list.cmds() {
             match &c.shape {
                 Shape::Swarm(s) => self.dots.place(s),
+                Shape::Web { zoom, .. } => self.web.place(list.the_web(), *zoom),
                 Shape::Shade { shade, over: Some(over), .. } if c.alpha < 32 => self.faded.place(shade.metal, *over, c.alpha as u32),
                 _ => {}
             }
@@ -78,6 +80,7 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], ready: &Ready, fx: Option
             },
             Shape::Arc { arc, at } => arc::draw(t, area, &arc, at, c.color, a),
             Shape::Swarm(_) => swarm::draw(t, area, &ready.dots, c.color, a),
+            Shape::Web { at, .. } => web::draw(t, area, &ready.web, at, a),
             Shape::Code { x, y, dot, code } => code::draw(t, area, x, y, dot, code, c.color, a),
             Shape::Frost { rect, radius } => fx.into_iter().for_each(|fx| fx.draw_frost(t, area, rect, radius)),
             Shape::Rim(_) => fx.into_iter().for_each(|fx| fx.draw_rim(t)),
@@ -89,7 +92,7 @@ pub fn draw(t: &mut Target, list: &List, cmds: &[Cmd], ready: &Ready, fx: Option
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn hides(c: &Cmd, tile: Rect) -> bool {
     let inside = match c.shape {
-        Shape::Fill { .. } | Shape::Sky { .. } | Shape::Shade { r: None, .. } => Rect::SCREEN,
+        Shape::Fill { .. } | Shape::Sky { .. } | Shape::Shade { r: None, .. } | Shape::Web { .. } => Rect::SCREEN,
         Shape::Photo { size: photo::WHOLE, front: false, .. } => Rect::SCREEN,
         Shape::Round { rect, radius } | Shape::Frost { rect, radius } => {
             let across = Rect { y0: rect.y0 + radius, y1: rect.y1 - radius, ..rect };

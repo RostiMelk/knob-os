@@ -70,7 +70,7 @@ impl Engine {
             self.diff();
         }
         let (list, last) = (&self.lists[self.now], &self.lists[self.now ^ 1]);
-        self.ready.place(list.cmds());
+        self.ready.place(list);
         let behind = |t: &mut Target, cmds: &[Cmd]| raster::draw(t, list, cmds, &self.ready, None);
         self.effects.plan(list, last, scratch, behind, |r| push(&mut self.rects, &mut self.rect_count, r));
         self.merge();

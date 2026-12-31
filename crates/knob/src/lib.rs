@@ -3,7 +3,10 @@
 
 #![no_std]
 
+extern crate alloc;
+
 pub mod panel;
+pub mod pictures;
 mod panel_init;
 pub mod screen;
 

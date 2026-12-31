@@ -150,8 +150,6 @@ fn main() {
 
     let apps = manifest::load(&root.join("apps")).unwrap_or_else(|e| panic!("{e}"));
     let icons: Vec<_> = apps.iter().map(|a| Picture::draw(&fs::read_to_string(a.folder.join("icon.svg")).unwrap(), 1024)).collect();
-    // One under the other, in launcher order.
-    save("apps.565", icons.iter().flat_map(|i| i.shrink(TILE).to_565()).collect());
     save("apps.txt", manifest::texts(&apps).into_bytes());
     // For the installer page.
     let page: Vec<_> = apps
@@ -172,7 +170,14 @@ fn main() {
         all.sort();
         all.iter().map(|path| Picture::load(path)).collect()
     };
-    save("sounds.565", pictures("assets/sounds").iter().flat_map(|p| p.shrink(TILE).to_565()).collect());
+    // One under the other: the apps in launcher order, the sounds, and what goes
+    // with songs they like. For a knob they're packed.
+    let mut all: Vec<u8> = icons.iter().chain(&pictures("assets/sounds")).flat_map(|p| p.shrink(TILE).to_565()).collect();
+    all.extend(Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap(), TILE).to_565());
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    packed.write_all(&all).unwrap();
+    save("pictures.z", packed.finish().unwrap());
+    save("pictures.565", all);
 
     let folder = root.join("assets/stations");
     let mut stations: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(folder.join("stations.json")).unwrap()).unwrap();
@@ -205,7 +210,6 @@ fn main() {
         fs::write(demo.join(format!("{name}.clouds")), bytes.collect::<Vec<_>>()).unwrap();
         fs::write(demo.join(format!("{name}.glow")), glow.0.as_flattened()).unwrap();
     }
-    save("liked.565", Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap(), TILE).to_565());
 
     // Pages for phones share a style. They fetch it once, packed, and again when
     // it has another address.
@@ -529,3 +533,15 @@ fn rgb565(r: u32, g: u32, b: u32) -> u16 {
     ((r * 31 + 127) / 255 << 11 | (g * 63 + 127) / 255 << 5 | (b * 31 + 127) / 255) as u16
 }
 
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    #[test]
+    fn a_knob_unpacks_the_pictures_everyone_else_has() {
+        let baked = |name| std::fs::read(format!("{}/../shell/baked/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut out = vec![];
+        flate2::read::ZlibDecoder::new(&baked("pictures.z")[..]).read_to_end(&mut out).unwrap();
+        assert!(out == baked("pictures.565"));
+    }
+}

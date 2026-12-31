@@ -168,6 +168,14 @@ def assistant():
         i.sheet(bar,*c,span=(170,854),shade=.35)
         if k: i.lens(bars[k-1],bar,*mix[k-1],span=(280,740))
     return i
+def slip():
+    # Walls all around with one way out, and an arrow that has seen it.
+    i=Tile('#36104a','#14051d'); r='#f6d8ff'
+    at=lambda a,d: (512+d*sin(radians(a)),528-d*cos(radians(a)))
+    wall=rounded([at(a,410) for a in range(30,331,60)]+[at(a,282) for a in range(330,29,-60)],30)
+    i.sheet(wall,'#dc7dff','#8a2be0',r,span=(170,890),soften=10)
+    i.sheet(rounded([(512,300),(668,650),(512,574),(356,650)],44),'#ffffff','#e9bfff',span=(300,650),shade=.4,soften=10)
+    return i
 def settings():
     i=Tile('#3a3a42','#17171b')
     at=lambda a,r: (512+r*sin(a),512-r*cos(a))
@@ -180,7 +188,7 @@ def settings():
     i.sheet(path(d),'#ffffff','#85858e',span=(128,896),soften=12)
     i.sheet(circle(512,512,62),'#1a1a1d','#0e0e10',shade=0,line=0,lit=(.1,.6))
     return i
-APPS=(radio,sonos,spotify,podcasts,ambiance,timer,alarm,lights,departures,assistant,settings)
+APPS=(radio,sonos,spotify,podcasts,ambiance,timer,alarm,lights,departures,slip,assistant,settings)
 
 if __name__=='__main__':
     into=Path(sys.argv[2]) if sys.argv[1:2]==['--into'] else None

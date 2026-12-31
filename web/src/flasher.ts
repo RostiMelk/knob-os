@@ -10,6 +10,8 @@ const RADIO_SETTINGS = { at: 0x9000, size: 0x6000 };
 /** Which of the two slots starts. Blank means the first. */
 const STARTS = { at: 0xf000, size: 0x2000 };
 const FIRST_SLOT = 0x20000;
+/** How large the firmware can be, in bytes. */
+export const SLOT = 0x380000;
 /** `size` is that of the lines the list starts with. */
 const STATIONS = { at: 0xf00000, size: 0x2000 };
 const CHOSEN = 0xfef000;
@@ -33,6 +35,10 @@ async function file(name: string): Promise<Uint8Array> {
   if (!got?.ok) throw new Problem("Couldn’t download the firmware. Try again in a while.");
   return new Uint8Array(await got.arrayBuffer());
 }
+
+/** How large it is, in bytes. The page can be somewhere without firmware. */
+export const firmwareSize = () =>
+  file("knob.size").then((text) => Number(new TextDecoder().decode(text)) || undefined, () => undefined);
 
 /** What the knob reads when it starts, a line each. Settings go by `app.key`. */
 const chosen = (apps: string[], settings: Record<string, string>) =>

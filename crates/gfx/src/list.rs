@@ -15,6 +15,7 @@ use crate::shape::shade::Shade;
 use crate::shape::sky::Sky;
 use crate::shape::squircle::{self, Shine};
 use crate::shape::swarm::Swarm;
+use crate::shape::web::Web;
 use crate::{H, Rect, W};
 
 #[derive(Clone, Copy)]
@@ -42,6 +43,11 @@ impl PartialEq for Image {
     fn eq(&self, o: &Image) -> bool {
         core::ptr::eq(self.px, o.px) && (self.w, self.round) == (o.w, o.round)
     }
+}
+
+/// To tell whether something is still the same without keeping all of it.
+pub(crate) fn hash(of: impl Iterator<Item = u32>) -> u32 {
+    of.fold(0x811c_9dc5, |h, v| (h ^ v).wrapping_mul(0x0100_0193))
 }
 
 /// Text somewhere in a list.
@@ -90,6 +96,9 @@ pub enum Shape {
     Arc { arc: Arc, at: (i32, i32) },
     Bar(Bar),
     Swarm(Swarm),
+    /// All of the screen, as `Mark` otherwise. `List::the_web` has the rest:
+    /// there's room for one.
+    Web { at: (i32, i32), zoom: i32, hash: u32 },
     /// In 1/16 px, `dot` for each of its dots.
     Code { x: i32, y: i32, dot: i32, code: &'static Code },
     Rim(Rim),
@@ -138,6 +147,7 @@ pub struct List {
     len: usize,
     text: [u8; MAX_TEXT],
     text_len: usize,
+    web: Web,
     glass: Option<Glass>,
     /// Applied to everything pushed, for fading a whole layer.
     pub alpha: u8,
@@ -178,6 +188,7 @@ impl List {
             len: 0,
             text: [0; MAX_TEXT],
             text_len: 0,
+            web: Web::NONE,
             glass: None,
             alpha: 32,
             offset: (0, 0),
@@ -216,6 +227,10 @@ impl List {
         let bytes = &self.text[words.at as usize..][..words.len as usize];
         // Copied from a `&str` in `text_at`, whole characters only.
         unsafe { core::str::from_utf8_unchecked(bytes) }
+    }
+
+    pub(crate) fn the_web(&self) -> &Web {
+        &self.web
     }
 
     /// Where a layer's place comes on the screen, all in 1/16 px.
@@ -343,6 +358,14 @@ impl List {
         self.push(Shape::Bar(bar), color, alpha, bar.bounds());
     }
 
+    /// Around the middle of the screen, and all over it.
+    pub fn web(&mut self, web: Web, alpha: u32) {
+        let at = self.place(W * 8, H * 8);
+        let shape = Shape::Web { at, zoom: self.zoom.size, hash: web.hash() };
+        self.web = web;
+        self.push(shape, 0, alpha, self.zoom.rect(Rect::SCREEN));
+    }
+
     /// The shape of an app icon, all in 1/16 px.
     pub fn squircle(&mut self, cx: i32, cy: i32, size: i32, color: u16, alpha: u32) {
         let (cx, cy) = self.place(cx, cy);
@@ -394,7 +417,7 @@ impl List {
             Align::Right => width,
         };
         let y = y + self.offset.1;
-        let hash = text.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+        let hash = hash(text.bytes().map(u32::from));
         let bounds =
             Rect { x0: x - Font::LEAN, y0: y - Font::LEAN, x1: x + width + Font::LEAN, y1: y + font.line_height() };
         let words = Words { font, hash, at: at as u16, len: text.len() as u16 };

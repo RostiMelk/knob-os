@@ -11,5 +11,9 @@ sky = { path = "../sky" }
 [build-dependencies]
 manifest = { path = "../manifest" }
 
+[features]
+# The host unpacks the pictures: see `assets::PACKED`.
+packed = []
+
 [lints]
 workspace = true

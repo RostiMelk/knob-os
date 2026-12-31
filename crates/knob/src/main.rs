@@ -41,6 +41,8 @@ fn main() -> ! {
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
     esp_alloc::heap_allocator!(size: 6 * 1024);
 
+    knob::pictures::unpack();
+
     let (store, modules, stations) = store::Store::open(chip.flash);
     let parts = ui::Parts { light, screen, ring, skin, cable, timers };
     knob::on_second_core(chip.cores, move || ui::run(parts, modules));
