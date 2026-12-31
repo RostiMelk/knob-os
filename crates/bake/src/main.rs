@@ -147,7 +147,7 @@ fn main() {
     save("contour.rs", places.into_bytes());
 
     let apps = manifest::load(&root.join("apps")).unwrap_or_else(|e| panic!("{e}"));
-    let icons: Vec<_> = apps.iter().map(|a| Picture::load(&a.folder.join("icon.png"))).collect();
+    let icons: Vec<_> = apps.iter().map(|a| Picture::draw(&fs::read_to_string(a.folder.join("icon.svg")).unwrap(), 1024)).collect();
     // One under the other, in launcher order.
     save("apps.565", icons.iter().flat_map(|i| i.shrink(TILE).to_565()).collect());
     save("apps.txt", manifest::texts(&apps).into_bytes());

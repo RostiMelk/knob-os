@@ -1,244 +1,188 @@
-"""Draws `apps/*/icon.png`: simple shapes in layers of glass, like iOS 27's.
+"""Draws `apps/*/icon.svg`: a few plain shapes in colored glass on a tile.
 
-    python3 assets/app-icons/draw.py [--into FOLDER] [app ...]
+    python3 assets/app-icons/draw.py [--into FOLDER]
     cargo run -p bake
 
-Needs numpy and pillow. A shape is a signed distance, negative inside, in units
-of 1/1024 of the icon. An app is a function in `APPS`.
+An app is a function in `APPS`. The tile is 1024 wide. What one sheet of glass
+does to another where they cross is the picture, so `lens` draws that part.
 """
 import sys
+from math import cos, hypot, pi, radians, sin
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
-N=1024
-G=1024; U=N/G   # pixels across, and units per pixel
-Y,X=((np.mgrid[0:G,0:G].astype(np.float32)+.5)*U)
-hexc=lambda h: np.array([int(h[i:i+2],16) for i in (0,2,4)],np.float32)/255
 # shapes
-circle=lambda x,y,r: np.hypot(X-x,Y-y)-r
-def box(x,y,w,h,r):
-    qx,qy=np.abs(X-x)-w/2+r,np.abs(Y-y)-h/2+r
-    return np.hypot(np.maximum(qx,0),np.maximum(qy,0))+np.minimum(np.maximum(qx,qy),0)-r
-def line(x0,y0,x1,y1,w):
-    dx,dy=x1-x0,y1-y0; t=np.clip(((X-x0)*dx+(Y-y0)*dy)/(dx*dx+dy*dy),0,1)
-    return np.hypot(X-x0-t*dx,Y-y0-t*dy)-w/2
-def poly(pts,r=0):
-    d=np.full((G,G),1e9,np.float32); s=np.ones((G,G),np.float32)
-    for i,(ax,ay) in enumerate(pts):
-        bx,by=pts[i-1]; ex,ey=bx-ax,by-ay; wx,wy=X-ax,Y-ay
-        t=np.clip((wx*ex+wy*ey)/(ex*ex+ey*ey),0,1); d=np.minimum(d,(wx-ex*t)**2+(wy-ey*t)**2)
-        a,b,c=Y>=ay,Y<by,ex*wy>ey*wx; s=np.where((a&b&c)|(~a&~b&~c),-s,s)
-    return s*np.sqrt(d)-r
-union=lambda *s: np.minimum.reduce(s)
-cut=lambda a,*b: np.maximum.reduce([a]+[-k for k in b])
-both=lambda *s: np.maximum.reduce(s)
-def soft(a,b,k):
-    h=np.clip(.5+.5*(b-a)/k,0,1); return b*(1-h)+a*h-k*h*(1-h)
-def wedge(x,y,r,a0,a1,round_=0):
+circle=lambda x,y,r: f'<circle cx="{x}" cy="{y}" r="{r}"/>'
+ellipse=lambda x,y,a,b: f'<ellipse cx="{x}" cy="{y}" rx="{a}" ry="{b}"/>'
+box=lambda x,y,w,h,r: f'<rect x="{x-w/2:g}" y="{y-h/2:g}" width="{w}" height="{h}" rx="{r:g}"/>'
+capsule=lambda x,y,w,h: box(x,y,w,h,min(w,h)/2)
+path=lambda d: f'<path fill-rule="evenodd" clip-rule="evenodd" d="{d}"/>'
+turned=lambda shape,a,x=512,y=512: shape.replace('/>',f' transform="rotate({a} {x} {y})"/>')
+def sector(x,y,r,a):
     """Clockwise from 12 o'clock, degrees."""
-    th=(np.degrees(np.arctan2(X-x,y-Y))-a0)%360; span=a1-a0; rr=np.hypot(X-x,Y-y)
-    side=np.where(th<span,-np.minimum(np.radians(np.minimum(th,span-th)),1.5),np.radians(np.minimum(th-span,360-th)).clip(0,1.5))
-    return np.maximum(rr-r,rr*np.sin(side))
-def gear(x,y,r,teeth,wide,depth,k):
-    """`wide` is a tooth at its foot; `k` softens where it grows out."""
-    a=np.arctan2(Y-y,X-x); step=2*np.pi/teeth; a=(a+step/2)%step-step/2
-    rr=np.hypot(X-x,Y-y); u,v=rr*np.cos(a),rr*np.sin(a); half=depth*.75; rnd=16
-    qx=np.abs(u-r+half)-half+rnd; qy=np.abs(v)-wide/2+(u-r+depth)*.16+rnd
-    tooth=np.hypot(np.maximum(qx,0),np.maximum(qy,0))+np.minimum(np.maximum(qx,qy),0)-rnd
-    return soft(rr-(r-depth),tooth,k)
-SQ=lambda inset=0: ((np.abs((X-512)/(512-inset))**5+np.abs((Y-512)/(512-inset))**5)**.2-1)*(512-inset)
-# drawing
-def blur(a,r):
-    r=int(round(r/U))
-    if r<1: return a
-    shape=a.shape; a=a.reshape(G,G,-1)
-    for _ in range(3):
-        for _ in (0,1):
-            c=np.empty((G+2*r+1,)+a.shape[1:],np.float32); c[0]=0; c[1:r+1]=a[0]; c[r+1:r+1+G]=a; c[r+1+G:]=a[-1]
-            c=np.cumsum(c,0,dtype=np.float64); a=((c[2*r+1:]-c[:G])/(2*r+1)).astype(np.float32).swapaxes(0,1)
-    return a.reshape(shape)
-cover=lambda d: np.clip(.5-d/U,0,1)
-def normal(d):
-    gy,gx=np.gradient(d); m=np.hypot(gx,gy)+1e-6; return gx/m,gy/m
-class Icon:
+    t=radians(a); return path(f'M{x} {y}V{y-r}A{r} {r} 0 {int(a>180)} 1 {x+r*sin(t):.1f} {y-r*cos(t):.1f}Z')
+def rounded(pts,r):
+    """A polygon, each corner a curve that starts `r` before it."""
+    d=''
+    for i,(x,y) in enumerate(pts):
+        ends=[]
+        for px,py in (pts[i-1],pts[(i+1)%len(pts)]):
+            k=r/hypot(px-x,py-y); ends.append(f'{x+(px-x)*k:.1f} {y+(py-y)*k:.1f}')
+        d+=f'{"L" if d else "M"}{ends[0]}Q{x:.1f} {y:.1f} {ends[1]}'
+    return path(d+'Z')
+def squircle():
+    """What the knob cuts the tile to."""
+    at=lambda t: (abs(cos(t))**5+abs(sin(t))**5)**-.2*512
+    return path('M'+'L'.join(f'{512+cos(t)*at(t):.1f} {512+sin(t)*at(t):.1f}' for t in (2*pi*k/200 for k in range(200)))+'Z')
+
+class Tile:
     def __init__(s,top,bottom):
-        t=(Y/N)[...,None]; s.px=hexc(top)*(1-t)+hexc(bottom)*t
-    def over(s,a,c): s.px=s.px*(1-a[...,None])+c*a[...,None]
-    def glass(s,d,top,bottom=None,a=(.96,.78),frost=14,shade=.28,shadow='000000',drop=18,rim=.85,span=None,bend=26):
-        m=cover(d); inside=np.where(m>.5); y0,y1=span or (inside[0].min()*U,inside[0].max()*U)
-        t=np.clip((Y-y0)/max(1,y1-y0),0,1)
-        # shadow, a little of the light's color
-        if shade:
-            under=np.roll(m,int(drop/U),0)
-            # What runs off the bottom doesn't come back in at the top.
-            if drop>0: under[:int(drop/U)]=m[:1]
-            s.over(blur(under,drop*1.1)*shade,hexc(shadow))
-        # what shows through: frosted, and bent near the edge
-        nx,ny=normal(blur(d,2)); band=np.clip(1+d/46,0,1)**2*bend
-        bx=np.clip((X+nx*band)/U,0,G-1).astype(int); by=np.clip((Y+ny*band)/U,0,G-1).astype(int)
-        back=blur(s.px,frost)[by,bx]
-        c=hexc(top)*(1-t[...,None])+hexc(bottom or top)*t[...,None]; al=(a[0]*(1-t)+a[1]*t)[...,None]
-        body=back*(1-al)+c*al
-        # light gathers softly inside the edge, and sharply on it: brightest top left, echoed opposite
-        lit=np.abs(nx*.45+ny*.89)**1.3
-        up=np.clip(-(nx*.35+ny*.94),0,1)
-        glow=np.clip(1+d/30,0,1)**2*(.16*up)
-        edge=np.clip(1-np.abs(d+3.6)/3.4,0,1)*rim*(.22+.78*lit)
-        body=body+(1-body)*np.clip(glow+edge,0,1)[...,None]
-        s.px=s.px*(1-m[...,None])+body*m[...,None]
-        return s
-    def ink(s,d,c,a=1): s.over(cover(d)*a,hexc(c)); return s
-    def finish(s):
-        d=SQ(); nx,ny=normal(d)
-        edge=np.clip(1-np.abs(d+4.5)/4.5,0,1)*(.10+.42*np.abs(ny)**2); glow=np.clip(1+d/60,0,1)**2*.10*np.clip(-ny,0,1)
-        s.px=s.px+(1-s.px)*np.clip(edge+glow,0,1)[...,None]
-        im=Image.fromarray((np.clip(s.px,0,1)*255+.5).astype(np.uint8)); return im.resize((512,512),Image.LANCZOS)
+        s.defs=[]; s.body=[f'<rect width="1024" height="1024" fill="{s.fade(top,bottom,(0,1024))}"/>']
+    def define(s,tag,attrs,inside):
+        n=f'{tag[0]}{len(s.defs)}'; s.defs.append(f'<{tag} id="{n}" {attrs}>{inside}</{tag}>'); return f'url(#{n})'
+    def fade(s,top,bottom,span):
+        return s.define('linearGradient',f'gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="{span[0]}" y2="{span[1]}"',f'<stop stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/>')
+    def filter(s,steps):
+        return s.define('filter','filterUnits="userSpaceOnUse" x="-64" y="-64" width="1152" height="1152" color-interpolation-filters="sRGB"',steps)
+    def finish(s,rim,lit,glow,shade=0,line=0,soften=0,filled=True):
+        """How glass catches light: its upper and lower edges shine, a dark line runs around it."""
+        k=soften*1.6; layers=[]
+        f=(f'<feGaussianBlur in="SourceAlpha" stdDeviation="{soften}"/><feComponentTransfer result="a"><feFuncA type="linear" slope="{k:g}" intercept="{(1-k)/2:g}"/></feComponentTransfer>'
+            if soften else '<feOffset in="SourceAlpha" result="a"/>')
+        def layer(name,steps):
+            nonlocal f
+            f+=steps[:-2]+f' result="{name}"/>'; layers.append(name)
+        if shade: layer('shadow',f'<feFlood flood-opacity="{shade}"/><feComposite operator="in" in2="a"/><feOffset dy="22"/><feGaussianBlur stdDeviation="22"/>')
+        if line: layer('line',f'<feMorphology in="a" operator="dilate" radius="3" result="wide"/><feFlood flood-opacity="{line}"/><feComposite operator="in" in2="wide"/>')
+        if filled: layer('fill','<feComposite in="SourceGraphic" operator="in" in2="a"/>')
+        light=f'<feFlood flood-color="{rim}" flood-opacity="%s"/><feComposite operator="in" in2="a"/><feComposite operator="out" in2="%s"/>'
+        f+='<feGaussianBlur in="a" stdDeviation="16" result="deep"/><feOffset in="a" dy="5" result="down"/><feOffset in="a" dy="-5" result="up"/>'
+        layer('glow',light%(glow,'deep')); layer('above',light%(lit[0],'down')); layer('below',light%(lit[1],'up'))
+        return s.filter(f+'<feMerge>'+''.join(f'<feMergeNode in="{l}"/>' for l in layers)+'</feMerge>')
+    def sheet(s,shape,top,bottom,rim='#fff',span=(0,1024),lit=(.85,.5),glow=.22,shade=.5,line=.9,soften=0,within=None):
+        if within: shape=f'<g clip-path="{s.define("clipPath","",within)}">{shape}</g>'
+        s.body.append(f'<g filter="{s.finish(rim,lit,glow,shade,line,soften)}" fill="{s.fade(top,bottom,span)}">{shape}</g>')
+    def lens(s,back,front,top,bottom,rim='#fff',span=(0,1024),lit=(.75,.4)):
+        """The part of `back` seen through `front`, its corners rounded by the glass."""
+        s.sheet(back,top,bottom,rim,span,lit,shade=0,line=0,soften=12,within=front)
+    def light(s,shape,color,soft,strength):
+        s.body.append(f'<g filter="{s.filter(f"""<feGaussianBlur stdDeviation="{soft}"/>""")}" fill="{color}" opacity="{strength}">{shape}</g>')
+    def svg(s):
+        s.body.append(f'<g filter="{s.finish("#fff",(.5,.3),.2,filled=False)}">{squircle()}</g>')
+        return '\n'.join(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">','<defs>',*s.defs,'</defs>',*s.body,'</svg>',''])
 
-def words(text,x,y,size):
-    """How much of each pixel the text covers, its middle at x and y."""
-    font=ImageFont.truetype(str(Path(__file__).parents[1]/'fonts/GoogleSansFlex-Title.ttf'),size)
-    im=Image.new('L',(G,G)); ImageDraw.Draw(im).text((x,y),text,255,font,anchor='mm')
-    return np.asarray(im,np.float32)/255
-
-# What they share is the light from above, the glass and the shadow under it.
-# The ground, the composition and how much color there is are each app's own.
+# A little red and blue on top of gray: icons that move or fade lose that much
+# to the screen's 16-bit color, and would look green without it.
+INK=('#1f1d22','#0b0a0d')
 def radio():
-    # The tile is the tuner: a scale that runs on past both sides.
-    i=Icon('fbf9f5','e6e1d8')
-    for k in range(-5,6):
-        x=512+k*88; long=k%3==0
-        i.ink(line(x,470,x,690 if long else 590,26 if long else 20),'2b2622' if long else 'a39a8e')
-    i.over(words('92',248,300,204),hexc('2b2622')); i.over(words('98',776,300,204),hexc('2b2622'))
-    i.glass(line(512,-60,512,1090,40),'ff5a45','ec1c24',a=(1,1),shadow='8a0f12',shade=.35,drop=14)
-    i.glass(circle(512,800,104),'ff6a52','e8161f',a=(.94,.9),shadow='8a0f12',shade=.42)
+    # A set with its aerial up.
+    i=Tile(*INK); r='#ff9a86'
+    aerial,body=turned(capsule(560,300,48,520),52,560,300),box(512,606,808,548,148)
+    i.sheet(aerial,'#d6d6dc','#85858d',span=(120,480)); i.sheet(circle(764,142,52),'#ffffff','#b9b9c2',span=(90,194),shade=.3)
+    i.sheet(body,'#cf1d22','#7c0c13',r); i.lens(aerial,body,'#ff7a68','#e8403c','#ffd0c4',span=(332,480))
+    i.sheet(circle(356,606,190),'#ffffff','#ffb9ac',span=(416,796),shade=.4)
+    i.sheet(circle(356,606,78),'#7a0c12','#4a060a',r,shade=0,line=0)
+    i.sheet(capsule(736,500,212,48),'#ffffff','#ffcabf',span=(476,524),shade=.3,line=.4)
+    i.sheet(circle(736,672,84),'#ffffff','#ffb9ac',span=(588,756),shade=.4,line=.6)
     return i
 def sonos():
     # Two rooms, one sound.
-    i=Icon('45a5ff','0a4fe6')
-    def speaker(x,y,s,a,cone,ca,cap,cap_a):
-        i.glass(box(x,y,430*s,640*s,112*s),'ffffff','ffffff',a=a,shadow='0436a0',shade=.4,frost=18)
-        i.glass(circle(x,y+98*s,146*s),*cone,a=ca,shade=.22,shadow='0436a0',drop=8)
-        i.glass(circle(x,y+98*s,62*s),*cap,a=cap_a,shade=.22,shadow='0436a0',drop=6)
-        i.glass(circle(x,y-196*s,54*s),*cone,a=ca,shade=.18,shadow='0436a0',drop=6)
-    speaker(690,424,1,(.50,.30),('ffffff','ffffff'),(.42,.28),('ffffff','ffffff'),(.5,.4))
-    speaker(394,574,1.12,(.98,.86),('3f9bff','0a4fe6'),(.97,.97),('ffffff','dfe9ff'),(.98,.95))
+    i=Tile('#0b2a66','#04123a'); r='#8fc0ff'
+    back,front=box(654,430,372,576,112),box(396,580,412,640,124)
+    i.sheet(back,'#1b57c4','#0d357f',r)
+    i.sheet(front,'#1a4db0','#0b2c70',r); i.lens(back,front,'#4b9dff','#2566d8','#cfe4ff')
+    i.sheet(circle(396,676,140),'#ffffff','#8fbcff','#fff',span=(530,820)); i.sheet(circle(396,676,56),'#12367c','#0a2050',r,shade=0,line=0); i.sheet(circle(396,390,50),'#ffffff','#a9ccff','#fff',span=(340,440))
     return i
 def spotify():
-    # Their own, from the App Store: its disc in our glass, its bars cut out.
-    i=Icon('343438','0d0d0f')
-    size=916; at=(N-size)//2
-    logo=Image.open(Path(__file__).with_name('spotify.png')).convert('RGB').resize((size,size),Image.LANCZOS)
-    green=np.zeros((G,G),np.float32); green[at:at+size,at:at+size]=np.asarray(logo,np.float32)[...,1]/255
-    disc=circle(511.5,511.5,412*size/N); bars=cover(disc+10)*np.clip(1.25-green*1.9,0,1)
-    ground=i.px.copy()
-    i.glass(disc,'2fee74','0fc650',a=(1,1),shadow='000000',shade=.62,drop=26)
-    # The disc is thick: its edge puts the top of each bar in the shade, and
-    # catches light at the bottom.
-    solid=1-bars; shade=blur(np.roll(solid,int(16/U),0),14)
-    lit=np.clip(np.roll(bars,int(5/U),0)-bars,0,1)
-    i.over(lit*.5,hexc('d8ffe6'))
-    i.px=i.px*(1-bars[...,None])+(ground*(1-.65*shade[...,None]))*bars[...,None]
-    return i
-def timer():
-    # The whole tile is the dial, and the time left covers part of it.
-    i=Icon('ffd968','ffb01f')
-    for k in range(5,12):
-        a=np.radians(k*30); s=1/max(abs(np.sin(a)),abs(np.cos(a)))**.62
-        i.ink(line(512+376*s*np.sin(a),512-376*s*np.cos(a),512+430*s*np.sin(a),512-430*s*np.cos(a),34),'c96a00',.75)
-    i.glass(wedge(512,512,1500,0,135),'ff7a1a','f4430c',a=(.95,.9),frost=8,span=(0,1024),shadow='a33a00',shade=.42,drop=10,bend=10)
-    for k in range(1,5):
-        a=np.radians(k*30); s=1/max(abs(np.sin(a)),abs(np.cos(a)))**.62
-        i.ink(line(512+376*s*np.sin(a),512-376*s*np.cos(a),512+430*s*np.sin(a),512-430*s*np.cos(a),34),'ffffff',.92)
-    i.glass(circle(512,512,150),'ffffff','fff1dc',a=(1,.97),shadow='8f3200',shade=.45)
-    i.ink(line(512,512,512,420,34),'f4530f')
-    return i
-def alarm():
-    # First light, and the time it comes.
-    i=Icon('1c1a5e','ff8a4a')
-    t=np.clip(Y/N,0,1)[...,None]
-    stops=[(0,'17164f'),(.42,'5b3fa8'),(.7,'ff6f7d'),(1,'ffc46b')]
-    px=np.zeros_like(i.px)
-    for (a,ca),(b,cb) in zip(stops,stops[1:]):
-        k=np.clip((t-a)/(b-a),0,1); k=k*k*(3-2*k)
-        px=np.where((t>=a)&(t<=b),hexc(ca)*(1-k)+hexc(cb)*k,px)
-    i.px=px.astype(np.float32)
-    i.over(blur(cover(circle(512,560,330)),120)*.55,hexc('ffd9a0'))
-    i.glass(circle(512,560,300),'fffaf0','ffd58a',a=(1,.97),shadow='7a2440',shade=.45,drop=22)
-    i.ink(line(512,560,512,372,48),'3a1f5c'); i.ink(line(512,560,442,682,48),'3a1f5c')
-    i.glass(box(512,1000,1300,480,0),'ff9a6a','ff6a5a',a=(.55,.72),frost=22,shadow='7a2440',shade=.3,drop=-10,bend=30)
-    return i
-def departures():
-    # A corner of a transit map, where three lines meet.
-    i=Icon('fdf8ec','ece2cd')
-    def track(pts,top,bottom,shadow):
-        d=union(*[line(*a,*b,118) for a,b in zip(pts,pts[1:])])
-        i.glass(d,top,bottom,a=(.97,.95),shadow=shadow,shade=.35,drop=14,span=(0,1024),frost=10)
-    track([(-80,250),(300,250),(560,510),(560,1100)],'2f8cff','0b5fe0','0a2f70')
-    track([(1100,190),(860,190),(230,820),(230,1100)],'ffb02e','f58a07','7a3d00')
-    track([(-80,600),(200,600),(1100,600)],'ff5147','e3211b','7a0d0a')
-    ring=circle(520,560,150)
-    i.glass(ring,'ffffff','f4efe6',a=(1,1),shadow='3a2a18',shade=.5,drop=18)
-    i.ink(cut(circle(520,560,104),circle(520,560,58)),'2b2622')
-    return i
-def lights():
-    # A lamp over the table, and what it lights up.
-    i=Icon('2a4a4a','0c1c20')
-    beam=both(poly([(392,560),(632,560),(1060,1180),(-36,1180)],10),Y*0+1e-3*(X*0)-1)
-    i.over(blur(cover(beam),46)*np.clip((1180-Y)/760,0,1)*.8,hexc('ffb454'))
-    i.over(blur(cover(circle(512,600,190)),90)*.75,hexc('ffc873'))
-    i.ink(line(512,-40,512,250,30),'0a1214')
-    i.glass(both(circle(512,590,170),583-Y),'fffbe8','ffd66b',a=(1,1),shadow='000000',shade=0,rim=.6)
-    shade=soft(cut(circle(512,588,340),box(512,1000,1400,824,0)),box(512,262,150,120,44),60)
-    i.glass(shade,'fff6e2','f2c98c',a=(1,1),shadow='03090b',shade=.55,drop=22)
+    # Their own mark: its disc in our glass, its bars cut through.
+    i=Tile('#003d1c','#00200f')
+    k=33.4; o=512-12*k
+    mark=('M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02z'
+        'm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2z'
+        'm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z')
+    i.sheet(path(mark).replace('/>',f' transform="translate({o:g} {o:g}) scale({k})"/>'),'#1fe06a','#0b9c42','#b4ffd0',span=(0,24))
     return i
 def podcasts():
     # One episode after another.
-    i=Icon('1fc8a4','056a74')
-    i.glass(box(512,300,470,360,96),'ffffff','ffffff',a=(.30,.22),shadow='013a43',shade=.25,drop=14)
-    i.glass(box(512,400,600,420,110),'ffffff','ffffff',a=(.50,.38),shadow='013a43',shade=.3,drop=16)
-    i.glass(box(512,600,740,520,132),'ffffff','e2f6f1',a=(1,.97),shadow='013a43',shade=.45,drop=24)
-    for k,h in enumerate((90,210,320,180,260,130,70)):
-        x=512+(k-3)*84; i.glass(line(x,600-h/2+24,x,600+h/2-24,48),'1fc8a4','056a74',a=(1,1),shade=0,rim=.2)
+    i=Tile(*INK); r='#9ffbe6'
+    a,b,c=box(512,330,440,360,104),box(512,430,590,420,118),box(512,580,740,470,132)
+    i.sheet(a,'#0c3f3a','#072926',r)
+    i.sheet(b,'#0c5a52','#083c38',r); i.lens(a,b,'#17867a','#0f655d',r)
+    i.sheet(c,'#0d6f65','#07453f',r); i.lens(b,c,'#1fb8a4','#118678',r)
+    for x,h in ((-168,110),(-84,220),(0,300),(84,180),(168,90)): i.sheet(capsule(512+x,590,48,h),'#ffffff','#a8f5e4','#fff',span=(440,740),shade=.3,line=.35)
     return i
 def ambiance():
-    # Hills in the mist, each nearer one deeper in color.
-    i=Icon('ffd9b8','c79be8')
-    for x,y,r,c,a in ((300,260,230,'fff4dc',.9),(860,200,260,'ffb3a6',.8)): i.over(blur(cover(circle(x,y,r)),r*.7)*a,hexc(c))
-    def hill(y,high,wide,at,top,bottom,a,shadow):
-        d=y+high*np.sin((X+at)/wide*2*np.pi)-Y
-        i.glass(d,top,bottom,a=a,shadow=shadow,shade=.26,drop=-12,span=(y-high,1024))
-    hill(470,46,1150,80,'e59ad6','b57be0',(.75,.8),'6a2f86')
-    hill(640,58,980,560,'9d86ee','6d63dc',(.78,.86),'3a2a86')
-    hill(820,50,1240,200,'5d6fe6','3247b8',(.85,.95),'1c2470')
+    # The sun going down behind the hills.
+    i=Tile('#2c1754','#150b2e'); r='#ffc9e6'
+    sun,far,near=circle(610,430,232),ellipse(250,1010,640,460),ellipse(860,1130,700,440)
+    i.light(sun,'#ff6a4a',90,.45)
+    i.sheet(sun,'#ffc46a','#ff5f5a','#fff0d0',span=(198,662))
+    i.sheet(far,'#7a2fb4','#3a1670','#e4b0ff',span=(550,1024)); i.lens(sun,far,'#ff9ab4','#f060b0','#ffe0ea',span=(560,670))
+    i.sheet(near,'#3f36c0','#1d1866','#b4b4ff',span=(690,1024)); i.lens(far,near,'#8a5cf4','#4a34b8','#d8ccff',span=(690,1024))
+    return i
+def timer():
+    # A stopwatch, the time left covering part of its face.
+    i=Tile(*INK); r='#ffd59a'
+    crown,face,left=box(512,186,176,220,56),circle(512,574,350),sector(512,574,268,240)
+    i.sheet(crown,'#ff8a1a','#c44a06','#ffe2b0',span=(76,296))
+    i.sheet(turned(box(512,170,104,110,34),40,512,574),'#ff8a1a','#c44a06','#ffe2b0',span=(200,330))
+    i.sheet(face,'#4a2c0a','#241403',r); i.lens(crown,face,'#ffb85a','#f07a1c','#fff0d0',span=(224,296))
+    i.sheet(left,'#ffb02e','#f2550a','#ffe9c4',span=(306,842),shade=.35)
+    i.sheet(turned(capsule(512,470,44,252),240,512,574),'#ffffff','#ffe0b8',shade=.4,line=.4); i.sheet(circle(512,574,48),'#ffffff','#ffe0b8',shade=0,line=0)
+    return i
+def alarm():
+    # Two bells, seen through the face.
+    i=Tile(*INK); r='#ff9cc4'
+    face=circle(512,572,340); bells=[circle(x,304,176) for x in (276,748)]
+    for b in bells: i.sheet(b,'#ff2d78','#b30d4a','#ffc0d6',span=(128,480))
+    i.sheet(face,'#5a1236','#30081c',r)
+    for b in bells: i.lens(b,face,'#ff5f9c','#d11f64','#ffd0e2',span=(230,480))
+    for hand in (capsule(512,480,60,244),turned(capsule(512,496,60,212),124,512,572)): i.sheet(hand,'#ffffff','#ffc6dc','#fff',span=(360,720),shade=.3,line=0,glow=0)
+    return i
+def lights():
+    # A bulb, its light reaching down into the cap.
+    i=Tile(*INK); r='#ffe6a0'
+    glass,neck,foot=circle(512,418,300),box(512,730,268,250,70),capsule(512,866,190,92)
+    i.light(glass,'#ffa41a',80,.4)
+    i.sheet(foot,'#5c5c62','#2e2e32')
+    i.sheet(neck,'#77777e','#3c3c42'); i.lens(foot,neck,'#a4a4ac','#77777e')
+    i.sheet(glass,'#ffcf3a','#f59a00',r,span=(118,718),shade=0); i.lens(neck,glass,'#fff6d0','#ffe08a','#fff',span=(600,718))
+    return i
+def departures():
+    # The train pulls in.
+    i=Tile('#fffdf4','#f1ebda')
+    body=box(512,460,564,700,190); nose=ellipse(512,860,470,250)
+    for a in (-1,1): i.sheet(turned(capsule(512+a*150,900,52,330),-a*28,512+a*150,800),'#8a8794','#5d5a68',shade=0,line=0)
+    i.sheet(body,'#2b8dff','#0a4fd4','#a8d4ff',shade=.28,line=0); i.lens(nose,body,'#59b4ff','#1c74f0','#d6ecff',span=(610,810))
+    i.sheet(capsule(512,190,236,56),'#ffd24a','#ffb114','#fff3c4',span=(162,218),shade=.2,line=0)
+    i.sheet(box(512,390,424,268,84),'#17305e','#0a1a3a','#9cc4ff',span=(256,524),shade=.2,line=0)
+    for x in (346,678): i.sheet(circle(x,694,54),'#ffffff','#fff0b8',span=(640,748),shade=.25,line=0)
     return i
 def assistant():
-    # A voice, as light: where its colors overlap they add up.
-    i=Icon('2b1d66','110a2c')
-    for x,h,c in ((192,290,'1fd0ff'),(352,520,'4f74ff'),(512,770,'a64bff'),(672,570,'ff48b0'),(832,310,'ff9340')):
-        d=line(x,512-h/2+98,x,512+h/2-98,196); m=cover(d)
-        i.over(blur(m,60)*.35,hexc(c))
-        t=np.clip((Y-(512-h/2))/h,0,1)[...,None]; light=hexc(c)*(1.06-.2*t)
-        i.px=i.px*(1-m[...,None])+(1-(1-i.px*.72)*(1-np.minimum(light,1)*.95))*m[...,None]
-        i.glass(d,c,a=(.0,.0),frost=0,bend=0,shade=0,rim=.75)
+    # A voice, as light.
+    i=Tile(*INK)
+    bars=[capsule(x,512,212,h) for x,h in ((198,280),(355,500),(512,760),(669,560),(826,300))]
+    color=(('#0fa3b8','#08707f','#a0f4ff'),('#1a62d8','#0d3f98','#a8ccff'),('#6a22cc','#421088','#d8b8ff'),('#c41a86','#820c56','#ffb0e0'),('#e0521a','#98300a','#ffd0b0'))
+    mix=(('#28c8ff','#1592dc','#d8f6ff'),('#7a70ff','#4c3fe0','#dcd8ff'),('#ee44e8','#b01cb4','#ffd4fc'),('#ff5f7c','#e02c52','#ffd8dc'))
+    for k,(bar,c) in enumerate(zip(bars,color)):
+        i.sheet(bar,*c)
+        if k: i.lens(bars[k-1],bar,*mix[k-1])
     return i
 def settings():
-    i=Icon('6a6b73','303137')
-    ring=cut(gear(512,512,412,16,96,60,16),circle(512,512,262))
-    spokes=union(*[line(512,512,512+290*np.sin(t),512-290*np.cos(t),64) for t in (0,2*np.pi/3,4*np.pi/3)])
-    d=cut(soft(soft(ring,spokes,40),circle(512,512,96),40),circle(512,512,44)); m=cover(d)[...,None]
-    turn=np.arctan2(X-512,512-Y); brushed=.5+.5*np.cos(2*(turn-.75))
-    i.over(blur(np.roll(cover(d),int(24/U),0),22)*.55,hexc('000000'))
-    metal=(.75+.23*brushed)[...,None]*np.array([.985,.99,1.0],np.float32)
-    i.px=i.px*(1-m)+metal*m; i.glass(d,'ffffff',a=(0,0),frost=0,bend=0,shade=0,rim=.9)
+    i=Tile(*INK)
+    at=lambda a,r: (512+r*sin(a),512-r*cos(a))
+    cog=[at(radians(t*22.5+a),r) for t in range(16) for a,r in ((-7.4,338),(-4.8,408),(4.8,408),(7.4,338))]
+    d='M'+'L'.join('%.1f %.1f'%p for p in cog)+'Z'
+    # Three windows, the spokes between them as wide at the rim as at the hub.
+    for k in range(3):
+        a,b=2*pi*k/3,2*pi*(k+1)/3; o,n=40/258,40/112
+        d+='M%.1f %.1fA258 258 0 0 1 %.1f %.1fL%.1f %.1fA112 112 0 0 0 %.1f %.1fZ'%(*at(a+o,258),*at(b-o,258),*at(b-n,112),*at(a+n,112))
+    i.sheet(path(d),'#e4e4e8','#4c4c52',span=(104,920),soften=12)
+    i.sheet(circle(512,512,62),'#1a1a1d','#0e0e10',shade=0,line=0,lit=(.1,.6))
     return i
 APPS=(radio,sonos,spotify,podcasts,ambiance,timer,alarm,lights,departures,assistant,settings)
 
 if __name__=='__main__':
-    args=sys.argv[1:]; into=None
-    if '--into' in args: k=args.index('--into'); into=Path(args[k+1]); del args[k:k+2]
+    into=Path(sys.argv[2]) if sys.argv[1:2]==['--into'] else None
     for app in APPS:
-        name=app.__name__
-        if args and name not in args: continue
-        to=into/f'{name}.png' if into else Path(__file__).parents[2]/'apps'/name/'icon.png'
-        app().finish().save(to,optimize=True)
+        to=into/f'{app.__name__}.svg' if into else Path(__file__).parents[2]/'apps'/app.__name__/'icon.svg'
+        to.write_text(app().svg())

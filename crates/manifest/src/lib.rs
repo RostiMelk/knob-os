@@ -1,7 +1,7 @@
 //! An app is a folder in `apps/`:
 //!
 //! - `app.toml`: this manifest
-//! - `icon.png`: square and opaque; the knob rounds its corners
+//! - `icon.svg`: square and opaque; the knob rounds its corners
 //! - `app.rs`: a `pub struct AppMain` that implements `App`, unless the app
 //!   has no screen
 //!
@@ -233,7 +233,7 @@ impl Manifest {
         if self.group.is_none() != self.system {
             return Err("needs either a group or system = true".into());
         }
-        for file in ["icon.png", "app.rs"] {
+        for file in ["icon.svg", "app.rs"] {
             if (self.screen || file != "app.rs") && !self.folder.join(file).is_file() {
                 return Err(format!("{file} is missing from the folder"));
             }

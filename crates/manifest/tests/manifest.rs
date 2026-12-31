@@ -10,7 +10,7 @@ fn apps(test: &str, all: &[(&str, &str)]) -> PathBuf {
         let folder = root.join(id);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("app.toml"), toml).unwrap();
-        fs::write(folder.join("icon.png"), "").unwrap();
+        fs::write(folder.join("icon.svg"), "").unwrap();
         fs::write(folder.join("app.rs"), "").unwrap();
     }
     root
