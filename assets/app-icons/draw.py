@@ -3,8 +3,13 @@
     python3 assets/app-icons/draw.py [--into FOLDER]
     cargo run -p bake
 
-An app is a function in `APPS`. The tile is 1024 wide. What one sheet of glass
-does to another where they cross is the picture, so `lens` draws that part.
+An app is a function in `APPS`. The tile is 1024 wide.
+
+What makes these work: one object with an outline no other app has, three to
+five shapes and nothing tiny, one of them light and the rest supporting it,
+about a third of the tile covered, on a deep tint of the app's own color. Look
+at them at 40 pixels and in gray. Where one sheet of glass covers another,
+`lens` draws the part that shows through.
 """
 import sys
 from math import cos, hypot, pi, radians, sin
@@ -17,9 +22,6 @@ box=lambda x,y,w,h,r: f'<rect x="{x-w/2:g}" y="{y-h/2:g}" width="{w}" height="{h
 capsule=lambda x,y,w,h: box(x,y,w,h,min(w,h)/2)
 path=lambda d: f'<path fill-rule="evenodd" clip-rule="evenodd" d="{d}"/>'
 turned=lambda shape,a,x=512,y=512: shape.replace('/>',f' transform="rotate({a} {x} {y})"/>')
-def sector(x,y,r,a):
-    """Clockwise from 12 o'clock, degrees."""
-    t=radians(a); return path(f'M{x} {y}V{y-r}A{r} {r} 0 {int(a>180)} 1 {x+r*sin(t):.1f} {y-r*cos(t):.1f}Z')
 def rounded(pts,r):
     """A polygon, each corner a curve that starts `r` before it."""
     d=''
@@ -53,12 +55,14 @@ class Tile:
             f+=steps[:-2]+f' result="{name}"/>'; layers.append(name)
         if shade: layer('shadow',f'<feFlood flood-opacity="{shade}"/><feComposite operator="in" in2="a"/><feOffset dy="22"/><feGaussianBlur stdDeviation="22"/>')
         if line: layer('line',f'<feMorphology in="a" operator="dilate" radius="3" result="wide"/><feFlood flood-opacity="{line}"/><feComposite operator="in" in2="wide"/>')
-        if filled: layer('fill','<feComposite in="SourceGraphic" operator="in" in2="a"/>')
+        # Rounding an inner corner fills it, so the color has to reach a bit further.
+        color=f'<feMorphology in="SourceGraphic" operator="dilate" radius="{soften}"/><feComposite' if soften else '<feComposite in="SourceGraphic"'
+        if filled: layer('fill',f'{color} operator="in" in2="a"/>')
         light=f'<feFlood flood-color="{rim}" flood-opacity="%s"/><feComposite operator="in" in2="a"/><feComposite operator="out" in2="%s"/>'
         f+='<feGaussianBlur in="a" stdDeviation="16" result="deep"/><feOffset in="a" dy="5" result="down"/><feOffset in="a" dy="-5" result="up"/>'
         layer('glow',light%(glow,'deep')); layer('above',light%(lit[0],'down')); layer('below',light%(lit[1],'up'))
         return s.filter(f+'<feMerge>'+''.join(f'<feMergeNode in="{l}"/>' for l in layers)+'</feMerge>')
-    def sheet(s,shape,top,bottom,rim='#fff',span=(0,1024),lit=(.85,.5),glow=.22,shade=.5,line=.9,soften=0,within=None):
+    def sheet(s,shape,top,bottom,rim='#fff',span=(0,1024),lit=(.85,.5),glow=.22,shade=.5,line=.4,soften=0,within=None):
         if within: shape=f'<g clip-path="{s.define("clipPath","",within)}">{shape}</g>'
         s.body.append(f'<g filter="{s.finish(rim,lit,glow,shade,line,soften)}" fill="{s.fade(top,bottom,span)}">{shape}</g>')
     def lens(s,back,front,top,bottom,rim='#fff',span=(0,1024),lit=(.75,.4)):
@@ -70,32 +74,27 @@ class Tile:
         s.body.append(f'<g filter="{s.finish("#fff",(.5,.3),.2,filled=False)}">{squircle()}</g>')
         return '\n'.join(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">','<defs>',*s.defs,'</defs>',*s.body,'</svg>',''])
 
-# A little red and blue on top of gray: icons that move or fade lose that much
-# to the screen's 16-bit color, and would look green without it.
-INK=('#1f1d22','#0b0a0d')
 def radio():
     # A set with its aerial up.
-    i=Tile(*INK); r='#ff9a86'
-    aerial,body=turned(capsule(560,300,48,520),52,560,300),box(512,606,808,548,148)
-    i.sheet(aerial,'#d6d6dc','#85858d',span=(120,480)); i.sheet(circle(764,142,52),'#ffffff','#b9b9c2',span=(90,194),shade=.3)
-    i.sheet(body,'#cf1d22','#7c0c13',r); i.lens(aerial,body,'#ff7a68','#e8403c','#ffd0c4',span=(332,480))
-    i.sheet(circle(356,606,190),'#ffffff','#ffb9ac',span=(416,796),shade=.4)
-    i.sheet(circle(356,606,78),'#7a0c12','#4a060a',r,shade=0,line=0)
-    i.sheet(capsule(736,500,212,48),'#ffffff','#ffcabf',span=(476,524),shade=.3,line=.4)
-    i.sheet(circle(736,672,84),'#ffffff','#ffb9ac',span=(588,756),shade=.4,line=.6)
+    i=Tile('#3d1216','#170608')
+    aerial,body=turned(capsule(560,300,50,440),54,560,300),box(512,604,736,468,156)
+    i.sheet(aerial,'#ffffff','#b4b4be',span=(160,440))
+    i.sheet(body,'#ff5347','#bd0f20','#ffc4b8',span=(370,838)); i.lens(aerial,body,'#ffb0a4','#ff7466','#fff',span=(370,440))
+    i.sheet(circle(376,604,138),'#ffffff','#ffbdb4',span=(466,742),shade=.35)
+    i.sheet(circle(684,604,72),'#ffffff','#ffbdb4',span=(532,676),shade=.35)
     return i
 def sonos():
     # Two rooms, one sound.
-    i=Tile('#0b2a66','#04123a'); r='#8fc0ff'
-    back,front=box(654,430,372,576,112),box(396,580,412,640,124)
-    i.sheet(back,'#1b57c4','#0d357f',r)
-    i.sheet(front,'#1a4db0','#0b2c70',r); i.lens(back,front,'#4b9dff','#2566d8','#cfe4ff')
-    i.sheet(circle(396,676,140),'#ffffff','#8fbcff','#fff',span=(530,820)); i.sheet(circle(396,676,56),'#12367c','#0a2050',r,shade=0,line=0); i.sheet(circle(396,390,50),'#ffffff','#a9ccff','#fff',span=(340,440))
+    i=Tile('#2b2b31','#101013')
+    back,front=box(634,430,344,520,108),box(418,574,388,588,122)
+    i.sheet(back,'#6c6c75','#33333a',span=(170,690))
+    i.sheet(front,'#c9c9d1','#7b7b85',span=(280,868)); i.lens(back,front,'#ffffff','#c2c2cb',span=(280,690))
+    i.sheet(circle(418,662,122),'#3a3a41','#19191c',span=(540,784),shade=0,line=0,lit=(.15,.5)); i.sheet(circle(418,408,46),'#3a3a41','#19191c',span=(362,454),shade=0,line=0,lit=(.15,.5))
     return i
 def spotify():
     # Their own mark: its disc in our glass, its bars cut through.
     i=Tile('#003d1c','#00200f')
-    k=33.4; o=512-12*k
+    k=31; o=512-12*k
     mark=('M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02z'
         'm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2z'
         'm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z')
@@ -103,80 +102,82 @@ def spotify():
     return i
 def podcasts():
     # One episode after another.
-    i=Tile(*INK); r='#9ffbe6'
-    a,b,c=box(512,330,440,360,104),box(512,430,590,420,118),box(512,580,740,470,132)
-    i.sheet(a,'#0c3f3a','#072926',r)
-    i.sheet(b,'#0c5a52','#083c38',r); i.lens(a,b,'#17867a','#0f655d',r)
-    i.sheet(c,'#0d6f65','#07453f',r); i.lens(b,c,'#1fb8a4','#118678',r)
-    for x,h in ((-168,110),(-84,220),(0,300),(84,180),(168,90)): i.sheet(capsule(512+x,590,48,h),'#ffffff','#a8f5e4','#fff',span=(440,740),shade=.3,line=.35)
+    i=Tile('#063a35','#021715'); r='#a8fff0'
+    a,b,c=box(512,330,400,300,100),box(512,420,540,360,116),box(512,570,680,440,140)
+    i.sheet(a,'#0b5a52','#083f3a',r,span=(180,480))
+    i.sheet(b,'#0f8074','#0b5a52',r,span=(240,600)); i.lens(a,b,'#17a392','#118073',r,span=(240,480))
+    i.sheet(c,'#2ad4bd','#0c8d80','#d8fff8',span=(350,790)); i.lens(b,c,'#5cebd6','#22b8a5','#e8fffb',span=(350,600))
+    for x,h in ((-172,96),(-86,208),(0,292),(86,176),(172,96)): i.sheet(capsule(512+x,572,56,h),'#ffffff','#dcfff9',span=(420,720),shade=.18,line=0,glow=0)
     return i
 def ambiance():
-    # The sun going down behind the hills.
-    i=Tile('#2c1754','#150b2e'); r='#ffc9e6'
-    sun,far,near=circle(610,430,232),ellipse(250,1010,640,460),ellipse(860,1130,700,440)
-    i.light(sun,'#ff6a4a',90,.45)
-    i.sheet(sun,'#ffc46a','#ff5f5a','#fff0d0',span=(198,662))
-    i.sheet(far,'#7a2fb4','#3a1670','#e4b0ff',span=(550,1024)); i.lens(sun,far,'#ff9ab4','#f060b0','#ffe0ea',span=(560,670))
-    i.sheet(near,'#3f36c0','#1d1866','#b4b4ff',span=(690,1024)); i.lens(far,near,'#8a5cf4','#4a34b8','#d8ccff',span=(690,1024))
+    # The moon going down in the sea.
+    i=Tile('#26206b','#0f0b33'); r='#d6ccff'
+    moon=path('M610 146A268 268 0 1 0 800 494A222 222 0 0 1 610 146Z')
+    far=path('M-64 640C120 520 260 520 440 606S800 720 1088 560V1088H-64Z')
+    near=path('M-64 800C160 850 300 800 470 744S860 690 1088 790V1088H-64Z')
+    i.light(moon,'#ffd9a0',70,.35)
+    i.sheet(moon,'#fff6dc','#ffc98a','#fff',span=(146,680),soften=14)
+    i.sheet(far,'#6a5cf0','#3d2fb0',r,span=(550,1024)); i.lens(moon,far,'#c9b4ff','#9a86f8','#fff',span=(550,680))
+    i.sheet(near,'#4036b8','#1c1666',r,span=(720,1024))
     return i
 def timer():
-    # A stopwatch, the time left covering part of its face.
-    i=Tile(*INK); r='#ffd59a'
-    crown,face,left=box(512,186,176,220,56),circle(512,574,350),sector(512,574,268,240)
-    i.sheet(crown,'#ff8a1a','#c44a06','#ffe2b0',span=(76,296))
-    i.sheet(turned(box(512,170,104,110,34),40,512,574),'#ff8a1a','#c44a06','#ffe2b0',span=(200,330))
-    i.sheet(face,'#4a2c0a','#241403',r); i.lens(crown,face,'#ffb85a','#f07a1c','#fff0d0',span=(224,296))
-    i.sheet(left,'#ffb02e','#f2550a','#ffe9c4',span=(306,842),shade=.35)
-    i.sheet(turned(capsule(512,470,44,252),240,512,574),'#ffffff','#ffe0b8',shade=.4,line=.4); i.sheet(circle(512,574,48),'#ffffff','#ffe0b8',shade=0,line=0)
+    # An hourglass.
+    i=Tile('#3b2008','#170b02'); r='#ffe0b0'
+    glass=path('M300 214H724C724 404 556 440 556 512S724 620 724 810H300C300 620 468 584 468 512S300 404 300 214Z')
+    i.sheet(glass,'#8a4d12','#5c2f08',r,span=(214,810))
+    i.lens(box(512,430,600,160,0),glass,'#ffd873','#ffb23a','#fff4d6',span=(350,510))
+    i.sheet(box(512,608,26,204,0),'#ffb23a','#ffb23a',shade=0,line=0,glow=0,lit=(0,0))
+    i.lens(ellipse(512,860,260,200),glass,'#ffd873','#ff9417','#fff4d6',span=(660,810))
+    for y in (196,828): i.sheet(capsule(512,y,540,92),'#ffffff','#ffcf98',span=(y-46,y+46),shade=.4)
     return i
 def alarm():
-    # Two bells, seen through the face.
-    i=Tile(*INK); r='#ff9cc4'
-    face=circle(512,572,340); bells=[circle(x,304,176) for x in (276,748)]
-    for b in bells: i.sheet(b,'#ff2d78','#b30d4a','#ffc0d6',span=(128,480))
-    i.sheet(face,'#5a1236','#30081c',r)
-    for b in bells: i.lens(b,face,'#ff5f9c','#d11f64','#ffd0e2',span=(230,480))
-    for hand in (capsule(512,480,60,244),turned(capsule(512,496,60,212),124,512,572)): i.sheet(hand,'#ffffff','#ffc6dc','#fff',span=(360,720),shade=.3,line=0,glow=0)
+    # A clock with two bells.
+    i=Tile('#40102a','#190510')
+    face=circle(512,560,292)
+    bells=[turned(path('M362 300A150 150 0 0 1 662 300Z'),a,512,560) for a in (-41,41)]
+    for a in (-1,1): i.sheet(turned(capsule(512,872,68,130),a*33,512,560),'#ff4f91','#c51257','#ffd0e0',span=(760,880),shade=.3)
+    for b in bells: i.sheet(b,'#ff5c9a','#d0145c','#ffd0e0',span=(170,400))
+    i.sheet(face,'#ffffff','#ffb6cf',span=(268,852))
+    hand='#c8135a'
+    i.sheet(path('M512 414V560L616 632').replace('/>',f' fill="none" stroke="{hand}" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>'),hand,hand,shade=0,line=0,glow=0,lit=(0,0))
     return i
 def lights():
-    # A bulb, its light reaching down into the cap.
-    i=Tile(*INK); r='#ffe6a0'
-    glass,neck,foot=circle(512,418,300),box(512,730,268,250,70),capsule(512,866,190,92)
-    i.light(glass,'#ffa41a',80,.4)
-    i.sheet(foot,'#5c5c62','#2e2e32')
-    i.sheet(neck,'#77777e','#3c3c42'); i.lens(foot,neck,'#a4a4ac','#77777e')
-    i.sheet(glass,'#ffcf3a','#f59a00',r,span=(118,718),shade=0); i.lens(neck,glass,'#fff6d0','#ffe08a','#fff',span=(600,718))
+    # A table lamp, lit.
+    i=Tile('#3a2a08','#160f02')
+    shade=rounded([(368,172),(656,172),(826,580),(198,580)],74); stem,base=capsule(512,650,60,400),capsule(512,836,372,88)
+    i.light(ellipse(512,640,300,120),'#ffb52e',70,.55)
+    i.sheet(stem,'#ffb52e','#b86a00','#ffe9b8',span=(560,850)); i.sheet(base,'#ffc95a','#c47a08','#fff0cc',span=(792,880))
+    i.sheet(shade,'#fff7d6','#ffbe1f','#fff',span=(172,580)); i.lens(capsule(512,600,60,300),shade,'#ffffff','#fff0b4','#fff',span=(450,580))
     return i
 def departures():
     # The train pulls in.
-    i=Tile('#fffdf4','#f1ebda')
-    body=box(512,460,564,700,190); nose=ellipse(512,860,470,250)
-    for a in (-1,1): i.sheet(turned(capsule(512+a*150,900,52,330),-a*28,512+a*150,800),'#8a8794','#5d5a68',shade=0,line=0)
-    i.sheet(body,'#2b8dff','#0a4fd4','#a8d4ff',shade=.28,line=0); i.lens(nose,body,'#59b4ff','#1c74f0','#d6ecff',span=(610,810))
-    i.sheet(capsule(512,190,236,56),'#ffd24a','#ffb114','#fff3c4',span=(162,218),shade=.2,line=0)
-    i.sheet(box(512,390,424,268,84),'#17305e','#0a1a3a','#9cc4ff',span=(256,524),shade=.2,line=0)
-    for x in (346,678): i.sheet(circle(x,694,54),'#ffffff','#fff0b8',span=(640,748),shade=.25,line=0)
+    i=Tile('#0c2350','#040d22')
+    body=box(512,460,520,620,180)
+    for a in (-1,1): i.sheet(path(f'M{512+a*130} 700L{512+a*190} 700L{512+a*350} 1060L{512+a*270} 1060Z'),'#6d86b8','#33456e',span=(760,1024),shade=0)
+    i.sheet(body,'#5fb0ff','#0b50e0','#d4e9ff',span=(150,770),shade=.6)
+    i.sheet(box(512,356,372,236,94),'#ffffff','#bcd8ff',span=(238,474),shade=.3,line=0)
+    for x in (384,640): i.sheet(circle(x,634,48),'#ffffff','#d6e7ff',span=(586,682),shade=.25,line=0)
     return i
 def assistant():
     # A voice, as light.
-    i=Tile(*INK)
-    bars=[capsule(x,512,212,h) for x,h in ((198,280),(355,500),(512,760),(669,560),(826,300))]
-    color=(('#0fa3b8','#08707f','#a0f4ff'),('#1a62d8','#0d3f98','#a8ccff'),('#6a22cc','#421088','#d8b8ff'),('#c41a86','#820c56','#ffb0e0'),('#e0521a','#98300a','#ffd0b0'))
-    mix=(('#28c8ff','#1592dc','#d8f6ff'),('#7a70ff','#4c3fe0','#dcd8ff'),('#ee44e8','#b01cb4','#ffd4fc'),('#ff5f7c','#e02c52','#ffd8dc'))
+    i=Tile('#241350','#0c0620')
+    bars=[capsule(x,512,190,h) for x,h in ((232,250),(372,450),(512,680),(652,500),(792,270))]
+    color=(('#22d3ee','#0a93b8','#d0faff'),('#3f8cff','#1a52d8','#d0e2ff'),('#9a4dff','#5a1fd0','#e8d4ff'),('#ff45b5','#c4167e','#ffd4ee'),('#ff8a3d','#e04c12','#ffe2cc'))
+    mix=(('#8ff0ff','#4cc4f4','#fff'),('#b0a8ff','#7c6cf4','#fff'),('#ff9af0','#e254cc','#fff'),('#ffb09a','#ff6a6a','#fff'))
     for k,(bar,c) in enumerate(zip(bars,color)):
-        i.sheet(bar,*c)
-        if k: i.lens(bars[k-1],bar,*mix[k-1])
+        i.sheet(bar,*c,span=(170,854),shade=.35)
+        if k: i.lens(bars[k-1],bar,*mix[k-1],span=(280,740))
     return i
 def settings():
-    i=Tile(*INK)
+    i=Tile('#3a3a42','#17171b')
     at=lambda a,r: (512+r*sin(a),512-r*cos(a))
-    cog=[at(radians(t*22.5+a),r) for t in range(16) for a,r in ((-7.4,338),(-4.8,408),(4.8,408),(7.4,338))]
+    cog=[at(radians(t*22.5+a),r) for t in range(16) for a,r in ((-7.6,318),(-5,384),(5,384),(7.6,318))]
     d='M'+'L'.join('%.1f %.1f'%p for p in cog)+'Z'
     # Three windows, the spokes between them as wide at the rim as at the hub.
     for k in range(3):
-        a,b=2*pi*k/3,2*pi*(k+1)/3; o,n=40/258,40/112
-        d+='M%.1f %.1fA258 258 0 0 1 %.1f %.1fL%.1f %.1fA112 112 0 0 0 %.1f %.1fZ'%(*at(a+o,258),*at(b-o,258),*at(b-n,112),*at(a+n,112))
-    i.sheet(path(d),'#e4e4e8','#4c4c52',span=(104,920),soften=12)
+        a,b=2*pi*k/3,2*pi*(k+1)/3; o,n=38/240,38/108
+        d+='M%.1f %.1fA240 240 0 0 1 %.1f %.1fL%.1f %.1fA108 108 0 0 0 %.1f %.1fZ'%(*at(a+o,240),*at(b-o,240),*at(b-n,108),*at(a+n,108))
+    i.sheet(path(d),'#ffffff','#85858e',span=(128,896),soften=12)
     i.sheet(circle(512,512,62),'#1a1a1d','#0e0e10',shade=0,line=0,lit=(.1,.6))
     return i
 APPS=(radio,sonos,spotify,podcasts,ambiance,timer,alarm,lights,departures,assistant,settings)
