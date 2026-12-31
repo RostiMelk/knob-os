@@ -32,8 +32,20 @@ pub enum Action {
     Lamp(u8, Dim),
     /// Remember these.
     Prefer(Preferences),
-    /// Install the newer version.
+    /// Someone looks at the settings. If there's a newer version, say so in
+    /// `Event::Latest`.
+    Newest,
+    /// Install it.
     Update,
+}
+
+/// Why an update didn't work out. The version they had still runs.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Setback {
+    /// It didn't get here whole.
+    Lost,
+    /// It started, but not well, and the one before came back.
+    Undone,
 }
 
 /// For whichever installed module plays streams.
@@ -159,9 +171,11 @@ pub enum Event<'a> {
     Power(Power),
     /// What was remembered.
     Preferences(Preferences),
-    UpdateReady(&'a str),
+    /// The latest version there is, and what it brings. It may be this one.
+    Latest { version: &'a str, notes: &'a [&'a str] },
     /// Percent written.
     Updating(u8),
+    NotUpdated(Setback),
     /// What's around. The order stays while someone is looking; new ones come
     /// last.
     Networks(&'a [Network<'a>]),

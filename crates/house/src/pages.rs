@@ -21,10 +21,16 @@ const HEAD: &str = include_str!("../baked/head.html");
 
 /// What pages need besides, packed, and what it is. It has another address
 /// whenever it changes, so phones can keep it.
-const FILES: [(&str, &str, &[u8]); 2] = [
+const FILES: [(&str, &str, &[u8]); 5] = [
     ("/style.css", "text/css", include_bytes!("../baked/style.css.gz")),
     ("/photo.js", "text/javascript", include_bytes!("../baked/photo.js.gz")),
+    ("/icon.png", "image/png", include_bytes!("../baked/icon.png.gz")),
+    ("/app.json", "application/manifest+json", include_bytes!("../baked/app.json.gz")),
+    (START, "text/html; charset=utf-8", include_bytes!("../baked/start.html.gz")),
 ];
+/// What opens from a phone's home screen. Phones keep it, so that it can say
+/// that the knob is out of reach, and otherwise it leads to My Knob.
+pub const START: &str = "/start";
 
 /// Browsers say a lot about themselves.
 const MOST: usize = 4096;
@@ -120,7 +126,11 @@ impl Reply {
         // Without one it's until the connection closes. Speakers take that for a
         // WAV, though not for an MP3.
         let length = if length == UNKNOWN { String::new() } else { format!("Content-Length: {length}\r\n") };
-        let keep = if matches!(self, Reply::Icon(_) | Reply::File(..)) { "max-age=604800" } else { "no-store" };
+        let keep = match self {
+            Reply::File(..) => "max-age=31536000, immutable",
+            Reply::Icon(_) => "max-age=604800",
+            _ => "no-store",
+        };
         format!(
             "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{length}{to}Cache-Control: {keep}\r\nConnection: close\r\n\r\n"
         )

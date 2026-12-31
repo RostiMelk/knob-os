@@ -54,6 +54,7 @@ esp_hal::assign_resources! {
         },
         system: System<'d> {
             timer: SYSTIMER,
+            watch: RTC_TIMER,
         },
         battery: Battery<'d> {
             adc: ADC1,
@@ -87,4 +88,12 @@ pub fn on_second_core(cores: CPU_CTRL<'static>, run: impl FnOnce() + Send + 'sta
     let running = CpuControl::new(cores).start_app_core(stack, run);
     // Dropping it would stop the core.
     core::mem::forget(running);
+}
+
+/// After a crash, once it has said why.
+#[unsafe(no_mangle)]
+extern "Rust" fn custom_halt() -> ! {
+    // The cable takes a moment.
+    esp_hal::delay::Delay::new().delay_millis(100);
+    esp_hal::system::software_reset()
 }

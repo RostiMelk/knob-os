@@ -6,8 +6,8 @@ description = "knob-os on the real thing: a Waveshare ESP32-S3-Knob-Touch-LCD-1.
 
 [dependencies]
 critical-section = "1"
-esp-backtrace = { version = "0.21", features = ["esp32s3", "panic-handler", "println"] }
-esp-bootloader-esp-idf = { version = "0.7", features = ["esp32s3"] }
+esp-backtrace = { version = "0.21", features = ["esp32s3", "panic-handler", "println", "custom-halt"] }
+esp-bootloader-esp-idf = { version = "0.7", features = ["esp32s3", "unstable-hal"] }
 esp-hal = { version = "1.3", features = ["esp32s3", "unstable"] }
 esp-println = { version = "0.19", features = ["esp32s3", "log-04"] }
 embassy-executor = "0.10"

@@ -69,7 +69,7 @@ impl Chosen {
 /// How `esp_nvs` gets at the flash. The chip only copies whole words to and
 /// from its own memory.
 #[derive(Clone)]
-pub struct Chip(Rc<RefCell<Flash<'static, Blocking>>>);
+pub struct Chip(pub Rc<RefCell<Flash<'static, Blocking>>>);
 
 #[derive(Debug)]
 pub struct Refused;
@@ -104,7 +104,7 @@ impl ReadNorFlash for Chip {
     }
 }
 
-/// Where it may write.
+/// Where the settings and the photo may be written.
 fn ours(from: u32, to: u32) -> bool {
     from as usize >= OURS.0 || from >= PHOTO && to <= PHOTO + PHOTO_ROOM
 }
@@ -161,7 +161,7 @@ fn stations(chip: &mut Chip) -> &'static [Station] {
 /// it has to clean up. So it's for things that rarely change.
 pub struct Store {
     settings: Option<RefCell<Nvs<Chip>>>,
-    chip: Option<Chip>,
+    pub chip: Option<Chip>,
 }
 
 impl Store {

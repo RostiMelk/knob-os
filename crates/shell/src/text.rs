@@ -20,6 +20,21 @@ impl<const N: usize> Str<N> {
         out
     }
 
+    /// The words that fit, and an ellipsis if that isn't all of them.
+    pub fn cut(s: &str) -> Str<N> {
+        if s.len() <= N {
+            return Str::from(s);
+        }
+        let mut n = N - "…".len();
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        let words = &s[..n];
+        let mut out = Str::from(words.rsplit_once(' ').map_or(words, |(all, _)| all));
+        out.push("…");
+        out
+    }
+
     pub fn as_str(&self) -> &str {
         // Only `push` writes, and it copies whole characters.
         unsafe { core::str::from_utf8_unchecked(&self.bytes[..self.len as usize]) }
@@ -115,6 +130,23 @@ fn legible(font: &Font, text: &str) -> Option<Str<96>> {
         }
     }
     (!out.as_str().trim_end().is_empty()).then_some(out)
+}
+
+/// Broken at spaces into lines of up to `width` px.
+pub fn wrap<'a>(font: Font, text: &'a str, width: i32) -> impl Iterator<Item = &'a str> {
+    let mut rest = text;
+    core::iter::from_fn(move || {
+        let mut end = 0;
+        for at in rest.match_indices(' ').map(|(at, _)| at).chain([rest.len()]) {
+            if end > 0 && font.measure(&rest[..at]) > width {
+                break;
+            }
+            end = at;
+        }
+        let (line, more) = rest.split_at(end);
+        rest = more.trim_start();
+        (!line.is_empty()).then_some(line)
+    })
 }
 
 /// Cut to `width` px with an ellipsis if it's longer.

@@ -1,4 +1,8 @@
 <title>My Knob</title>
+<link rel="apple-touch-icon" href="{icon.png}">
+<link rel="manifest" href="{app.json}">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Knob">
 <style>
 ::view-transition-old(root){animation-name:off;z-index:1;box-shadow:0 0 32px #0003}
 ::view-transition-new(root){animation-name:back;box-shadow:none}
@@ -17,6 +21,20 @@ i::before{content:"";position:absolute;inset:0;background:#fff;-webkit-mask:var(
 .row>span:not(.now){flex:1 0 auto}
 .device .row>span{flex:1 1 0!important}
 a.row::after{content:"";flex:none;width:8px;height:8px;margin:0 3px 0 -4px;border:solid var(--quiet);border-width:2px 2px 0 0;rotate:45deg;opacity:.6}
+.keep .row{padding:0;gap:0}
+.keep button{display:flex;align-items:center;gap:14px;flex:1;min-width:0;min-height:64px;margin:0;padding:6px 0 6px 16px;border-radius:0;color:var(--text);text-align:left}
+.keep button span{flex:1;min-width:0}
+.keep button+button{flex:none;width:52px;padding:0;background:{icon:x} center/18px no-repeat}
+dialog{width:min(420px,100% - 32px);margin:auto auto max(16px,env(safe-area-inset-bottom));padding:24px;border:0;border-radius:32px;background:var(--fill);color:var(--text)}
+dialog:focus{outline:0}
+dialog::backdrop{background:#0006}
+dialog>h2{font-size:22px}
+dialog ol{margin-top:20px}
+dialog ol>li::before{background:var(--ground)}
+dialog h2 i{display:inline-block;width:24px;height:24px;vertical-align:-5px;background:none}
+dialog h2 i::before{background:var(--tint)}
+@supports not (-webkit-touch-callout:none){.apple{display:none}}
+@supports (-webkit-touch-callout:none){.other{display:none}}
 select{appearance:none;flex:0 1 auto;min-width:0;max-width:60%;min-height:44px;margin-right:-6px;padding:0 24px 0 8px;border:0;border-radius:12px;background:var(--both) right 4px center/16px no-repeat;color:var(--quiet);font:inherit;text-align:right;text-align-last:right;text-overflow:ellipsis;cursor:pointer}
 input[type=range]{appearance:none;flex:1;min-width:0;min-height:44px;padding:0;background:none;box-shadow:none;cursor:pointer}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:9px;background:linear-gradient(90deg,var(--tint) var(--at),var(--line) 0)}
@@ -27,7 +45,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radiu
 </style>
 <main>
 <h1>My Knob</h1>
-<ul class="rows device"><li><div class="row"><div class="knob wifi"></div><span>{wifi}<small>knob-os {version}</small></span></div></li></ul>
+<ul class="rows device"><li><a class="row" href="/software"><div class="knob wifi"></div><span>{wifi}<small>{software}</small></span></a></li></ul>
+<ul class="rows keep" hidden><li><div class="row"><button><i style="--on:#2f60e6;--it:{icon:smartphone}"></i><span>Add to home screen<small>Opens without a code</small></span></button><button aria-label="Not now"></button></div></li></ul>
 <ul class="rows">
 <li><label class="row"><i style="--on:light-dark(#1d1d20,#4a4a50);--it:{icon:clock}"></i><span>Clock</span><select name="watch">{watches}</select></label></li>
 <li><a class="row" href="/photo"><i style="--on:#c2548b;--it:{icon:image}"></i><span>Photo</span><span class="now">{photo}</span></a></li>
@@ -42,6 +61,12 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radiu
 <li><a class="row" href="/place"><i style="--on:#2f6fdb;--it:{icon:map-pin}"></i><span>Location</span><span class="now">{place}</span></a></li>
 </ul>
 <ul class="rows" {apps}>{owned}</ul>
+<dialog aria-labelledby="add" tabindex="-1" autofocus>
+<h2 id="add">Add to home screen</h2>
+<ol class="apple"><li><h2>Tap Share <i style="--it:{icon:share}"></i></h2><p>If you don’t see it, it’s behind the button with three dots.</p></li><li><h2>Choose Add to Home Screen</h2><p>It may be further down the list.</p></li></ol>
+<ol class="other"><li><h2>Open the browser’s menu</h2></li><li><h2>Choose Add to home screen</h2></li></ol>
+<form method="dialog"><button class="main">Done</button></form>
+</dialog>
 <p class="toast" role="alert" hidden>That didn’t reach the knob. Is your phone on its Wi-Fi?</p>
 </main>
 <script>
@@ -62,4 +87,27 @@ light.oninput = async () => {
 fill()
 // Something may have been set elsewhere since.
 onpageshow = (e) => { if (e.persisted) location.reload() }
+
+// On the home screen this is an app of its own.
+const [keep, steps] = ['.keep', 'dialog'].map((it) => document.querySelector(it))
+const here = (at, wait) => fetch(at + '/here', { cache: 'no-store', mode: at && 'no-cors', signal: AbortSignal.timeout(wait) })
+const done = () => { localStorage.kept = 1; keep.hidden = true }
+if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+  // What it opens with has to be there when the knob is out of reach.
+  fetch('/start', { cache: 'reload' }).catch(() => {})
+  document.onvisibilitychange = () => document.hidden || here('', 4000).then(() => location.reload(), () => location.replace('/start'))
+} else {
+  keep.hidden = !matchMedia('(pointer: coarse)').matches || localStorage.kept
+}
+const [add, not] = keep.querySelectorAll('button')
+// The knob's address can change, but its name doesn't.
+add.onclick = async () => {
+  if (location.hostname === '{name}' || !await here('http://{name}', 2500).then(() => true, () => false)) return steps.showModal()
+  location.href = 'http://{name}/#add'
+}
+not.onclick = steps.onclose = done
+if (location.hash) {
+  history.replaceState(null, '', '/')
+  steps.showModal()
+}
 </script>

@@ -360,6 +360,10 @@ impl Launcher {
         let count = count(s);
         let t = self.away();
         let others = part(t, 0.6, 1.0);
+        // Nothing of it can be seen yet.
+        if others == 0.0 {
+            return;
+        }
         let on_its_way = self.card(front, s).is_some();
         let icon = |i: i32| -> Option<Image> {
             let app = nth(s, i);

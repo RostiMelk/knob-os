@@ -9,7 +9,7 @@ use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
     Codes,
-    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Shell,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Setback, Shell,
     Show, Sky, Source, State, THUMB, TILE, Unfinished, Weather, first_song,
 };
 
@@ -462,7 +462,7 @@ impl Home {
             Action::Episodes(show) => episodes(shell, show),
             Action::Lamps => self.shine(shell),
             Action::Lamp(which, dim) => self.switch(which as usize, dim, shell),
-            Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) => {}
+            Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) | Action::Newest => {}
         }
     }
 
@@ -598,6 +598,14 @@ impl Home {
     }
 }
 
+const NOTES: [&str; 5] = [
+    "Read what\u{2019}s new before you install it, here or on your phone.",
+    "My Knob can live on your phone\u{2019}s home screen.",
+    "A new game for the ring: Slip.",
+    "One code leads to all of the settings on your phone.",
+    "Timers and alarms can be heard when speakers play as a group.",
+];
+
 impl Host for Home {
     fn tick(&mut self, shell: &mut Shell, now: u32) -> bool {
         if !self.started {
@@ -608,7 +616,7 @@ impl Host for Home {
                     shell.event(Event::Power(Power::Battery(76)));
                     shell.event(Event::Rooms(&ROOMS, 1));
                     shell.event(Event::Home(Some(0)));
-                    shell.event(Event::UpdateReady("0.2.0"));
+                    shell.event(Event::Latest { version: "1.0.0", notes: &NOTES });
                     shell.event(Event::Time(time(13, 9, 36, 1, 30)));
                     shell.event(Event::Weather(Some(MILD)));
                 }
@@ -617,7 +625,7 @@ impl Host for Home {
                     shell.event(Event::Power(Power::Battery(8)));
                     shell.event(Event::Rooms(&MANY_ROOMS, 0b111111));
                     shell.event(Event::Home(Some(2)));
-                    shell.event(Event::UpdateReady("10.20.30-beta.4"));
+                    shell.event(Event::Latest { version: "10.20.300", notes: &NOTES });
                     shell.event(Event::Time(time(22, 47, 5, 2, 28)));
                     shell.event(Event::Weather(Some(HARSH)));
                 }
@@ -674,7 +682,12 @@ impl Host for Home {
         self.step(shell, now);
         if let Some(t) = self.update_since {
             let percent = ((now - t) / 60).min(100) as u8;
-            shell.event(Event::Updating(percent));
+            if matches!(self.data, Data::Crowded) && percent > 30 {
+                self.update_since = None;
+                shell.event(Event::NotUpdated(Setback::Lost));
+            } else {
+                shell.event(Event::Updating(percent));
+            }
         }
         self.listening_since.is_some() || self.thinking_since.is_some() || self.loading_until.is_some()
             || self.update_since.is_some() || self.setup.is_some()

@@ -100,6 +100,8 @@ pub struct Rows {
     top: i32,
     /// How many are on screen; the rest scrolls.
     fits: usize,
+    /// From one to the next.
+    apart: i32,
 }
 
 const ROW: i32 = 58;
@@ -107,7 +109,13 @@ const WIDE: i32 = 268;
 
 impl Rows {
     pub const fn new(top: i32, fits: usize) -> Rows {
-        Rows { cursor: Spring::new(0.0, 40.0), top, fits }
+        Rows { cursor: Spring::new(0.0, 40.0), top, fits, apart: ROW }
+    }
+
+    /// For something to read, a line each. Nothing is on the cursor then, so
+    /// it starts in the middle: see `read`.
+    pub const fn lines(top: i32, fits: usize, apart: i32) -> Rows {
+        Rows { cursor: Spring::new((fits / 2) as f32, 40.0), top, fits, apart }
     }
 
     pub fn at(&self) -> usize {
@@ -128,6 +136,16 @@ impl Rows {
         }
     }
 
+    /// Every detent moves the lines.
+    pub fn read(&mut self, by: i32, count: usize, s: &mut Services) {
+        let first = self.fits / 2;
+        let to = (self.cursor.to as i32 + by * 2).clamp(first as i32, (first + count.saturating_sub(self.fits)) as i32) as f32;
+        if to != self.cursor.to {
+            self.cursor.to = to;
+            s.act(Haptic::Tick);
+        }
+    }
+
     pub fn tick(&mut self, by: Step) -> bool {
         self.cursor.step(by)
     }
@@ -141,7 +159,7 @@ impl Rows {
     /// the end of the list it's on its way to something else.
     pub fn gives(&self, y: i32, dy: i32, count: usize) -> bool {
         let most = count.saturating_sub(self.fits) as f32;
-        let on = (0..self.fits as i32 * ROW).contains(&(y - self.top + ROW / 2));
+        let on = (0..self.fits as i32 * self.apart).contains(&(y - self.top + self.apart / 2));
         on && if dy < 0 { self.scroll(count) < most } else { self.scroll(count) > 0.0 }
     }
 
@@ -149,16 +167,16 @@ impl Rows {
     /// far past the top of the list it has pulled.
     pub fn drag(&mut self, from: f32, dy: i32, count: usize) -> i32 {
         let most = count.saturating_sub(self.fits) as f32;
-        let scroll = from - dy as f32 / ROW as f32;
+        let scroll = from - dy as f32 / self.apart as f32;
         if most > 0.0 && self.scroll(count) != scroll.clamp(0.0, most) {
             self.cursor.jump(scroll.clamp(0.0, most) + (self.fits / 2) as f32);
         }
-        (-scroll * ROW as f32).max(0.0) as i32
+        (-scroll * self.apart as f32).max(0.0) as i32
     }
 
     /// The finger let go, moving at `speed` px per second.
     pub fn drop(&mut self, speed: f32, count: usize) {
-        let to = self.cursor.at - coast(speed) / ROW as f32;
+        let to = self.cursor.at - coast(speed) / self.apart as f32;
         self.cursor.to = floor(to.clamp(0.0, count.max(1) as f32 - 1.0) + 0.5) as f32;
     }
 
@@ -168,7 +186,7 @@ impl Rows {
     }
 
     pub fn tap(&mut self, y: i32, count: usize) -> Option<usize> {
-        let slot = (y - self.top + ROW / 2).div_euclid(ROW);
+        let slot = (y - self.top + self.apart / 2).div_euclid(self.apart);
         (0..self.fits.min(count) as i32).contains(&slot).then(|| {
             self.cursor.to = (slot as f32 + self.scroll(count) + 0.5) as i32 as f32;
             self.at()
@@ -176,6 +194,11 @@ impl Rows {
     }
 
     pub fn draw<'a>(&self, l: &mut List, count: usize, row: impl Fn(usize) -> Row<'a>) {
+        self.each(l, count, |l, i, y| draw_row(l, y, 1.0 - (i as f32 - self.cursor.at).abs().min(1.0), &row(i)));
+    }
+
+    /// Has each one drawn that's on screen, `y` being its middle.
+    pub fn each(&self, l: &mut List, count: usize, mut draw: impl FnMut(&mut List, usize, i32)) {
         let scroll = self.scroll(count);
         // At the edge, how much of the list this is. It can't slide along.
         if count > self.fits && l.offset.1 == 0 {
@@ -206,11 +229,10 @@ impl Rows {
             if seen <= 0.03 {
                 continue;
             }
-            let lit = 1.0 - (i as f32 - self.cursor.at).abs().min(1.0);
-            let y = self.top + (slot * ROW as f32) as i32;
+            let y = self.top + (slot * self.apart as f32) as i32;
             let before = l.alpha;
             l.alpha = (before as f32 * seen) as u8;
-            draw_row(l, y, lit, &row(i));
+            draw(l, i, y);
             l.alpha = before;
         }
     }

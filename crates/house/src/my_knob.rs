@@ -16,6 +16,7 @@ use crate::lights::{self, Door};
 use crate::link::{Change, Set, change, how_it_is_set, tell};
 use crate::net::{Net, Whereabouts};
 use crate::pages::{Reply, Request, html, page};
+use crate::update;
 use crate::photo::{self, Studio};
 use crate::place::{self, Town};
 use crate::qr;
@@ -28,6 +29,8 @@ pub const PAGE: &str = "/";
 pub struct MyKnob<'a> {
     /// Nobody has to set up what they didn't choose.
     pub modules: Modules,
+    /// The knob's on this network, which stays when its address changes.
+    pub name: &'a str,
     pub spotify: &'a Desk,
     pub stops: &'a Board,
     pub lights: &'a Door,
@@ -35,6 +38,8 @@ pub struct MyKnob<'a> {
     pub place: &'a Town,
 }
 
+/// Asked by phones to see if they can reach the knob.
+const HERE: &str = "/here";
 /// What's drawn for an app, by its id.
 const ICON: &str = "/icon/";
 
@@ -47,6 +52,9 @@ impl MyKnob<'_> {
                 Some(what) if change(what) => Reply::Json("{}".into()),
                 _ => Reply::Bad("The knob can\u{2019}t do that.".into()),
             },
+            // It is.
+            ("GET", HERE) => Reply::Json("{}".into()),
+            (_, update::PAGE) => update::answer(ask),
             (_, departures::PAGE) => self.stops.answer(ask),
             (_, lights::PAGE) => self.lights.answer(ask),
             (_, photo::PAGE) => self.photo.answer(ask),
@@ -78,7 +86,7 @@ impl MyKnob<'_> {
     }
 
     fn page(&self) -> Cow<'static, str> {
-        let Set { preferences: now, rooms, home, wifi } = how_it_is_set();
+        let Set { preferences: now, rooms, home, wifi, latest } = how_it_is_set();
         let options = |all: &mut dyn Iterator<Item = (String, String, bool)>| -> String {
             all.map(|(value, name, chosen)| format!("<option value=\"{value}\"{}>{}</option>", if chosen { " selected" } else { "" }, html(&name))).collect()
         };
@@ -114,12 +122,17 @@ impl MyKnob<'_> {
         })
         .collect();
 
+        let software = match latest {
+            Some(latest) if latest.version != shell::VERSION => format!("Version {} is ready", latest.version),
+            _ => format!("Version {}", shell::VERSION),
+        };
         let hidden = |yes| if yes { "hidden" } else { "" };
         // What people typed comes last, so nothing in it is taken for a place to
         // fill in.
         page(
             &include_str!("../baked/my-knob.html")
-                .replace("{version}", shell::VERSION)
+                .replace("{name}", self.name)
+                .replace("{software}", &software)
                 .replace("{watches}", &watches)
                 .replace("{rests}", &rests)
                 .replace("{light}", &now.light.to_string())

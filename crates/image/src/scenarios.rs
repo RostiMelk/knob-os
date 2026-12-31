@@ -300,6 +300,21 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
+        name: "update", app: Settings, ms: 3400, from: 300, shots: &[600, 1400, 3300],
+        input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (700, down(180, 218)), (760, Up), (1500, down(232, 246)), (1560, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "update-notes", app: Settings, ms: 3400, from: 300, shots: &[1300, 2100, 3300],
+        input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (700, down(180, 218)), (760, Up), (1500, down(180, 186)), (1560, Up), (2200, SPIN), (2400, SPIN), (2600, SPIN)],
+        ..BASE
+    },
+    Scenario {
+        name: "update-lost", data: Data::Crowded, app: Settings, ms: 4400, from: 300, shots: &[1400, 4300],
+        input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (700, down(180, 218)), (760, Up), (1500, down(232, 246)), (1560, Up)],
+        ..BASE
+    },
+    Scenario {
         name: "settings-light", app: Settings, ms: 3600, from: 300, shots: &[1200, 3500],
         input: &[(400, down(180, 276)), (460, Up), (900, LEFT), (960, LEFT), (1020, LEFT), (1500, PRESS), (1560, Up), (2000, SPIN)],
         ..BASE

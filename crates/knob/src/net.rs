@@ -1,11 +1,15 @@
 //! Wi-Fi, and everything that needs it.
 
+use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::vec;
+use core::net::SocketAddrV4;
 
 use embassy_executor::Spawner;
 use embassy_futures::join;
 use embassy_futures::select::{Either, Either3, select, select3};
-use embassy_net::{Config as NetConfig, Runner, Stack, StackResources};
+use embassy_net::udp::{PacketMetadata, UdpSocket};
+use embassy_net::{Config as NetConfig, IpAddress, IpEndpoint, Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::{Rng, Trng, TrngSource};
@@ -18,17 +22,19 @@ use house::lights::Door;
 use house::my_knob::MyKnob;
 use house::link::{News, sought, tell};
 use house::memory::networks;
+use house::name;
 use house::photo::Studio;
 use house::place::Town;
 use house::sounds::SHELF;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
 use shell::{Modules, Seek, Station};
-use static_cell::{ConstStaticCell, StaticCell};
+use static_cell::StaticCell;
 
 use crate::ears::Ears;
 use crate::power::{self, Gauge};
 use crate::setup::{End, choose};
+use crate::spare::Other;
 use crate::store::Store;
 use crate::web::{Line, Web, roots};
 use crate::wifi::{Wifi, bars, join, stations};
@@ -37,13 +43,19 @@ use crate::wifi::{Wifi, bars, join, stations};
 static STUDIO: Studio = Studio::new();
 static TOWN: Town = Town::new();
 
-/// And one to get an address, one to look up others, and one for the lamps.
-const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 3;
+/// And one to get an address, one to look up others, one to be looked up and
+/// one for the lamps.
+const SOCKETS: usize = house::CONNECTIONS + crate::serve::AT_ONCE + 4;
 
-pub fn run(wifi: WIFI<'static>, store: Store, modules: Modules, stations: &'static [Station], gauge: Gauge, ears: Ears) -> ! {
+/// 11 KB, which is a lot on the chip. On its own, so that it doesn't take that
+/// much of the stack of something that stays.
+#[inline(never)]
+fn resources() -> &'static mut StackResources<SOCKETS> {
+    Box::leak(Box::new(StackResources::new()))
+}
+
+pub fn run(wifi: WIFI<'static>, store: Store, other: Other, modules: Modules, stations: &'static [Station], gauge: Gauge, ears: Ears) -> ! {
     static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
-    // 10 KB that must never pass through this function's stack, which stays.
-    static RESOURCES: ConstStaticCell<StackResources<SOCKETS>> = ConstStaticCell::new(StackResources::new());
 
     // Half of the default buffers: what we stream is a song's cover, not video.
     let config = ControllerConfig::default()
@@ -64,10 +76,12 @@ pub fn run(wifi: WIFI<'static>, store: Store, modules: Modules, stations: &'stat
     static STORE: StaticCell<Store> = StaticCell::new();
     let tls = TLS.init(Tls::new(RANDOM.init(Trng::try_new().unwrap())).unwrap());
     let store = STORE.init(store);
+    static OTHER: StaticCell<Other> = StaticCell::new();
+    let other = OTHER.init(other);
     let random = Rng::new();
     let seed = (random.random() as u64) << 32 | random.random() as u64;
     let (stack, runner) =
-        embassy_net::new(Interface::station(), NetConfig::dhcpv4(Default::default()), RESOURCES.take(), seed);
+        embassy_net::new(Interface::station(), NetConfig::dhcpv4(Default::default()), resources(), seed);
     EXECUTOR.init(esp_rtos::embassy::Executor::new()).run(|spawner: Spawner| {
         spawner.spawn(preferences(store, stations).unwrap());
         spawner.spawn(power::watch(gauge).unwrap());
@@ -80,9 +94,10 @@ pub fn run(wifi: WIFI<'static>, store: Store, modules: Modules, stations: &'stat
         spawner.spawn(playlists(web, store, &DESK).unwrap());
         spawner.spawn(departures(web, store, &BOARD).unwrap());
         spawner.spawn(lights(web, store, &DOOR).unwrap());
-        spawner.spawn(small_things(web, store).unwrap());
+        let name: &str = Box::leak(name::of(mac).into_boxed_str());
+        spawner.spawn(small_things(web, store, other, name).unwrap());
         spawner.spawn(assistant(web, store, ears, Others { desk: &DESK, board: &BOARD, town: &TOWN }).unwrap());
-        crate::serve::start(spawner, stack, MyKnob { modules, spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO, place: &TOWN });
+        crate::serve::start(spawner, stack, MyKnob { modules, name, spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO, place: &TOWN });
     })
 }
 
@@ -127,8 +142,41 @@ async fn lights(web: Web, store: &'static Store, door: &'static Door) {
 
 /// None has much to do, and a task of its own takes from the stack.
 #[embassy_executor::task]
-async fn small_things(web: Web, store: &'static Store) {
-    boxed(|| async move { join::join3(house::photo::run(store, &STUDIO), house::sounds::run(&web, &SHELF), house::my_knob::run(&web)).await.0 }).await
+async fn small_things(web: Web, store: &'static Store, other: &'static Other, name: &'static str) {
+    let all = || async move {
+        let updates = house::update::run(&web, store, other);
+        let pages = join::join(house::my_knob::run(&web), called(web.stack, name));
+        join::join4(house::photo::run(store, &STUDIO), house::sounds::run(&web, &SHELF), pages, updates).await.0
+    };
+    boxed(all).await
+}
+
+/// Answers to its name, on every network it gets on.
+async fn called(stack: Stack<'static>, name: &str) -> ! {
+    let (mut rx, mut tx) = (vec![0; 2048], vec![0; 512]);
+    let (mut rx_about, mut tx_about) = ([PacketMetadata::EMPTY; 8], [PacketMetadata::EMPTY; 2]);
+    let mut socket = UdpSocket::new(stack, &mut rx_about, &mut rx, &mut tx_about, &mut tx);
+    socket.bind(name::EVERYONE.port()).unwrap();
+    let mut asked = vec![0; 1500];
+    loop {
+        stack.wait_config_up().await;
+        let Some(us) = stack.config_v4().map(|c| c.address.address()) else { continue };
+        // Joined again each time, as the network has to hear that.
+        _ = stack.leave_multicast_group(*name::EVERYONE.ip());
+        _ = stack.join_multicast_group(*name::EVERYONE.ip());
+        _ = socket.send_to(&name::tell(name, us), name::EVERYONE).await;
+        let answers = async {
+            loop {
+                if let Ok((n, from)) = socket.recv_from(&mut asked).await
+                    && let IpEndpoint { addr: IpAddress::Ipv4(at), port } = from.endpoint
+                    && let Some((answer, to)) = name::resolve(&asked[..n], SocketAddrV4::new(at, port), name, us)
+                {
+                    _ = socket.send_to(&answer, to).await;
+                }
+            }
+        };
+        select(answers, stack.wait_config_down()).await;
+    }
 }
 
 #[embassy_executor::task]

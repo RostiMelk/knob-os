@@ -15,6 +15,7 @@ use crate::host::*;
 use crate::stage::PLAIN;
 use crate::stations::Station;
 use crate::text::Str;
+use crate::VERSION;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Talk {
@@ -40,7 +41,11 @@ pub struct System {
     pub place: Str<48>,
     /// A newer version, if there is one.
     pub update: Str<16>,
+    /// What that one brings, or this one if there isn't any newer.
+    pub notes: [Str<120>; MAX_NOTES],
     pub progress: Option<u8>,
+    /// What became of the last one, if it didn't work.
+    pub setback: Option<Setback>,
     pub power: Power,
 }
 
@@ -55,6 +60,8 @@ pub enum Place {
 }
 
 const QUEUE: usize = 16;
+/// Of a version, how much of what it brings there's room for.
+pub const MAX_NOTES: usize = 8;
 
 pub struct Services {
     pub modules: Modules,
@@ -99,7 +106,7 @@ impl Services {
             alarms: Alarms::new(),
             ring: None,
             assistant: Assistant { talk: Talk::Idle, level: 0, text: Str::new(), since: 0 },
-            system: System { wifi: Str::new(), bars: 0, place: Str::new(), update: Str::new(), progress: None, power: Power::Unknown },
+            system: System { wifi: Str::new(), bars: 0, place: Str::new(), update: Str::new(), notes: [Str::new(); MAX_NOTES], progress: None, setback: None, power: Power::Unknown },
             preferences: Preferences::DEFAULT,
             clock: None,
             told_at: 0,
@@ -244,8 +251,13 @@ impl Services {
             Event::Place(name) => self.system.place = Str::from(name),
             Event::Power(power) => self.system.power = power,
             Event::Preferences(preferences) => self.preferences = preferences,
-            Event::UpdateReady(version) => self.system.update = Str::from(version),
+            Event::Latest { version, notes } => {
+                self.system.update = Str::from(if version == VERSION { "" } else { version });
+                self.system.notes = [Str::new(); MAX_NOTES];
+                self.system.notes.iter_mut().zip(notes).for_each(|(to, note)| *to = Str::cut(note));
+            }
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
+            Event::NotUpdated(setback) => (self.system.progress, self.system.setback) = (None, Some(setback)),
             Event::Time(clock) => (self.clock, self.told_at) = (Some(clock), now),
             Event::Weather(None) => self.weather = None,
             Event::Photo(photo) => (self.photo, self.trial) = (Some(photo), None),

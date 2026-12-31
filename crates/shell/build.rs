@@ -3,8 +3,28 @@
 
 use std::fmt::Write;
 use std::path::Path;
+use std::process::Command;
+
+/// The latest release's, which is a tag here. `KNOB_VERSION` is for trying what
+/// an update does.
+fn version() -> String {
+    println!("cargo::rerun-if-env-changed=KNOB_VERSION");
+    let git = |args: &[&str]| {
+        let out = Command::new("git").args(args).output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8(out.stdout).ok()?.trim().to_owned())
+    };
+    if let Some(folder) = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+        // What isn't there would count as changed every time.
+        for place in ["refs/tags", "packed-refs"].map(|p| Path::new(&folder).join(p)).iter().filter(|p| p.exists()) {
+            println!("cargo::rerun-if-changed={}", place.display());
+        }
+    }
+    let tag = || git(&["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"]);
+    std::env::var("KNOB_VERSION").ok().or_else(tag).map_or("0.0.0".into(), |v| v.trim_start_matches('v').into())
+}
 
 fn main() {
+    println!("cargo::rustc-env=KNOB_VERSION={}", version());
     let apps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps").canonicalize().unwrap();
     println!("cargo::rerun-if-changed={}", apps.display());
     let all = match manifest::load(&apps) {

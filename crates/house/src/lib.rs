@@ -19,6 +19,7 @@ pub mod lights;
 pub mod link;
 pub mod memory;
 pub mod my_knob;
+pub mod name;
 pub mod net;
 pub mod outside;
 pub mod pages;
@@ -33,6 +34,7 @@ pub mod sonos;
 pub mod sounds;
 pub mod speakers;
 pub mod spotify;
+pub mod update;
 pub mod xml;
 pub mod zone;
 
@@ -40,5 +42,6 @@ pub use memory::{Key, Memory};
 
 /// How many connections all of this can have at once: for the covers of songs
 /// and of playlists, for that of what's on, to a speaker, for the weather, for
-/// timetables, for a recording, for what's on a podcast and for the assistant.
-pub const CONNECTIONS: usize = covers::AT_ONCE + spotify::COVERS_AT_ONCE + 7;
+/// timetables, for a recording, for a newer version, for what's on a podcast
+/// and for the assistant.
+pub const CONNECTIONS: usize = covers::AT_ONCE + spotify::COVERS_AT_ONCE + 8;

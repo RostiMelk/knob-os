@@ -221,12 +221,12 @@ fn main() {
     };
     let house = root.join("crates/house/baked");
     fs::create_dir_all(&house).unwrap();
-    let packed = |name: &str, text: &str| -> String {
+    let packed = |name: &str, what: &[u8]| -> String {
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-        gz.write_all(text.as_bytes()).unwrap();
+        gz.write_all(what).unwrap();
         fs::write(house.join(format!("{name}.gz")), gz.finish().unwrap()).unwrap();
         // FNV-1a, which stays the same from one compiler to the next.
-        let hash = text.bytes().fold(0x811c9dc5_u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193));
+        let hash = what.iter().fold(0x811c9dc5_u32, |h, b| (h ^ *b as u32).wrapping_mul(0x01000193));
         format!("/{name}?{hash:08x}")
     };
     let head = |style: &str| {
@@ -239,12 +239,16 @@ fn main() {
     // This one isn't on the knob, so it brings its own.
     let callback = head(&format!("<style>\n{style}</style>")) + &read("callback.html");
     fs::write(root.join("docs/callback/index.html"), callback).unwrap();
-    fs::write(house.join("head.html"), head(&format!("<link rel=\"stylesheet\" href=\"{}\">", packed("style.css", &style)))).unwrap();
+    fs::write(house.join("head.html"), head(&format!("<link rel=\"stylesheet\" href=\"{}\">", packed("style.css", style.as_bytes())))).unwrap();
     let photo = read("photo.html").replace("{hours}", &font("GoogleSansFlex-Hours.woff2"));
     let (page, script) = photo.split_once("<script>\n").unwrap();
-    let script = packed("photo.js", script.trim_end().strip_suffix("</script>").unwrap());
+    let script = packed("photo.js", script.trim_end().strip_suffix("</script>").unwrap().as_bytes());
     fs::write(house.join("photo.html"), format!("{page}<script src=\"{script}\"></script>\n")).unwrap();
-    fs::write(house.join("my-knob.html"), with_icons(&root, &read("my-knob.html"))).unwrap();
+    let icon = packed("icon.png", &svg(&read("icon.svg"), 192).encode_png().unwrap());
+    let app = packed("app.json", read("app.json").replace("{icon.png}", &icon).as_bytes());
+    packed("start.html", (head("").trim_end().to_owned() + "\n" + &read("start.html").replace("{icon.png}", &icon)).as_bytes());
+    let mine = read("my-knob.html").replace("{icon.png}", &icon).replace("{app.json}", &app);
+    fs::write(house.join("my-knob.html"), with_icons(&root, &mine)).unwrap();
 
     // Album art arrives over the network on a real one, too. One under the other.
     let (covers, shows) = (pictures("assets/covers"), pictures("assets/shows"));

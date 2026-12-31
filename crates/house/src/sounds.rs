@@ -17,7 +17,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
 use shell::Sound;
 
-use crate::net::{Ask, Net};
+use crate::net::{Net, piecemeal};
 
 const FOLDER: &str = "/ambiance/";
 const HOME: &str = "https://rostimelk.github.io/knob-os/sounds/";
@@ -35,7 +35,6 @@ const MOST_MINUTES: u16 = 12 * 60;
 /// more than ten minutes.
 const IN: usize = 2_000 / 24;
 const OUT: usize = 10 * FRAMES_A_MINUTE;
-const TRIES: u32 = 4;
 
 /// Where a speaker gets it from a knob at that address.
 pub fn address(knob: Ipv4Addr, sound: Sound, minutes: u16) -> String {
@@ -209,25 +208,14 @@ pub async fn run(net: &impl Net, shelf: &Shelf) -> ! {
 async fn fetch(net: &impl Net, shelf: &Shelf, sound: Sound) {
     let url = format!("{HOME}{}.mp3", sound.id());
     let here = || shelf.with(|take| take.bytes.len());
-    let arrived = |status: u16, some: &[u8]| {
-        if status == 206 {
-            shelf.with(|take| {
-                // All of it at once, or it's moved about as it grows.
-                take.bytes.reserve_exact(LOOP - take.bytes.len());
-                let room = LOOP - take.bytes.len();
-                take.bytes.extend_from_slice(&some[..some.len().min(room)]);
-            });
-        }
+    let more = |some: &[u8]| {
+        shelf.with(|take| {
+            // All of it at once, or it's moved about as it grows.
+            take.bytes.reserve_exact(LOOP - take.bytes.len());
+            take.bytes.extend_from_slice(some);
+        });
     };
-    for _ in 0..TRIES {
-        // From where it broke off, if it did.
-        let range = format!("bytes={}-{}", here(), LOOP - 1);
-        let ask = Ask { headers: &[("Range", &range)], wait: Duration::from_secs(90), arrived: Some(&arrived), ..Ask::get(&url) };
-        _ = net.fetch(&ask).await;
-        if here() == LOOP {
-            return;
-        }
-        Timer::after(Duration::from_secs(1)).await;
+    if !piecemeal(net, &url, LOOP, &here, &more).await {
+        shelf.with(|take| take.lost = true);
     }
-    shelf.with(|take| take.lost = true);
 }

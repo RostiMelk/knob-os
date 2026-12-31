@@ -1,12 +1,12 @@
-use gfx::{List, W, Zoom, rgb};
+use gfx::{Align, List, W, Zoom, rgb};
 
 use crate::anim::Step;
 use crate::app::{App, Stays};
 use crate::faces::{self, Hours};
-use crate::host::{Action, Event, Haptic, Order, Power, Preferences, Watch};
+use crate::host::{Action, Event, Haptic, Order, Power, Preferences, Setback, Watch};
 use crate::services::{Place, Services};
 use crate::stage::{self, Button, Carousel, Row, Rows};
-use crate::text::Str;
+use crate::text::{Str, wrap};
 use crate::{VERSION, WHITE, assets};
 
 /// How many rows are on screen at once.
@@ -60,6 +60,8 @@ enum Page {
     Speaker,
     /// There's an update; it asks first.
     Offer,
+    /// What it brings, or what this one brought.
+    Notes,
     Update,
 }
 
@@ -67,6 +69,7 @@ pub struct AppMain {
     page: Page,
     rows: Rows,
     rooms: Rows,
+    notes: Rows,
     /// The clocks to choose from. They go round.
     clocks: Carousel,
     hours: Hours,
@@ -76,6 +79,10 @@ pub struct AppMain {
 const CLOCK: f32 = 172.0;
 const CLOCK_Y: i32 = 134;
 const CLOCK_GAP: f32 = 182.0;
+/// How wide a line of the notes is, and how many there are at once.
+const LINE: i32 = 236;
+const NOTES: Rows = Rows::lines(118, 7, 25);
+const WHAT: Button = Button::new(W / 2, 186, 124);
 const CHANGE: Button = Button::new(W / 2, 318, 124);
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xdfe8f5), ink: rgb(0x13243d), around: rgb(0x0a0f18) };
 
@@ -89,13 +96,19 @@ fn rest(s: &Services) -> usize {
     Preferences::RESTS.iter().position(|r| *r == s.preferences.rest).unwrap_or(0)
 }
 
+/// The lines on that page. There's an empty one between two notes.
+fn notes(s: &Services) -> impl Iterator<Item = &str> {
+    let all = s.system.notes.iter().map(Str::as_str).filter(|n| !n.is_empty());
+    all.enumerate().flat_map(|(i, note)| (i > 0).then_some("").into_iter().chain(wrap(assets::TEXT_16, note, LINE)))
+}
+
 fn clock(i: i32) -> Watch {
     Watch::ALL[i.rem_euclid(Watch::ALL.len() as i32) as usize]
 }
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(122, 3), clocks: Carousel::new(), hours: Hours::new() }
+        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(122, 3), notes: NOTES, clocks: Carousel::new(), hours: Hours::new() }
     }
 
     fn row(item: Item, s: &Services) -> Row<'static> {
@@ -145,6 +158,11 @@ impl AppMain {
         Row::new(name).icon(icon).about(value)
     }
 
+    fn read(&mut self) {
+        self.notes = NOTES;
+        self.page = Page::Notes;
+    }
+
     fn choose(&mut self, item: Item, s: &mut Services) {
         match item {
             Item::Phone => self.page = Page::Phone,
@@ -165,9 +183,21 @@ impl AppMain {
             Item::Motion => s.prefer(Preferences { calm: !s.preferences.calm, ..s.preferences }),
             Item::Software if s.system.progress.is_some() => self.page = Page::Update,
             Item::Software if !s.system.update.is_empty() => self.page = Page::Offer,
+            Item::Software if notes(s).next().is_some() => self.read(),
             Item::Software | Item::Battery => {}
         }
     }
+}
+
+/// Whether there's a way to the notes where it asks. What went wrong last time
+/// takes their place.
+fn says_what(s: &Services) -> bool {
+    s.system.setback.is_none() && notes(s).next().is_some()
+}
+
+fn answers(l: &mut List, go: &str) {
+    stage::LEFT.draw(l, "", "Later", None);
+    stage::RIGHT.draw(l, "", go, Some(stage::GREEN));
 }
 
 impl App for AppMain {
@@ -175,6 +205,7 @@ impl App for AppMain {
         match *e {
             Event::Place(_) if self.page == Page::Town => self.page = Page::List,
             Event::Trial(_) => self.page = Page::Scan,
+            Event::NotUpdated(_) if self.page == Page::Update => self.page = Page::Offer,
             // It's what they came for.
             Event::Photo(_) if self.page == Page::Scan => {
                 s.prefer(Preferences { watch: Watch::Photo, ..s.preferences });
@@ -186,7 +217,8 @@ impl App for AppMain {
 
     fn enter(&mut self, _asked: bool, s: &mut Services) {
         s.trial = None;
-        self.page = Page::List;
+        s.act(Action::Newest);
+        self.page = if s.system.progress.is_some() { Page::Update } else { Page::List };
         // What they most likely came for.
         if !s.system.update.is_empty() {
             self.rows.jump(items(s).position(|i| i == Item::Software).unwrap_or(0));
@@ -197,6 +229,7 @@ impl App for AppMain {
         match self.page {
             Page::List => self.rows.turn(by, items(s).count(), s),
             Page::Speaker => self.rooms.turn(by, s.playback.room_count, s),
+            Page::Notes => self.notes.read(by, notes(s).count(), s),
             Page::Light => {
                 let light = (s.preferences.light as i32 + by * STEP).clamp(STEP, 100) as u8;
                 if light != s.preferences.light {
@@ -235,6 +268,7 @@ impl App for AppMain {
                 }
             }
             Page::Light | Page::Rest | Page::Town | Page::Phone => self.page = Page::List,
+            Page::Notes => self.back(s),
             Page::Clock => {
                 let side = x - W / 2;
                 if side.abs() > CLOCK as i32 / 2 && y < CLOCK_Y + CLOCK as i32 / 2 {
@@ -253,14 +287,15 @@ impl App for AppMain {
                 s.trial = None;
                 self.page = Page::Clock;
             }
-            Page::Offer => match stage::on_button(x, y, &stage::ANSWERS) {
+            Page::Offer => match stage::on_button(x, y, &[stage::RIGHT, stage::LEFT, WHAT]) {
+                Some(WHAT) if says_what(s) => self.read(),
+                Some(WHAT) | None => {}
                 Some(stage::RIGHT) => {
-                    s.system.progress = Some(0);
+                    (s.system.progress, s.system.setback) = (Some(0), None);
                     s.act(Action::Update);
                     self.page = Page::Update;
                 }
                 Some(_) => self.page = Page::List,
-                None => {}
             },
             Page::Update => {}
         }
@@ -270,6 +305,7 @@ impl App for AppMain {
         match self.page {
             Page::List => Some((&mut self.rows, items(s).count())),
             Page::Speaker => Some((&mut self.rooms, s.playback.room_count)),
+            Page::Notes => Some((&mut self.notes, notes(s).count())),
             _ => None,
         }
     }
@@ -301,10 +337,11 @@ impl App for AppMain {
         if matches!(self.page, Page::Light | Page::Rest | Page::Update) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
     }
 
-    fn back(&mut self, _s: &mut Services) {
+    fn back(&mut self, s: &mut Services) {
         self.page = match self.page {
+            Page::Notes if !s.system.update.is_empty() => Page::Offer,
             Page::Scan => Page::Clock,
-            Page::Offer | Page::Speaker | Page::Light | Page::Rest | Page::Town | Page::Phone => Page::List,
+            Page::Notes | Page::Offer | Page::Speaker | Page::Light | Page::Rest | Page::Town | Page::Phone => Page::List,
             page => page,
         };
     }
@@ -323,7 +360,7 @@ impl App for AppMain {
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        let mut busy = self.rows.tick(by) | self.rooms.tick(by);
+        let mut busy = self.rows.tick(by) | self.rooms.tick(by) | self.notes.tick(by);
         if self.page == Page::Clock {
             self.clocks.step(by);
             self.hours.step(by, s.time().unwrap_or(0));
@@ -381,9 +418,29 @@ impl App for AppMain {
                 stage::icon(l, W / 2, 84, assets::ICONS_38, assets::DOWNLOAD, WHITE, 32);
                 let mut title = Str::<32>::from("Version ");
                 title.push(s.system.update.as_str());
-                stage::note(l, 132, title.as_str(), ["Keep the knob plugged in", "until it has restarted"]);
-                stage::LEFT.draw(l, "", "Later", None);
-                stage::RIGHT.draw(l, "", "Update", Some(stage::GREEN));
+                if says_what(s) {
+                    stage::line(l, 132, assets::TITLE_28, title.as_str(), WHITE, 32);
+                    WHAT.draw(l, "", "What\u{2019}s new", None);
+                    return answers(l, "Update");
+                }
+                let (lines, go) = match s.system.setback {
+                    None => (["Keep the knob plugged in", "until it has restarted"], "Update"),
+                    Some(Setback::Lost) => (["That didn\u{2019}t work", "Nothing has changed"], "Try again"),
+                    Some(Setback::Undone) => (["It didn\u{2019}t work last time", "so this version came back"], "Try again"),
+                };
+                stage::note(l, 132, title.as_str(), lines);
+                answers(l, go);
+            }
+            Page::Notes => {
+                let of = if s.system.update.is_empty() { VERSION } else { s.system.update.as_str() };
+                let mut version = Str::<32>::from("Version ");
+                version.push(of);
+                stage::heading(l, "What\u{2019}s new", version.as_str());
+                let mut lines = notes(s).enumerate();
+                self.notes.each(l, notes(s).count(), |l, i, y| {
+                    let line = lines.find(|(at, _)| *at == i).map_or("", |(_, line)| line);
+                    l.text_at((W - LINE) / 2, y - assets::TEXT_16.line_height() / 2, Align::Left, assets::TEXT_16, line, WHITE, stage::SOFT);
+                });
             }
             Page::Update => {
                 let percent = s.system.progress.unwrap_or(0);

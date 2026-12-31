@@ -44,6 +44,8 @@ pub enum Key {
     /// What was last typed on the page that installs, in short: it only counts
     /// once, and what's changed on the knob since then stays.
     Typed,
+    /// The version that was installed last, whether or not it stayed.
+    Tried,
 }
 
 impl Key {
@@ -74,6 +76,7 @@ impl Key {
             Key::Openai => "openai",
             Key::Moved => "moved",
             Key::Typed => "typed",
+            Key::Tried => "tried",
         }
     }
 }

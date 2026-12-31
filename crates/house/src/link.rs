@@ -9,11 +9,12 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
+use embassy_time::{Duration, Timer};
 use shell::gfx::{Code, Image};
 use shell::knob::Host;
-use shell::services::Talk;
+use shell::services::{MAX_NOTES, Talk};
 use shell::{
-    Access, Action, Ask, Departure, Dim, Event, Haptic, Lamps, Listed, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
+    Access, Action, Ask, Departure, Dim, Event, Haptic, Lamps, Listed, Module, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
     MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished, Watch,
 };
 
@@ -68,6 +69,14 @@ pub enum News {
     Errand(Errand),
     /// Something someone set on their phone.
     Change(Change),
+    /// The latest version, and what it brings.
+    Latest(Latest),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Latest {
+    pub version: String,
+    pub notes: Vec<String>,
 }
 
 /// What someone can set on their phone, besides what an app has a page for.
@@ -79,6 +88,8 @@ pub enum Change {
     Rest(u16),
     /// The knob's own room.
     Room(u8),
+    /// To the latest version.
+    Update,
 }
 
 /// How things are set, for that page.
@@ -88,6 +99,7 @@ pub struct Set {
     pub rooms: Vec<String>,
     pub home: Option<u8>,
     pub wifi: String,
+    pub latest: Option<Latest>,
 }
 
 /// `shell::Ask`
@@ -95,6 +107,13 @@ pub enum Asked {
     Listen(Brief),
     Answer,
     Forget,
+}
+
+/// What someone wants to do about newer versions.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Want {
+    Look,
+    Update,
 }
 
 impl From<Event<'static>> for News {
@@ -127,10 +146,11 @@ pub struct Around {
 }
 
 static SET: Mutex<CriticalSectionRawMutex, RefCell<Set>> =
-    Mutex::new(RefCell::new(Set { preferences: Preferences::DEFAULT, rooms: Vec::new(), home: None, wifi: String::new() }));
+    Mutex::new(RefCell::new(Set { preferences: Preferences::DEFAULT, rooms: Vec::new(), home: None, wifi: String::new(), latest: None }));
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
 static ORDERS: Queue<Order> = Queue::new();
 pub(crate) static WISHES: Queue<Wish> = Queue::new();
+static WANTED: Queue<Want> = Queue::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static ASKED: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 static WONDERED: Signal<CriticalSectionRawMutex, u32> = Signal::new();
@@ -190,6 +210,7 @@ pub async fn tell(news: impl Into<News>) {
         News::Plain(Event::Home(home)) => set(&|s| s.home = *home),
         News::Rooms(names, _) => set(&|s| s.rooms = names.clone()),
         News::Wifi { name, .. } => set(&|s| s.wifi = name.clone()),
+        News::Latest(latest) => set(&|s| s.latest = Some(latest.clone())),
         _ => {}
     }
     NEWS.send(news).await
@@ -202,7 +223,19 @@ pub fn how_it_is_set() -> Set {
 /// Has the interface set something, as if someone had done it there. Says
 /// whether it's listening.
 pub fn change(change: Change) -> bool {
-    NEWS.try_send(News::Change(change)).is_ok()
+    mention(News::Change(change))
+}
+
+/// Tells the interface, unless it's far behind.
+pub fn mention(news: impl Into<News>) -> bool {
+    NEWS.try_send(news.into()).is_ok()
+}
+
+/// Waits until it has heard everything.
+pub async fn heard() {
+    while !NEWS.is_empty() {
+        Timer::after(Duration::from_millis(50)).await;
+    }
 }
 
 fn order(order: Order) {
@@ -253,6 +286,11 @@ pub fn sign_out(who: u8) {
 /// How they like it now.
 pub async fn preferred() -> Preferences {
     PREFERRED.wait().await
+}
+
+/// What someone wants to do about newer versions next.
+pub async fn wanted() -> Want {
+    WANTED.next().await
 }
 
 /// What someone wants of the assistant next.
@@ -332,8 +370,8 @@ impl Host for Front {
                     });
                 }
                 Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) | Action::Assistant(_) | Action::SignOut(_) => {}
-                // Nobody here can do this yet.
-                Action::Update => {}
+                Action::Newest => WANTED.add(Want::Look, |last| *last == Want::Look),
+                Action::Update => WANTED.add(Want::Update, |last| *last == Want::Update),
             }
         }
         any
@@ -374,7 +412,13 @@ fn apply(shell: &mut Shell, change: Change) {
             s.playback.home = Some(room);
             s.act(Order::Room(room));
         }
-        Change::Room(_) => {}
+        Change::Update if !s.system.update.is_empty() && s.system.progress.is_none() => {
+            (s.system.progress, s.system.setback) = (Some(0), None);
+            s.act(Action::Update);
+            // Where they can see it happen.
+            shell.open(Module::Settings);
+        }
+        Change::Room(_) | Change::Update => {}
     }
 }
 
@@ -405,6 +449,10 @@ fn deliver(shell: &mut Shell, news: News) {
         }
         News::Wifi { name, bars } => shell.event(Event::Wifi { name, bars: *bars }),
         News::Place(name) => shell.event(Event::Place(name)),
+        News::Latest(Latest { version, notes }) => {
+            let (notes, n) = borrow::<_, _, MAX_NOTES>(notes, "", |note| note.as_str());
+            shell.event(Event::Latest { version, notes: &notes[..n] })
+        }
         News::Heard(text) => shell.event(Event::Heard(text)),
         News::Reply(text) => shell.event(Event::Reply(text)),
         // `Front` has seen to these.

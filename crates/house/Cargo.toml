@@ -7,6 +7,7 @@ description = "The real home: speakers, networks and services, on any network st
 [dependencies]
 aes = { version = "0.8", default-features = false }
 ccm = { version = "0.5", default-features = false, features = ["alloc"] }
+ed25519-compact = { version = "2.8", default-features = false, features = ["opt_size"] }
 edge-dhcp = { version = "0.8", default-features = false }
 embassy-futures = "0.1"
 embassy-sync = "0.9"

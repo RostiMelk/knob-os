@@ -5,14 +5,15 @@
 | Part | State |
 | --- | --- |
 | Simulator, renderer, launcher, the apps and a speaker module, manifests | Works in the simulator and browser |
-| Web page for choosing apps and installing | Reading, checking and writing works on a real knob. Not tried yet: a whole install, with our own bootloader |
+| Web page for choosing apps and installing | Reading, checking and writing works on a real knob, and so does starting with our own bootloader. Not tried yet: a whole install from the page |
 | Running on a knob, Wi-Fi, setup with a phone | Works: `./try-on-knob.sh`. Not tried yet: joining from a real phone, and a knob that knows no network |
 | Sonos | Shows rooms, groups, songs and covers. Playing, grouping and the sound of timers and alarms haven't been tried on real speakers |
 | Clock and weather at rest | Works on a knob, with real time and weather |
 | Spotify sign-in and playlists | Signing in works with a real account. Not tried yet: what was played lately, and playing a playlist, an album or Liked Songs on a real speaker |
 | Lights | Reads real lamps through a real gateway. Not tried yet: switching one |
 | Assistant | Answers recorded questions through the real OpenAI. Not tried yet: a voice in a room, and an answer on a real speaker |
-| Updates | Pretend, in `crates/demo` |
+| My Knob on a home screen | The page that says the knob is out of reach works in WebKit on a computer. Not tried yet: a real phone |
+| Updates | Works on a real knob, in 37 seconds. A version that crashed and one that couldn't get online both gave way to the one before. Not tried yet: one from the real page |
 
 ## Rust, not Blood
 
@@ -170,16 +171,27 @@ The speakers play a playlist with the Spotify account linked in the Sonos app. S
 
 **Spotify's limits decide who this can be for.** An app in development mode allows five people, each added by hand, and its owner needs Premium. So nothing is built in: every household makes its own. The page that installs knob-os leads them through it, and remembers the Client ID in the browser.
 
+## My Knob on a home screen
+
+Phones can keep My Knob next to their apps. Three things follow from it being a page on the home network:
+
+- **It needs a name.** The knob's address can change, so it also answers to `knob-xxxx.local` (`crates/house/src/name.rs`), and that's what gets kept.
+- **It has to say when the knob is out of reach.** What usually does that, a service worker, needs HTTPS, which a knob can't have. So what opens first, `/start`, is a page that the phone may keep for a year. It looks for the knob, and leads on to My Knob or says that it isn't there. A phone short on space can throw it away, and then shows its own error.
+- **An iPhone never offers it by itself.** My Knob says how instead.
+
 ## Updates
 
-[Another knob of ours](https://github.com/RostiMelk/knob/tree/main/apps/kaffi) already updates over Wi-Fi, and the partitions already have two slots.
+They come from the page that installs knob-os, in `crates/house/src/update.rs`.
 
-1. Publishing the page also publishes the firmware, so a knob gets updates from the same place: a small file with the newest version, its size and its signature, and the firmware next to it.
-2. The knob looks about once a day, and when Settings opens, and says "Update ready". Nothing installs by itself.
-3. It downloads into the slot it isn't running from and checks the signature. The public key is in the firmware; the private one is a secret of the GitHub repo. The chip can check signatures itself, but switching that on can't be undone, so the firmware does it.
-4. It restarts. The new version has to draw a frame and get online before it marks itself good. If it doesn't, the bootloader goes back to the old one. The radio's bootloader can't do that, so this needs ours, which an install from the page puts there.
+1. A release on GitHub publishes the page, and its tag is the version. Next to the firmware is `latest.txt`: the version, size and hash, the notes of the release, and a signature over all that. Knobs don't ask GitHub itself: it sends them on to other servers, and only answers so many strangers. The public key is in the firmware; the private one is a secret of the GitHub repo. The chip can check signatures itself, but switching that on can't be undone, so the firmware does it.
+2. The knob looks about once a day, and when Settings opens, and says "Update". What's new can be read there and on My Knob, and either can start it. Nothing installs by itself.
+3. It downloads to memory and checks the hash. Only then does it write to the slot it isn't running from, and reads each piece back. Anything that goes wrong until here changes nothing.
+4. It restarts, and the new version is on trial. It stays once its interface runs and it has found `latest.txt` again, so whatever stays can always get the next one.
+5. If it crashes, hangs or hasn't managed that in three minutes, the knob restarts, and the bootloader goes back to the version before. Settings then says so. The radio's bootloader can't do that, so this needs ours, which an install from the page puts there.
 
-Wi-Fi, sign-ins, the chosen apps and settings stay. Both slots then belong to knob-os.
+Wi-Fi, sign-ins, the chosen apps and settings stay. Both slots then belong to knob-os. The bootloader itself is never updated: nothing could undo that.
+
+`KNOB_UPDATES=http://… ./build-knob.sh` builds one that looks elsewhere, to try a version before it's out.
 
 ## The assistant
 
@@ -192,8 +204,7 @@ It's OpenAI's realtime model, over one WebSocket (`crates/house/src/assistant`).
 
 ## What's left
 
-1. **Updates over Wi-Fi**, as above.
-2. **Trying what hasn't been tried**, in the table on top.
+**Trying what hasn't been tried**, in the table on top.
 
 ## No C++ of ours, but whose code underneath?
 

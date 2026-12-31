@@ -1,8 +1,14 @@
 name: Page
 
-# Tests, then publishes the page, the firmware it installs, and where Spotify
-# sends people after signing in: https://rostimelk.github.io/knob-os/
+# Tests every change. A release on GitHub also publishes the page, the firmware
+# it installs and which knobs then offer as an update, and where Spotify sends
+# people after signing in: https://rostimelk.github.io/knob-os/
+#
+# Running it by hand on `main` publishes what's there now as the last version, so
+# knobs in use aren't bothered.
 on:
+  release:
+    types: [released]
   push:
     branches: [main]
   pull_request:
@@ -30,7 +36,10 @@ jobs:
   page:
     runs-on: ubuntu-latest
     steps:
+      # With all the tags: the last one is the version.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
       - uses: actions/setup-node@v7
         with:
@@ -47,6 +56,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: esp-rs/xtensa-toolchain@v1.7
         with:
           buildtargets: esp32s3
@@ -79,9 +90,13 @@ jobs:
           path: firmware
 
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: [test, page, firmware]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -92,6 +107,15 @@ jobs:
         with:
           name: firmware
           path: site/firmware
+      # Knobs only install what this signed.
+      - run: |
+          gh release view --json body --jq .body > notes.md
+          sh sign-update.sh site/firmware notes.md
+          cat site/firmware/latest.txt
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+      - if: github.event_name == 'release'
+        run: gh release upload "${{ github.event.release.tag_name }}" site/firmware/knob.bin --clobber
       - run: cp -r docs/callback site/callback
       # A phone fetches this for the depth effect of the photo clock.
       - run: cp -r assets/cutout site/cutout

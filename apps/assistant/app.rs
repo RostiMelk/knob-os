@@ -4,6 +4,7 @@ use crate::anim::{Spring, Step};
 use crate::app::{App, Stays};
 use crate::host::{Ask, Event};
 use crate::services::{Place, Services, Talk};
+use crate::text::wrap;
 use crate::touch::Swipe;
 use crate::{WHITE, assets, stage};
 
@@ -128,10 +129,10 @@ impl App for AppMain {
         // from its first word.
         let mut lines = [""; MAX_LINES];
         let (mut font, mut line_height) = (assets::TEXT_22, 32);
-        let mut count = wrap(&font, text, &mut lines[..5]);
+        let mut count = newest(font, text, &mut lines[..5]);
         if a.talk == Talk::Done && lines[0].as_ptr() != text.as_ptr() {
             (font, line_height) = (assets::TEXT_18, 26);
-            count = wrap(&font, text, &mut lines);
+            count = newest(font, text, &mut lines);
         }
         let mut y = 180 - (count as i32 - 1) * line_height / 2;
         for line in &lines[..count] {
@@ -141,25 +142,16 @@ impl App for AppMain {
     }
 }
 
-/// Breaks at spaces. When there's too much, the newest lines win.
-fn wrap<'a>(font: &gfx::Font, text: &'a str, lines: &mut [&'a str]) -> usize {
+/// When there's too much, the newest lines win.
+fn newest<'a>(font: gfx::Font, text: &'a str, lines: &mut [&'a str]) -> usize {
     let mut count = 0;
-    let mut rest = text;
-    while !rest.is_empty() {
-        let mut end = 0;
-        for at in rest.match_indices(' ').map(|(at, _)| at).chain([rest.len()]) {
-            if end > 0 && font.measure(&rest[..at]) > WIDTH {
-                break;
-            }
-            end = at;
-        }
+    for line in wrap(font, text, WIDTH) {
         if count == lines.len() {
             lines.rotate_left(1);
             count -= 1;
         }
-        lines[count] = &rest[..end];
+        lines[count] = line;
         count += 1;
-        rest = rest[end..].trim_start();
     }
     count
 }

@@ -8,13 +8,15 @@ It draws at 60 frames a second with its own renderer. The same code runs on the 
 
 **[Try it, and install it, in your browser](https://rostimelk.github.io/knob-os/)**
 
-**Not finished:** updates over Wi-Fi are only a mock-up. [The plan](docs/plan.md) has the details and the reasons behind the design.
+[The plan](docs/plan.md) has the details, the reasons behind the design, and what nobody has tried yet.
 
 ## Install it
 
 Open [the page](https://rostimelk.github.io/knob-os/) in Chrome or Edge on a computer, plug in the knob, choose apps and press Install. It replaces what's on the knob. If the page asks you to turn the plug over, do: the knob has two chips, and the way up decides which one the cable reaches.
 
 Everything after that happens on the knob: Wi-Fi, speaker and Spotify. **It controls your real speakers.**
+
+New versions come over Wi-Fi. The knob looks for one about once a day, and Settings says what's new and asks before it installs anything. Should a new version not work, the last one comes back by itself.
 
 The assistant needs your own OpenAI key. The microphone is on from when you hold the knob until you stop talking, and only then is anything sent to OpenAI.
 
@@ -36,6 +38,16 @@ Needs `cargo install espup && espup install`, and a knob that already runs the [
 ./try-on-knob.sh         # flash and start knob-os
 ./try-on-knob.sh undo    # back to the radio
 ```
+
+An update over Wi-Fi takes the radio's place, and then there's no going back like that.
+
+## Release a version
+
+[Make a release](https://github.com/RostiMelk/knob-os/releases/new) with a tag like `v0.3.0`, and write what's new as a short list. That publishes the page and the firmware, and knobs offer it with those notes, of which there's room for eight.
+
+Pushing to `main` only tests. To publish it without a new version, such as for the page, run the [Page workflow](https://github.com/RostiMelk/knob-os/actions/workflows/page.yml) by hand: then only new installs get it.
+
+`sign-update.sh` signs the firmware there with the secret `UPDATE_KEY`. Knobs install nothing else, so **without that key there are no more updates** for the ones in use: keep a copy.
 
 ## Check a change
 

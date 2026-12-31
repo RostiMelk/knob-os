@@ -7,7 +7,7 @@ use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
     Codes,
     Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
-    Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, Unfinished, View, Watch, Weather, first_song,
+    Progress, Seek, Setback, Shell, Show, Sky, Sound, Source, State, Station, Unfinished, View, Watch, Weather, first_song,
 };
 
 fn hash(words: &str) -> u32 {
@@ -117,7 +117,7 @@ impl Hand {
 
     fn actions(&mut self) -> Vec<Action> {
         std::iter::from_fn(|| self.shell.services.take_action())
-            .filter(|a| !matches!(a, Action::Haptic(_) | Action::Prefer(_)))
+            .filter(|a| !matches!(a, Action::Haptic(_) | Action::Prefer(_) | Action::Newest))
             .collect()
     }
 }
@@ -603,7 +603,7 @@ fn a_swipe_goes_through_the_apps_like_the_knob_does() {
 #[test]
 fn an_update_asks_first() {
     let mut h = Hand::new("");
-    h.shell.event(Event::UpdateReady("9.9.9"));
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
     h.shell.input(Input::Turn(5));
     h.wait(300);
     h.tap_on("Update");
@@ -1609,10 +1609,40 @@ fn a_new_timer_answers_the_one_that_rings() {
 }
 
 #[test]
+fn what_a_version_brings_can_be_read() {
+    let mut h = Hand::new("");
+    let long = "something ".repeat(40);
+    let notes = ["First of all", &long, "and last"];
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &notes });
+    h.shell.input(Input::Turn(5));
+    h.wait(300);
+    h.tap_on("Update");
+    h.tap_on("What\u{2019}s new");
+    h.wait(100);
+    assert!(says(&mut h, "First of all") && !says(&mut h, "and last"));
+    h.shell.input(Input::Turn(20));
+    h.wait(1000);
+    assert!(says(&mut h, "and last") && !says(&mut h, "First of all"));
+    h.tap();
+    h.wait(100);
+    assert!(says(&mut h, "Version 9.9.9") && says(&mut h, "Later"));
+    // Once it's installed, that's still there to read.
+    h.tap_on("Later");
+    h.shell.event(Event::Latest { version: shell::VERSION, notes: &notes });
+    h.wait(300);
+    h.tap_on("Software");
+    h.wait(100);
+    assert!(says(&mut h, "First of all"));
+    h.tap();
+    h.wait(100);
+    assert!(says(&mut h, "Software"));
+}
+
+#[test]
 fn an_update_stays_in_sight() {
     let mut h = Hand::new("radio,sonos");
     h.shell.event(Event::Time(Clock { since_midnight: 0, weekday: 0, day: 1, date: 20_452 }));
-    h.shell.event(Event::UpdateReady("9.9.9"));
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
     h.shell.open(Module::Settings);
     h.wait(500);
     h.tap_on("Update");
@@ -1620,6 +1650,27 @@ fn an_update_stays_in_sight() {
     h.shell.event(Event::Updating(10));
     h.wait(120_000);
     assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Settings));
+}
+
+#[test]
+fn an_update_that_did_not_work_can_be_tried_again() {
+    let mut h = Hand::new("radio,sonos");
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
+    h.shell.open(Module::Settings);
+    assert!(std::iter::from_fn(|| h.shell.services.take_action()).any(|a| a == Action::Newest));
+    h.wait(500);
+    h.tap_on("Update");
+    h.tap_at(232, 246);
+    h.shell.event(Event::Updating(10));
+    h.shell.event(Event::NotUpdated(Setback::Lost));
+    h.wait(100);
+    assert!(says(&mut h, "Nothing has changed"));
+    h.actions();
+    h.tap_on("Try again");
+    assert!(h.actions().contains(&Action::Update));
+    h.shell.event(Event::Updating(10));
+    h.wait(100);
+    assert!(!says(&mut h, "Nothing has changed"));
 }
 
 #[test]

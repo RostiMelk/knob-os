@@ -418,7 +418,8 @@ impl Shell {
     }
 }
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Of the release it's from, or the last one before it.
+pub const VERSION: &str = env!("KNOB_VERSION");
 
 pub(crate) const WHITE: u16 = rgb(0xffffff);
 pub(crate) const BLACK: u16 = 0;

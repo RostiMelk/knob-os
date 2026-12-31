@@ -1,9 +1,10 @@
 //! What the rest needs of a network, small enough to fake in a test.
 
+use alloc::format;
 use alloc::vec::Vec;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
-use embassy_time::Duration;
+use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
 
 pub struct Ask<'a> {
@@ -126,6 +127,30 @@ impl<W: Wire> Wire for &W {
     async fn hear(&self, into: &mut [u8]) -> Result<usize, Trouble> {
         (**self).hear(into).await
     }
+}
+
+/// How often it goes on with something that broke off.
+const TRIES: u32 = 4;
+
+/// Gets something large, from where it broke off if it did: `so_far` says how
+/// much of it is here, and `more` takes what comes. Whether all of it came.
+pub async fn piecemeal(net: &impl Net, url: &str, size: usize, so_far: &dyn Fn() -> usize, more: &dyn Fn(&[u8])) -> bool {
+    let arrived = |status: u16, some: &[u8]| {
+        let room = size.saturating_sub(so_far());
+        if status == 206 && room > 0 {
+            more(&some[..some.len().min(room)]);
+        }
+    };
+    for _ in 0..TRIES {
+        let range = format!("bytes={}-{}", so_far(), size - 1);
+        let ask = Ask { headers: &[("Range", &range)], wait: Duration::from_secs(90), arrived: Some(&arrived), ..Ask::get(url) };
+        _ = net.fetch(&ask).await;
+        if so_far() == size {
+            return true;
+        }
+        Timer::after(Duration::from_secs(1)).await;
+    }
+    false
 }
 
 /// Splits `scheme://host:port/path`. No port is 0, no path is `/`.
