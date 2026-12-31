@@ -42,6 +42,10 @@ pub struct Ring {
     pub since: u32,
     /// It rings here only: no speaker does.
     pub unheard: bool,
+    /// The minute of the day it began, if anyone knew.
+    pub at: Option<u16>,
+    /// Nobody answered. It's quiet now, and only says so.
+    pub missed: bool,
     buzzed_at: u32,
     sounded_at: u32,
 }
@@ -70,10 +74,11 @@ impl Services {
                 self.rings(Rings::Alarm);
             }
         }
-        if let Some(ring) = &mut self.ring {
+        if let Some(ring) = self.ring.as_mut().filter(|r| !r.missed) {
             let again = now.wrapping_sub(ring.sounded_at) >= RING_MS && !ring.unheard;
             if now.wrapping_sub(ring.since) >= GIVE_UP_MS {
-                self.hush();
+                ring.missed = true;
+                self.act(Order::Hush);
             } else if now.wrapping_sub(ring.buzzed_at) >= BUZZ_MS {
                 ring.buzzed_at = now;
                 if again {
@@ -92,7 +97,8 @@ impl Services {
 
     fn rings(&mut self, what: Rings) {
         let (now, unheard) = (self.now, !self.can_ring());
-        self.ring = Some(Ring { what, since: now, unheard, buzzed_at: now, sounded_at: now });
+        let at = self.time().map(|t| (t / 60_000) as u16);
+        self.ring = Some(Ring { what, since: now, unheard, at, missed: false, buzzed_at: now, sounded_at: now });
         self.act(Haptic::Alarm);
         if !unheard {
             self.act(Order::Ring);
@@ -108,8 +114,14 @@ impl Services {
 
     /// Someone answered what rings.
     pub fn hush(&mut self) {
-        self.ring = None;
-        self.act(Order::Hush);
+        if self.ring.take().is_none_or(|r| !r.missed) {
+            self.act(Order::Hush);
+        }
+    }
+
+    /// Something rings, and can be heard.
+    pub fn is_loud(&self) -> bool {
+        self.ring.as_ref().is_some_and(|r| !r.missed)
     }
 
     /// They want to hear it again in a while.

@@ -2,7 +2,7 @@
 
 use gfx::{Align, Arc, Image, List, Rect, mix};
 
-use super::{Blank, FAINT, MID, QUIET, SOFT, THIN, floor, icon, veil};
+use super::{Blank, FAINT, MID, Person, QUIET, SOFT, THIN, faces, floor, icon, veil};
 use crate::anim::{Spring, Step, coast, lerp};
 use crate::assets::{self, ICONS_18, ICONS_26, TEXT_16, TEXT_18, THUMB};
 use crate::host::Haptic;
@@ -15,6 +15,7 @@ enum Lead<'a> {
     Nothing,
     Icon(&'static str),
     Cover(Result<Image, Blank>),
+    Person(&'a Person),
     /// A line in its colors.
     Badge { line: &'a str, color: u16, ink: u16 },
 }
@@ -49,6 +50,11 @@ impl<'a> Row<'a> {
 
     pub fn cover(self, cover: Result<Image, Blank>) -> Row<'a> {
         Row { lead: Lead::Cover(cover), ..self }
+    }
+
+    /// By their name, with their face.
+    pub fn person(person: &'a Person) -> Row<'a> {
+        Row { lead: Lead::Person(person), ..Row::new(person.name.as_str()) }
     }
 
     pub fn badge(self, line: &'a str, color: u16, ink: u16) -> Row<'a> {
@@ -97,8 +103,6 @@ pub struct Rows {
 }
 
 const ROW: i32 = 58;
-/// One with only a name and a value, and one with more in it.
-const NARROW: i32 = 240;
 const WIDE: i32 = 268;
 
 impl Rows {
@@ -131,6 +135,14 @@ impl Rows {
     /// There's more than fits on screen.
     pub fn longer(&self, count: usize) -> bool {
         count > self.fits
+    }
+
+    /// Whether a finger that sets off from `y`, `dy` further down, moves it. At
+    /// the end of the list it's on its way to something else.
+    pub fn gives(&self, y: i32, dy: i32, count: usize) -> bool {
+        let most = count.saturating_sub(self.fits) as f32;
+        let on = (0..self.fits as i32 * ROW).contains(&(y - self.top + ROW / 2));
+        on && if dy < 0 { self.scroll(count) < most } else { self.scroll(count) > 0.0 }
     }
 
     /// Follows a finger `dy` px from where it took hold, at `from`. Returns how
@@ -216,15 +228,14 @@ pub fn step(at: usize, by: i32, count: usize, s: &mut Services) -> Option<usize>
 /// `y` is its middle, and `lit` how much of the cursor is on it, of 1.
 fn draw_row(l: &mut List, y: i32, lit: f32, r: &Row) {
     let tall = r.about.is_some();
-    let wide = if tall || matches!(r.lead, Lead::Badge { .. }) { WIDE } else { NARROW };
-    let (left, right) = (MID - wide / 2, MID + wide / 2);
+    let (left, right) = (MID - WIDE / 2, MID + WIDE / 2);
     let (high, round) = match r.end {
         End::Switch(..) => (52, 20),
         _ if tall => (52, 18),
         _ => (50, 25),
     };
     let least = if matches!(r.lead, Lead::Cover(_)) { 0.0 } else { 3.0 };
-    veil(l, Rect::sized(left, y - high / 2, wide, high), round, lerp(least, 7.0, lit) as u32);
+    veil(l, Rect::sized(left, y - high / 2, WIDE, high), round, lerp(least, 7.0, lit) as u32);
     let ink = lerp(SOFT as f32, 32.0, lit) as u32;
     let x = left + draw_lead(l, left, y, ink, r);
     let room = draw_end(l, right, y, ink, right - x, r);
@@ -246,6 +257,10 @@ fn draw_lead(l: &mut List, left: i32, y: i32, ink: u32, r: &Row) -> i32 {
         }
         Lead::Cover(Ok(image)) => {
             l.scaled((left + 5 + THUMB / 2) * 16, y * 16, THUMB * 16, image, 32);
+            AFTER_COVER
+        }
+        Lead::Person(person) => {
+            faces(l, ((left + 7 + THUMB / 2) * 16, y * 16), (THUMB - 8) * 16, 0, core::iter::once(person), 32);
             AFTER_COVER
         }
         Lead::Cover(Err(blank)) => {

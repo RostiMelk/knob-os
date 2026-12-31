@@ -64,6 +64,11 @@ impl Font {
         }
     }
 
+    /// Whether there's a glyph for it. Else a question mark is drawn.
+    pub fn has(&self, c: char) -> bool {
+        c == '?' || self.glyph(c).code != self.glyph('?').code
+    }
+
     #[inline(never)]
     #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
     pub fn glyph(&self, c: char) -> Glyph {

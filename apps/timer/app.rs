@@ -1,5 +1,6 @@
 use gfx::List;
 
+use crate::alarms::DAY;
 use crate::anim::Step;
 use crate::app::{App, Stays};
 use crate::host::{Haptic, Preferences};
@@ -104,9 +105,17 @@ impl App for AppMain {
             return stage::RIGHT.draw(l, "", "Resume", Some(ORANGE));
         }
         if idle {
+            stage::line(l, 108, assets::TEXT_16, "Timer", WHITE, stage::QUIET);
             stage::line(l, 231, assets::TEXT_16, "Tap to start", WHITE, stage::QUIET);
         } else {
-            stage::minutes(l, 231, s.timer.total);
+            match s.time() {
+                Some(now) => {
+                    let mut until = Str::<16>::from("Until ");
+                    until.hours(((now + s.timer.left) % DAY / MINUTE) as u16);
+                    stage::line(l, 231, assets::TEXT_16, until.as_str(), ORANGE, 32);
+                }
+                None => stage::minutes(l, 231, s.timer.total),
+            }
         }
     }
 }

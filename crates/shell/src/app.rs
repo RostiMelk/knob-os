@@ -7,7 +7,7 @@ use crate::anim::Step;
 use crate::assets::app_icon;
 use crate::host::Event;
 use crate::services::Services;
-use crate::stage;
+use crate::stage::{self, Rows};
 use crate::text::Str;
 use crate::touch::Swipe;
 
@@ -46,6 +46,10 @@ pub trait App {
     /// follow it; then `drop` comes when it lifts.
     fn drag(&mut self, _dx: i32, _s: &mut Services) -> bool {
         false
+    }
+    /// The list on screen and how long it is, for a finger to move.
+    fn list(&mut self, _s: &Services) -> Option<(&mut Rows, usize)> {
+        None
     }
     /// The finger lifted, moving at `speed` px per second.
     fn drop(&mut self, _speed: f32, _s: &mut Services) {}

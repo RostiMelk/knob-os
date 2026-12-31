@@ -117,6 +117,8 @@ pub fn on_button(x: i32, y: i32, all: &[Button]) -> Option<Button> {
 /// Two answers to one question, the likely one on the right.
 pub const LEFT: Button = Button::new(MID - 52, 246, 92);
 pub const RIGHT: Button = Button::new(MID + 52, 246, 92);
+/// The only one there is.
+pub const MIDDLE: Button = Button::new(MID, 246, 92);
 /// The likely one first: it gets the taps right between them.
 pub const ANSWERS: [Button; 2] = [RIGHT, LEFT];
 

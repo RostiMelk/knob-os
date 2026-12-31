@@ -6,7 +6,7 @@ use shell::gfx::{Align, Code, Image, List, Photo, Rect, rgb};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
     Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
-    Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, View, Watch, Weather, first_song,
+    Progress, Seek, Shell, Show, Sky, Sound, Source, State, Station, Unfinished, View, Watch, Weather, first_song,
 };
 
 fn hash(words: &str) -> u32 {
@@ -73,6 +73,18 @@ impl Hand {
         for i in 1..=steps {
             self.wait(16);
             self.shell.input(Input::Move { x: 180 + dx * i / steps, y: 180 + dy * i / steps });
+        }
+        self.shell.input(Input::Up);
+        self.wait(600);
+    }
+
+    /// From that far down.
+    fn drag_from(&mut self, y: i32, dy: i32, ms: u32) {
+        let steps = (ms / 16) as i32;
+        self.shell.input(Input::Down { x: 180, y });
+        for i in 1..=steps {
+            self.wait(16);
+            self.shell.input(Input::Move { x: 180, y: y + dy * i / steps });
         }
         self.shell.input(Input::Up);
         self.wait(600);
@@ -164,7 +176,7 @@ fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
         let mut h = Hand::new("radio,sonos,spotify,podcasts,ambiance,timer,alarm,departures,lights,assistant");
         h.shell.open(app);
         h.wait(300);
-        h.drag(0, dy, ms);
+        h.drag_from(330, dy, ms);
         assert_eq!(h.shell.front(), app);
         h.shell.view()
     };
@@ -549,6 +561,7 @@ fn a_tap_beside_a_station_does_not_play_the_one_in_the_middle() {
 fn radio_does_not_pretend_to_play_without_speakers() {
     let mut h = Hand::new("radio,sonos");
     h.shell.event(Event::Rooms(&[], 0));
+    h.shell.event(Event::Wifi { name: "Home", bars: 3 });
     h.tap();
     assert_eq!(h.actions(), []);
     assert_eq!(h.shell.services.playback.state, State::Stopped);
@@ -1304,19 +1317,84 @@ fn signing_in_is_a_tap_away_from_a_song() {
 }
 
 #[test]
+fn other_stations_are_a_button_away_while_one_plays() {
+    let mut h = Hand::new("radio,sonos");
+    h.shell.event(Event::Track { source: Source::Station(3), title: STATIONS[3].name, by: "", art: None, state: State::Playing });
+    h.wait(500);
+    h.shell.input(Input::Turn(1));
+    assert!(matches!(actions(&mut h)[..], [Action::Speakers(Order::Volume(_))]));
+    h.wait(3000);
+    let start = |h: &mut Hand| {
+        h.tap_on("Stations");
+        h.shell.input(Input::Turn(2));
+        h.wait(500);
+        assert_eq!(actions(h), [], "it plays on");
+        let name = h.shell.services.stations[5].name;
+        h.find(name);
+    };
+    start(&mut h);
+    h.wait(9000);
+    h.find("Stations");
+    assert_eq!(actions(&mut h), [], "it went back by itself");
+    start(&mut h);
+    h.shell.input(Input::Turn(-2));
+    h.wait(500);
+    h.find("Playing now");
+    h.tap();
+    h.find("Stations");
+    assert_eq!(actions(&mut h), [], "that one was on already");
+    start(&mut h);
+    h.tap();
+    assert_eq!(actions(&mut h), [Order::PlayStation(5).into()]);
+}
+
+#[test]
+fn whoever_signs_out_is_gone_with_what_only_they_play() {
+    let mut h = signed_in(&[]);
+    let list = |id, title, whose| Playlist { id, title, about: "Playlist", whose };
+    h.shell.event(Event::Playlists { people: &["Ida", "Jonas", "Kim"], lists: &[list(1, "Ida's", 1), list(2, "Jonas's", 2), list(3, "All", 7), list(4, "Liked", 0)] });
+    h.shell.event(Event::Account(Account::Someone));
+    h.shell.input(Input::Turn(-1));
+    h.wait(500);
+    h.find("Ida, Jonas and Kim");
+    h.tap();
+    h.tap_on("Jonas");
+    h.tap_on("Back");
+    h.tap_on("Jonas");
+    h.tap_on("Sign out");
+    assert_eq!(actions(&mut h), [Action::SignOut(1)]);
+    assert!(says(&mut h, "Ida") && says(&mut h, "Kim") && !says(&mut h, "Jonas"));
+    h.drag(120, 0, 100);
+    for title in ["Ida's", "All", "Liked"] {
+        h.find(title);
+        h.shell.input(Input::Turn(1));
+        h.wait(500);
+    }
+    h.find("Ida and Kim");
+    h.tap();
+    for _ in 0..2 {
+        h.tap_at(180, 102);
+        h.tap_on("Sign out");
+        assert_eq!(actions(&mut h), [Action::SignOut(0)]);
+    }
+    assert!(shows_code(&mut h), "and it starts over");
+}
+
+#[test]
 fn someone_else_signs_in_after_the_last_playlist() {
     let mut h = signed_in(&["A", "B"]);
     h.shell.input(Input::Turn(2));
     h.wait(500);
     assert!(!shows_code(&mut h));
     h.tap();
+    h.tap_on("Add someone");
     assert!(shows_code(&mut h));
     h.shell.input(Input::Turn(1));
     h.wait(500);
     assert!(shows_code(&mut h), "a nudge isn't a no");
     h.tap();
     assert!(!shows_code(&mut h), "never mind");
-    h.tap();
+    h.tap_on("Add someone");
     h.shell.event(Event::Account(Account::Busy));
     h.wait(100);
     h.shell.event(Event::Account(Account::Someone));
@@ -1584,6 +1662,7 @@ fn a_double_tap_on_the_alarm_does_not_choose_a_network() {
 fn a_playlist_without_speakers_says_so() {
     let mut h = signed_in(&["A", "B"]);
     h.shell.event(Event::Rooms(&[], 0));
+    h.shell.event(Event::Wifi { name: "Home", bars: 3 });
     h.wait(100);
     assert!(says(&mut h, "No speakers. Check Wi-Fi"));
     h.tap();
@@ -1649,7 +1728,7 @@ fn a_song_that_ends_leaves_the_first_playlist_in_the_middle() {
     h.wait(1_000);
     h.shell.event(Event::State(State::Stopped));
     h.wait(1_000);
-    assert!(says(&mut h, "A") && !says(&mut h, "Tap to add someone"));
+    assert!(says(&mut h, "A") && !says(&mut h, "Add or sign out"));
 }
 
 #[test]
@@ -1825,7 +1904,61 @@ fn an_alarm_nobody_answers_keeps_sounding_and_then_gives_up() {
     assert_eq!(h.actions(), [Action::Speakers(Order::Ring)], "the same one twice takes one place in line");
     assert!(rings(&h));
     h.wait(6 * 60_000);
-    assert!(!rings(&h));
+    h.actions();
+    h.wait(3 * 60 * 60_000);
+    h.find("Missed alarm");
+    assert_eq!(h.shell.services.ring.as_ref().and_then(|r| r.at), Some(7 * 60));
+    assert_eq!((h.shell.light() < 20, h.actions()), (true, vec![]), "it's quiet, and dark again");
+    h.tap();
+    assert!(!rings(&h) && h.actions().is_empty());
+}
+
+#[test]
+fn a_timer_nobody_heard_says_when_it_ended() {
+    let mut h = Hand::new("radio,sonos,timer");
+    h.shell.event(Event::Time(past_seven(1, 0)));
+    h.shell.event(Event::SetTimer(5 * 60));
+    h.wait(16 * 60_000);
+    h.find("Timer ended");
+    assert_eq!(h.shell.services.ring.as_ref().and_then(|r| r.at), Some(7 * 60 + 5));
+    h.tap_on("OK");
+    assert!(!rings(&h) && h.shell.services.timer.left == 0);
+}
+
+#[test]
+fn a_sleepy_tap_snoozes_an_alarm_and_says_until_when() {
+    for (x, y) in [(128, 200), (180, 40), (180, 330), (128, 246)] {
+        let mut h = before_seven(1, Days::DAILY);
+        h.wait(1000);
+        h.tap_at(x, y);
+        assert!(!rings(&h) && h.shell.services.alarms.snoozed(h.now).is_some(), "at {x}, {y}");
+        h.find("Rings again at 07\u{2236}09");
+    }
+}
+
+#[test]
+fn a_finger_scrolls_a_long_list_and_leaves_from_its_ends() {
+    let mut h = Hand::new("radio,sonos,timer");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.find("Wi-Fi");
+    for _ in 0..4 {
+        h.drag(0, -120, 300);
+        if h.shell.view() == View::Launcher {
+            break;
+        }
+    }
+    assert_eq!(h.shell.view(), View::Launcher, "at the end there's nothing left to scroll");
+    h.shell.open(Module::Settings);
+    h.shell.input(Input::Turn(-20));
+    h.wait(800);
+    h.drag(0, -90, 300);
+    assert_eq!(h.shell.view(), View::App);
+    h.drag(0, 90, 300);
+    h.find("Wi-Fi");
+    h.drag(0, 150, 300);
+    assert_eq!(h.shell.view(), View::Timer);
 }
 
 #[test]
@@ -1857,13 +1990,11 @@ fn an_alarm_is_set_with_a_few_turns_and_taps() {
     h.tap_on("Turn off");
     assert_eq!(first(&h).map(|a| a.on), Some(false));
     h.tap_on("Turn on");
-    h.tap_on("Change");
-    for _ in 0..2 {
-        h.tap();
-    }
-    h.shell.input(Input::Turn(9));
-    h.tap();
-    assert_eq!(first(&h), None, "never is not at all");
+    h.shell.input(Input::Turn(1));
+    assert_eq!(first(&h).map(|a| (a.on, a.minute)), Some((true, 6 * 60 + 45)));
+    h.tap_on("Turn off");
+    h.tap_on("Delete");
+    assert_eq!(first(&h), None);
     assert!(says(&mut h, "No alarms"));
 }
 
@@ -2031,10 +2162,10 @@ fn actions(h: &mut Hand) -> Vec<Action> {
 #[test]
 fn a_tap_plays_the_latest_episode_and_another_pauses_it() {
     let mut h = podcasts();
-    h.find("Today · 1 h 30 min");
+    h.find("Today, 1 h 30 min");
     h.shell.input(Input::Turn(1));
     h.wait(500);
-    h.find("Last week · 1 h 30 min");
+    h.find("Last week, 1 h 30 min");
     actions(&mut h);
     h.tap();
     assert_eq!(actions(&mut h), [Order::PlayList(21).into()]);
@@ -2043,6 +2174,41 @@ fn a_tap_plays_the_latest_episode_and_another_pauses_it() {
     assert_eq!(h.shell.view(), View::App);
     h.tap();
     assert_eq!(actions(&mut h), [Order::Pause.into()]);
+}
+
+#[test]
+fn a_podcast_goes_on_from_where_they_left_it() {
+    let mut h = podcasts();
+    let left = |id, title, show, left| Unfinished { id, title, show, left };
+    h.shell.event(Event::Unfinished(&[left(12, "Gulls", "Birds", 65), left(21, "Knots", "Boats", 12)]));
+    h.wait(100);
+    h.find("Gulls");
+    h.find("Continue, 1 h 5 min left");
+    h.shell.input(Input::Turn(2));
+    h.wait(500);
+    h.find("Last week, 12 min left");
+    h.shell.input(Input::Turn(-2));
+    h.wait(500);
+    actions(&mut h);
+    h.tap_on("Episodes");
+    assert_eq!(actions(&mut h), [Action::Episodes(1)]);
+    h.drag(120, 0, 100);
+    h.tap();
+    assert_eq!(actions(&mut h), [Order::PlayList(12).into()]);
+    // What plays isn't something to go on with.
+    h.shell.event(Event::Track { source: Source::Podcast, title: "Gulls", by: "Birds", art: None, state: State::Playing });
+    h.wait(1000);
+    h.tap_on("Podcasts");
+    h.wait(500);
+    assert!(!says(&mut h, "Continue, 1 h 5 min left"));
+    h.shell.event(Event::State(State::Stopped));
+    h.shell.event(Event::Unfinished(&[left(99, "Lost", "Not followed", 3)]));
+    h.shell.open(Module::Radio);
+    h.wait(300);
+    h.shell.open(Module::Podcasts);
+    h.wait(300);
+    h.find("Lost");
+    assert!(!says(&mut h, "Episodes"), "nobody knows its show");
 }
 
 #[test]
@@ -2076,8 +2242,8 @@ fn an_older_episode_is_in_the_list() {
     h.find("Owls");
     h.shell.event(Event::Episodes(1, Some(&[BIRDS.latest, episode(12, "Gulls", 3), episode(13, "Terns", 400)])));
     h.wait(100);
-    h.find("Sunday · 1 h 30 min");
-    h.find("13 months ago · 1 h 30 min");
+    h.find("Sunday, 1 h 30 min");
+    h.find("13 months ago, 1 h 30 min");
     h.tap_on("Gulls");
     assert_eq!(actions(&mut h), [Order::PlayList(12).into()]);
 }
@@ -2090,7 +2256,7 @@ fn new_episodes_leave_someone_where_they_were() {
     h.shell.event(Event::Shows(&[Show { latest: episode(22, "Sails", 0), ..BOATS }, BIRDS]));
     h.wait(100);
     h.find("Boats");
-    h.find("Today · 1 h 30 min");
+    h.find("Today, 1 h 30 min");
     h.tap_on("Episodes");
     // They stopped following it.
     h.shell.event(Event::Shows(&[BIRDS]));
@@ -2116,9 +2282,9 @@ fn a_sound_plays_for_as_long_as_they_chose_and_stops_with_a_tap() {
     h.shell.input(Input::Turn(1));
     h.wait(500);
     h.find("Waves");
-    let at = h.find("1 hour");
+    let at = h.find("For 1 hour");
     h.tap_at(at.0, at.1);
-    h.find("2 hours");
+    h.find("For 2 hours");
     actions(&mut h);
     h.tap();
     assert_eq!(actions(&mut h), [Order::PlaySound { sound: Sound::Waves, minutes: 120 }.into()]);
@@ -2148,9 +2314,9 @@ fn a_tap_a_little_off_a_pill_still_opens_what_it_says() {
         let mut h = Hand::new("radio,sonos,ambiance");
         h.shell.open(Module::Ambiance);
         h.wait(500);
-        let (x, y) = h.find("1 hour");
+        let (x, y) = h.find("For 1 hour");
         h.tap_at(x + dx, y + dy);
-        assert!(says(&mut h, "2 hours"), "{dx} {dy} off");
+        assert!(says(&mut h, "For 2 hours"), "{dx} {dy} off");
     }
 }
 
@@ -2323,7 +2489,7 @@ fn the_knob_can_get_another_speaker_of_its_own() {
     h.shell.input(Input::Turn(6));
     h.wait(800);
     h.find("Kitchen");
-    h.tap_on("Speaker");
+    h.tap_on("Main speaker");
     h.actions();
     h.tap_on("Attic");
     assert!(h.actions().contains(&Order::Room(0).into()));
@@ -2386,4 +2552,102 @@ fn a_photo_from_a_phone_becomes_the_clock() {
     h.tap_on("Clock");
     h.tap_on("Change photo");
     h.find("Scan to add a photo");
+}
+
+const ON_AIR: Event = Event::Track { source: Source::Station(0), title: "One", by: "", art: None, state: State::Playing };
+
+fn radio_on(ids: &str) -> Hand {
+    let mut h = Hand::new(ids);
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(ON_AIR);
+    h.wait(1000);
+    h.actions();
+    h
+}
+
+#[test]
+fn a_tap_on_the_code_to_sign_in_leaves_the_radio_on() {
+    let mut h = radio_on("radio,sonos,spotify");
+    h.shell.event(Event::SignIn(&CODE));
+    h.shell.event(Event::Account(Account::Nobody));
+    h.shell.open(Module::Spotify);
+    h.wait(500);
+    h.find("Scan to sign in");
+    h.tap();
+    assert_eq!((h.actions(), h.shell.services.playback.state), (vec![], State::Playing));
+}
+
+#[test]
+fn what_plays_is_a_tap_away_from_all_apps() {
+    let mut h = radio_on("radio,sonos,spotify,timer");
+    h.all_apps();
+    h.shell.input(Input::Turn(2));
+    h.wait(500);
+    h.tap_on("One");
+    assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::App, Module::Radio, vec![]));
+}
+
+#[test]
+fn turning_the_clock_goes_for_the_volume_of_what_plays() {
+    let mut h = radio_on("radio,sonos,spotify,timer");
+    h.shell.open(Module::Timer);
+    h.wait(300);
+    h.all_apps();
+    h.drag(0, -120, 200);
+    assert_eq!(h.shell.view(), View::Idle);
+    h.shell.input(Input::Turn(2));
+    h.wait(500);
+    assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::App, Module::Radio, vec![]));
+    h.shell.input(Input::Turn(-10));
+    assert_eq!(h.actions(), [Action::Speakers(Order::Volume(0))]);
+    h.wait(3000);
+    h.find("Muted");
+}
+
+#[test]
+fn a_swipe_to_the_right_closes_a_sheet_and_the_last_speaker_stays() {
+    let mut h = radio_on("radio,sonos,timer");
+    h.tap_at(180, 68);
+    h.tap_at(180, 122);
+    assert_eq!(h.actions(), []);
+    h.find("Add another one first");
+    h.drag(120, 0, 150);
+    assert_eq!(h.shell.view(), View::App);
+    h.drag(0, 150, 200);
+    assert_eq!(h.shell.view(), View::Timer);
+    h.drag(120, 0, 150);
+    assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::App, Module::Radio, vec![]));
+}
+
+#[test]
+fn without_wi_fi_a_tap_goes_to_the_networks() {
+    for (app, name) in [(Module::Radio, "radio"), (Module::Spotify, "spotify"), (Module::Podcasts, "podcasts"), (Module::Ambiance, "ambiance")] {
+        let mut h = Hand::new(&format!("{name},sonos"));
+        h.shell.event(Event::Rooms(&[], 0));
+        h.shell.open(app);
+        h.wait(300);
+        h.tap_on("No Wi-Fi. Tap to connect");
+        assert_eq!((h.shell.view(), h.actions()), (View::Setup, vec![Seek::Look.into()]), "{app:?}");
+    }
+}
+
+#[test]
+fn the_time_of_an_alarm_does_not_move_as_the_clock_leaves() {
+    let mut h = Hand::new("radio,alarm");
+    let alarms = [Some(Alarm { minute: 420, days: Days::DAILY, on: true }), None, None, None];
+    h.shell.event(Event::Preferences(Preferences { alarms, ..Preferences::DEFAULT }));
+    h.shell.event(Event::Time(LUNCH));
+    h.wait(62_000);
+    assert_eq!(h.shell.view(), View::Idle);
+    h.find("07\u{2236}00");
+    h.shell.input(Input::Down { x: 180, y: 180 });
+    h.wait(2000);
+    h.find("07\u{2236}00");
+}
+
+#[test]
+fn names_leave_out_what_there_are_no_letters_for() {
+    for (name, shown) in [("\u{1f525} Hot \u{1f525} \u{e5}r", "Hot \u{e5}r"), ("Party \u{1f389}", "Party")] {
+        signed_in(&[name, "B"]).find(shown);
+    }
 }

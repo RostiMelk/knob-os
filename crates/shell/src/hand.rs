@@ -2,9 +2,10 @@
 
 use crate::app::Role;
 use crate::host::Haptic;
+use crate::services::{Place, Rings};
 use crate::sheet::Page;
-use crate::stage;
-use crate::touch::Touch;
+use crate::stage::{self, Button};
+use crate::touch::{Swipe, Touch};
 use crate::{Input, Shell};
 
 /// How long after stopping the alarm a tap still belongs to that.
@@ -22,6 +23,8 @@ pub(crate) enum Grip {
     App,
     /// The launcher does.
     Launcher,
+    /// The list of the app in front does, up and down.
+    List,
     /// Nobody follows it; it may still be a swipe.
     Loose,
     /// Pulling the app up into the launcher, or back down.
@@ -43,6 +46,8 @@ pub(crate) struct Hand {
     pub late: bool,
     /// Turned while holding: letting go opens the app in the middle.
     pub turned: bool,
+    /// How far down the list was that it moves.
+    pub scrolled: f32,
 }
 
 impl Shell {
@@ -68,6 +73,7 @@ impl Shell {
                     from: (x, y),
                     late,
                     turned: false,
+                    scrolled: 0.0,
                 });
                 self.press.to = 1.0;
             }
@@ -92,7 +98,11 @@ impl Shell {
             self.apps.get(timer).turn(by, &mut self.services);
         } else if self.idle.is_on() {
             if self.idle.turn(by, self.now) {
-                self.wake();
+                // While something plays, it's the volume they're after.
+                match self.playing() {
+                    Some(app) => self.open(app),
+                    None => self.wake(),
+                }
             }
         } else if !self.apps.get(self.front).turn(by, &mut self.services) && self.plays() {
             self.dial.turn(by, &mut self.services);
@@ -104,6 +114,7 @@ impl Shell {
         let Some(hand) = &mut self.hand else { return };
         hand.touch.moved(x, y, self.now);
         let (dx, dy) = (x - hand.from.0, y - hand.from.1);
+        let bare = self.launcher.is_gone() && !self.idle.is_on() && self.sheet.page().is_none() && !self.timer.drawer.is_open();
         if hand.grip == Grip::Undecided && !hand.touch.still {
             let sideways = dx.abs() > dy.abs();
             hand.grip = if self.services.ring.is_some() {
@@ -112,6 +123,9 @@ impl Shell {
                 Grip::Carry
             } else if self.sheet.page().is_some() {
                 if sideways { Grip::Loose } else { Grip::Sheet }
+            } else if !sideways && bare && let Some((rows, count)) = self.apps.get(self.front).list(&self.services) && rows.gives(hand.from.1, dy, count) {
+                hand.scrolled = rows.scroll(count);
+                Grip::List
             } else if self.timer.drawer.is_open() || !sideways && dy > 0 && self.launcher.is_gone() && can_time {
                 if sideways { Grip::Loose } else { Grip::Timer }
             } else if !sideways && (dy < 0 || !self.launcher.is_gone()) {
@@ -149,6 +163,11 @@ impl Shell {
             Grip::Carry => self.launcher.carry(dx, &mut self.services),
             Grip::App => {
                 self.apps.get(self.front).drag(dx, &mut self.services);
+            }
+            Grip::List => {
+                if let Some((rows, count)) = self.apps.get(self.front).list(&self.services) {
+                    rows.drag(hand.scrolled, dy, count);
+                }
             }
             Grip::Home => self.launcher.pull(dx, dy),
             _ => {}
@@ -188,17 +207,19 @@ impl Shell {
             Grip::Home if turned => self.open(self.launcher.selected(&self.services)),
             Grip::Undecided if self.services.ring.is_some() => {
                 self.stopped_at = Some(self.now);
-                if stage::on_button(x, y, &stage::ANSWERS) == Some(stage::LEFT) {
-                    self.services.snooze();
-                } else {
-                    self.services.hush();
-                }
+                self.answer(stage::on_button(x, y, &stage::ANSWERS));
             }
             Grip::Undecided if late => {}
             Grip::Undecided => self.tap(x, y),
             Grip::Loose if self.services.ring.is_some() || self.idle.is_on() => {}
             Grip::Loose => {
-                if let Some(swipe) = touch.swipe(self.now) {
+                let Some(swipe) = touch.swipe(self.now) else { return };
+                if self.sheet.page().is_some() || self.timer.drawer.is_open() {
+                    if swipe == Swipe::Right {
+                        self.sheet.drawer.close();
+                        self.timer.close();
+                    }
+                } else {
                     self.apps.get(self.front).swipe(swipe, &mut self.services);
                 }
             }
@@ -209,6 +230,22 @@ impl Shell {
                 let (vx, vy) = touch.speed(self.now);
                 self.let_go(grip, vx, vy);
             }
+        }
+    }
+
+    /// Someone tapped what rings. Whoever's still asleep doesn't aim: next to the
+    /// buttons an alarm only snoozes, while a timer is done.
+    fn answer(&mut self, button: Option<Button>) {
+        let wakes = self.services.is_loud() && self.rang == Rings::Alarm;
+        let snoozes = if wakes { button != Some(stage::RIGHT) } else { self.services.is_loud() && button == Some(stage::LEFT) };
+        if !snoozes {
+            return self.services.hush();
+        }
+        self.services.snooze();
+        if let Some(app) = self.services.modules.acting_as(Role::Alarm).filter(|_| wakes && !self.setup.is_on()) {
+            // It says until when.
+            self.open(app);
+            self.apps.get(app).enter(true, &mut self.services);
         }
     }
 
@@ -228,6 +265,11 @@ impl Shell {
                 }
             }
             Grip::App => self.apps.get(self.front).drop(vx, &mut self.services),
+            Grip::List => {
+                if let Some((rows, count)) = self.apps.get(self.front).list(&self.services) {
+                    rows.drop(vy, count);
+                }
+            }
             Grip::Launcher => self.launcher.drop(vx, &self.services),
             Grip::Carry => self.launcher.put_down(),
             _ => {}
@@ -238,6 +280,11 @@ impl Shell {
         let bar = self.apps.get(self.front).bar_at(&self.services);
         if self.launcher.carries() {
             self.launcher.put_down();
+        } else if self.launcher.is_open() && stage::on_pill(x, y) {
+            match self.playing() {
+                Some(app) => self.open(app),
+                None => self.services.go = Some(Place::Networks),
+            }
         } else if self.launcher.is_open() {
             if let Some(app) = self.launcher.tap(x, y, &mut self.services) {
                 self.open(app);
@@ -254,6 +301,8 @@ impl Shell {
             self.sheet.open(Page::Speakers, &mut self.services);
         } else if stage::on_bar(x, y, bar) {
             self.launcher.hop(self.front, &self.services);
+        } else if self.services.offline().is_some() && self.front.manifest().shows.is_some() && !self.services.playback.shows() && stage::beside(x, y).is_none() {
+            self.services.go = Some(Place::Networks);
         } else {
             self.apps.get(self.front).tap(x, y, &mut self.services);
         }

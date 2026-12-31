@@ -74,7 +74,7 @@ export async function search(what: { name: string } | { countrycode: string }, s
     seen.add(known(name));
     const tags = s.tags.split(",").map((t) => t.trim()).filter((t) => t && t.length < 20).slice(0, 2);
     const country = "name" in what && s.countrycode ? [countryName(s.countrycode)] : [];
-    out.push({ name, url, favicon: s.favicon.trim(), about: [...country, ...tags].join(" · ") });
+    out.push({ name, url, favicon: s.favicon.trim(), about: [...country, ...tags].join(", ") });
     if (out.length === ENOUGH) break;
   }
   return out;

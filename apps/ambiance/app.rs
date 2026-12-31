@@ -9,11 +9,11 @@ use crate::sounds::Sound;
 use crate::stage::{self, Carousel, SMALL, Way};
 use crate::text::Str;
 
-const LENGTHS: [(u16, Way); 4] = [
-    (30, Way { icon: assets::NIGHT, label: "30 min" }),
-    (60, Way { icon: assets::NIGHT, label: "1 hour" }),
-    (120, Way { icon: assets::NIGHT, label: "2 hours" }),
-    (480, Way { icon: assets::NIGHT, label: "8 hours" }),
+const LENGTHS: [(u16, &str, Way); 4] = [
+    (30, "30 min", Way { icon: assets::NIGHT, label: "For 30 min" }),
+    (60, "1 hour", Way { icon: assets::NIGHT, label: "For 1 hour" }),
+    (120, "2 hours", Way { icon: assets::NIGHT, label: "For 2 hours" }),
+    (480, "8 hours", Way { icon: assets::NIGHT, label: "For 8 hours" }),
 ];
 
 /// Sounds to turn through, where a tap plays one for a while. Under them is for
@@ -72,7 +72,7 @@ impl App for AppMain {
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
         if AppMain::on(s).is_some() {
             s.toggle();
-        } else if stage::on_way(x, y, s, &[LENGTHS[self.length].1]).is_some() {
+        } else if stage::on_way(x, y, s, &[LENGTHS[self.length].2]).is_some() {
             self.length = (self.length + 1) % LENGTHS.len();
             s.act(Haptic::Tick);
         } else if let Some(side) = stage::beside(x, y) {
@@ -131,12 +131,12 @@ impl App for AppMain {
             stage::countdown(l, s);
             return;
         }
-        let (_, length) = LENGTHS[self.length];
+        let (_, time, length) = LENGTHS[self.length];
         let mut hint = Str::<32>::from("Tap to play");
         if s.timer.left > 0 {
             // Then there's only room for its icon below.
-            hint.push(" · ");
-            hint.push(length.label);
+            hint.push(", ");
+            hint.push(time);
         }
         stage::caption(l, Sound::ALL[self.center()].name(), s.silent().unwrap_or(hint.as_str()));
         stage::ways(l, s, &[length]);

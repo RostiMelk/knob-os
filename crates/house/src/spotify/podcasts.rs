@@ -48,8 +48,8 @@ impl Episode {
         super::number(&self.uri)
     }
 
-    pub(super) fn playable(&self) -> Playable {
-        Playable { kind: Kind::Episode, uri: self.uri.clone(), title: self.title.clone(), first: 0 }
+    pub(super) fn playable(&self, show: &str) -> Playable {
+        Playable { kind: Kind::Episode, uri: self.uri.clone(), title: self.title.clone(), by: show.into(), first: 0 }
     }
 }
 
@@ -154,13 +154,13 @@ pub(super) async fn look(net: &impl Net, desk: &Desk, shelf: &mut Shelf, followe
 pub(super) async fn answer(net: &impl Net, desk: &Desk) -> ! {
     loop {
         let id = wondered().await;
-        let show = desk.with(|d| d.shows.iter().find(|s| s.id() == id).map(|s| s.uri.clone()));
-        let all = match show.zip(desk.works()) {
-            Some((show, works)) => boxed(|| on(net, &works, &show, MAX_EPISODES)).await,
-            None => None,
+        let show = desk.with(|d| d.shows.iter().find(|s| s.id() == id).cloned());
+        let all = match (&show, desk.works()) {
+            (Some(show), Some(works)) => boxed(|| on(net, &works, &show.uri, MAX_EPISODES)).await,
+            _ => None,
         };
-        if let Some(all) = &all {
-            desk.with(|d| d.episodes = all.clone());
+        if let (Some(all), Some(show)) = (&all, show) {
+            desk.with(|d| d.episodes = (show.title, all.clone()));
         }
         tell(News::Episodes(id, all)).await;
     }

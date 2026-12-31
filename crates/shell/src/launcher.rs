@@ -27,6 +27,8 @@ const OVER: f32 = 0.55;
 /// From here, in px off the middle, the row comes along, a place every so often.
 const EDGE: f32 = 96.0;
 const EDGE_MS: u32 = 420;
+/// How fast it sets off when it can't go that way, in px per second.
+const NUDGE: f32 = 700.0;
 
 /// Every app in a row, turned past like stations. The one in front isn't
 /// covered by it: it shrinks until it's its own icon, with a finger or without.
@@ -240,6 +242,9 @@ impl Launcher {
             for _ in 0..by.abs() {
                 if c.go(by.signum(), s) {
                     self.row.by(by.signum());
+                } else {
+                    // There's no further.
+                    c.hang.speed = NUDGE * by.signum() as f32;
                 }
             }
             return;

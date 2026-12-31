@@ -14,12 +14,13 @@ use shell::knob::Host;
 use shell::services::Talk;
 use shell::{
     Access, Action, Ask, Departure, Dim, Event, Haptic, Lamps, Listed, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
-    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State,
+    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished,
 };
 
 use crate::assistant::{Brief, Errand, Outcome, brief, carry_out};
 use crate::departures::Leaves;
 use crate::lights::Lamp;
+use crate::sonos::Part;
 use crate::spotify::{Episode, Show};
 
 /// `shell::Lamps`
@@ -55,6 +56,7 @@ pub enum News {
     Leaving(u8, Option<Vec<Leaves>>),
     Shows(Vec<Show>),
     Episodes(u32, Option<Vec<Episode>>),
+    Unfinished(Vec<Part>),
     Lamps(Bulbs),
     /// What someone said so far.
     Heard(String),
@@ -108,6 +110,7 @@ pub(crate) static WISHES: Queue<Wish> = Queue::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static ASKED: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 static WONDERED: Signal<CriticalSectionRawMutex, u32> = Signal::new();
+static SIGNED_OUT: Channel<CriticalSectionRawMutex, u8, MAX_PEOPLE> = Channel::new();
 static TALKED: Channel<CriticalSectionRawMutex, Asked, 4> = Channel::new();
 static LOUD: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 static CAME: Signal<CriticalSectionRawMutex, Outcome> = Signal::new();
@@ -194,6 +197,12 @@ pub async fn wondered() -> u32 {
     WONDERED.wait().await
 }
 
+/// Someone wants no more to do with Spotify here, by their place among the
+/// people.
+pub async fn signed_out() -> u8 {
+    SIGNED_OUT.receive().await
+}
+
 /// How they like it now.
 pub async fn preferred() -> Preferences {
     PREFERRED.wait().await
@@ -255,6 +264,7 @@ impl Host for Front {
                 Action::Episodes(show) => WONDERED.signal(show),
                 Action::Speakers(wish) if !self.hands_off => order(wish),
                 Action::Prefer(preferences) if !self.hands_off => PREFERRED.signal(preferences),
+                Action::SignOut(who) if !self.hands_off => _ = SIGNED_OUT.try_send(who),
                 Action::Lamps => WISHES.add(Wish::Look, |last| *last == Wish::Look),
                 Action::Lamp(which, dim) if !self.hands_off => {
                     // Only where a turn ends matters, as with the volume.
@@ -271,7 +281,7 @@ impl Host for Front {
                         Ask::Forget => Asked::Forget,
                     });
                 }
-                Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) | Action::Assistant(_) => {}
+                Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) | Action::Assistant(_) | Action::SignOut(_) => {}
                 // Nobody here can do this yet.
                 Action::Update => {}
             }
@@ -350,6 +360,11 @@ fn deliver(shell: &mut Shell, news: News) {
         News::Episodes(show, Some(all)) => {
             let (some, n) = borrow::<_, _, MAX_EPISODES>(all, NO_EPISODE, episode);
             shell.event(Event::Episodes(*show, Some(&some[..n])))
+        }
+        News::Unfinished(all) => {
+            let none = Unfinished { id: 0, title: "", show: "", left: 0 };
+            let (some, n) = borrow::<_, _, MAX_UNFINISHED>(all, none, |p| Unfinished { id: p.id(), title: &p.title, show: &p.show, left: p.left() });
+            shell.event(Event::Unfinished(&some[..n]))
         }
         News::Leaving(stop, None) => shell.event(Event::Leaving(*stop, None)),
         News::Leaving(stop, Some(all)) => {

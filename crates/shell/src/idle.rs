@@ -43,8 +43,8 @@ const SWIPE_ENTER: f32 = 40.0;
 const CHANGE_MS: u32 = (AFTER_APP_MS + ENTER_WAVE_MS + ENTER_MS) as u32;
 
 /// Turned this far in one go, someone wants the app and didn't just bump it.
-const WAKE_DETENTS: i32 = 3;
-const WAKE_MS: u32 = 900;
+const WAKE_DETENTS: i32 = 2;
+const WAKE_MS: u32 = 1500;
 
 const MID: i32 = W / 2;
 

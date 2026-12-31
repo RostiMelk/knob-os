@@ -94,8 +94,8 @@ pub(super) struct State {
     pub found: Option<(List, usize)>,
     link: Link,
     pub shows: Vec<Show>,
-    /// Of the show someone looked at last.
-    pub episodes: Vec<Episode>,
+    /// Of the show someone looked at last, and what that's called.
+    pub episodes: (String, Vec<Episode>),
 }
 
 pub struct Desk {
@@ -123,7 +123,7 @@ impl Desk {
             found: None,
             link: Link::None,
             shows: Vec::new(),
-            episodes: Vec::new(),
+            episodes: (String::new(), Vec::new()),
         };
         Desk { state: Mutex::new(RefCell::new(state)), bell: Signal::new() }
     }
@@ -160,6 +160,17 @@ impl Desk {
         self.with(|s| s.before = core::mem::replace(&mut s.lists, lists));
     }
 
+    /// Someone has signed out. What they left to ask with goes too, and with the
+    /// last one everything they had.
+    pub(super) fn left(&self, nobody: bool) {
+        self.with(|s| {
+            s.works = None;
+            if nobody {
+                (s.lists, s.before, s.shows, s.episodes, s.found) = Default::default();
+            }
+        });
+    }
+
     pub(super) fn lend(&self, works: String) {
         self.with(|s| s.works = Some((works, Instant::now() + WORKS)));
     }
@@ -171,7 +182,11 @@ impl Desk {
 
     /// The playlist or episode with that number, for the speakers to play.
     pub fn start(&self, id: u32) -> Option<Playable> {
-        let episode = self.with(|s| s.shows.iter().map(|s| &s.latest).chain(&s.episodes).find(|e| e.id() == id).map(Episode::playable));
+        let episode = self.with(|s| {
+            let older = s.episodes.1.iter().map(|e| (&s.episodes.0, e));
+            let (show, e) = s.shows.iter().map(|s| (&s.title, &s.latest)).chain(older).find(|(_, e)| e.id() == id)?;
+            Some(e.playable(show))
+        });
         if episode.is_some() {
             return episode;
         }

@@ -3,7 +3,7 @@ use gfx::{Code, List, Shine, W, rgb};
 use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
 use crate::host::{Action, Dim, Event, Haptic, Lamp, Lamps, MAX_LAMPS};
-use crate::services::Services;
+use crate::services::{Place as Goes, Services};
 use crate::stage::{self, Button, NOTE_Y, Row, Rows};
 use crate::text::{Str, fit};
 use crate::{WHITE, assets};
@@ -363,6 +363,9 @@ impl App for AppMain {
 
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
         if self.how != How::Here {
+            if self.how == How::Unknown && s.system.wifi.is_empty() {
+                s.go = Some(Goes::Networks);
+            }
             return;
         }
         match self.page {
@@ -389,6 +392,16 @@ impl App for AppMain {
             }
             Page::Scan => self.back(s),
         }
+    }
+
+    fn list(&mut self, _s: &Services) -> Option<(&mut Rows, usize)> {
+        let (room, count) = match self.page {
+            _ if self.how != How::Here => return None,
+            Page::Rooms => (false, self.rows(None)),
+            Page::Room(i) => (true, self.rows(Some(i))),
+            _ => return None,
+        };
+        Some((if room { &mut self.lamps } else { &mut self.rooms }, count))
     }
 
     fn back(&mut self, _s: &mut Services) {
@@ -439,12 +452,13 @@ impl App for AppMain {
         Some(if self.scans() { PAPER.around } else { stage::PLAIN })
     }
 
-    fn draw(&self, l: &mut List, _s: &Services) {
+    fn draw(&self, l: &mut List, s: &Services) {
         if self.how != How::Here || self.count == 0 {
             let (title, about) = match self.how {
                 _ if self.how == How::Locked || self.code.is_none() => {
-                    return stage::scan(l, self.code, PAPER, "Scan to add your lamps", "They’re on an IKEA gateway", NEEDS);
+                    return stage::scan(l, self.code, PAPER, "Scan to add your lamps", "Works with IKEA lamps", NEEDS);
                 }
+                How::Unknown if s.system.wifi.is_empty() => ("No Wi-Fi", ["Tap to connect", ""]),
                 How::Unknown => ("Looking", ["for your lamps", ""]),
                 How::Lost => ("No answer", ["from the IKEA gateway.", "Is it plugged in?"]),
                 How::Nobody => ("No gateway", ["Lamps need an IKEA gateway", "on the same network"]),

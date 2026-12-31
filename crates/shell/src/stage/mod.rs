@@ -197,6 +197,7 @@ pub fn playing(l: &mut List, p: &Playback) {
         State::Stopped => "Tap to choose",
         State::Loading => "Loading…",
         State::Paused => "Paused",
+        State::Playing if p.volume == 0 => "Muted",
         State::Playing if p.by.is_empty() => if matches!(p.source, Source::Station(_)) { "Live" } else { "Playing" },
         State::Playing => p.by.as_str(),
     };

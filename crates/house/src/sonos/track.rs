@@ -69,6 +69,12 @@ fn station(uri: &str, stations: &[Station]) -> Option<usize> {
     uri.contains("://").then(|| stations.iter().position(|s| bare(s.url) == bare(uri)))?
 }
 
+/// Which episode that is, as Spotify has it.
+pub fn episode(uri: &str) -> Option<String> {
+    let (_, rest) = uri.split_once("spotify%3aepisode%3a").or_else(|| uri.split_once("spotify:episode:"))?;
+    Some(format!("spotify:episode:{}", rest.split(['?', '&']).next()?))
+}
+
 /// Where sound comes from.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Origin {
@@ -177,7 +183,7 @@ impl Now {
         let from = Origin::of(&uri);
         now.source = match from {
             Origin::Nothing => return now,
-            Origin::Spotify if uri.contains("spotify%3aepisode") || uri.contains("spotify:episode") => Source::Podcast,
+            Origin::Spotify if episode(&uri).is_some() => Source::Podcast,
             Origin::Spotify => Source::Spotify,
             _ => Source::Other,
         };

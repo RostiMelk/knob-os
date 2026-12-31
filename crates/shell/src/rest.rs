@@ -32,9 +32,7 @@ impl Shell {
     pub(crate) fn follow(&mut self) {
         let s = &self.services;
         let resting = self.idle.is_on();
-        let Some(app) = s.music_app().filter(|_| s.playback.shows()) else {
-            return;
-        };
+        let Some(app) = self.playing() else { return };
         if self.wanted && resting && !self.called {
             return;
         }
@@ -87,7 +85,7 @@ impl Shell {
         if self.launcher.is_open() && self.hand.is_none() && self.launcher.away() > 0.95 {
             self.idle.vanish();
         }
-        let lit = !left || s.timer.running || s.ring.is_some() || self.setup.is_on();
+        let lit = !left || s.timer.running || s.is_loud() || self.setup.is_on();
         let bright = s.preferences.light as f32;
         self.light.to = if lit { bright } else { DIM.min(bright * DIM_SHARE) };
         // There at once for a hand, and off again unnoticed.

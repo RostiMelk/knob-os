@@ -4,13 +4,11 @@ use crate::WHITE;
 use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_38, TEXT_16};
-use crate::host::{Account, Action, Event, Haptic, MAX_EPISODES, MAX_SHOWS, Order, Source, State};
+use crate::host::{Account, Action, Event, Haptic, MAX_EPISODES, MAX_SHOWS, MAX_UNFINISHED, Order, Source, State};
 use crate::services::Services;
-use crate::stage::{self, Carousel, NEAR, Row, Rows, SMALL, Waits, Way};
+use crate::stage::{self, Carousel, Looking, NEAR, Row, Rows, SMALL, Tile, Waits, Way};
 use crate::text::Str;
 
-/// How long the shows stay over what plays, untouched.
-const LOOKING_MS: u32 = 8000;
 /// How long it says how far it jumped.
 const JUMPED_MS: u32 = 1500;
 const MID: i32 = W / 2;
@@ -43,24 +41,30 @@ impl Episode {
         Episode { id: e.id, title: Str::from(e.title), date: e.date, minutes: e.minutes }
     }
 
-    /// `Yesterday · 48 min`
-    fn about(&self, s: &Services) -> Str<48> {
+    /// `Yesterday, 48 min`, or how many are `left` if someone heard a part of it.
+    fn about(&self, left: Option<u16>, s: &Services) -> Str<48> {
         let mut out = Str::new();
         if let Some(clock) = s.clock.filter(|_| self.date > 0) {
             out.ago(self.date, clock.date);
         }
         if self.minutes > 0 {
-            out.push(if out.is_empty() { "" } else { " · " });
-            let (hours, minutes) = (self.minutes as u32 / 60, self.minutes as u32 % 60);
-            if hours > 0 {
-                out.number(hours);
-                out.push(" h ");
-            }
-            out.number(minutes);
-            out.push(" min");
+            out.push(if out.is_empty() { "" } else { ", " });
+            push_minutes(&mut out, left.unwrap_or(self.minutes));
+            out.push(if left.is_some() { " left" } else { "" });
         }
         out
     }
+}
+
+/// `1 h 5 min`
+fn push_minutes(out: &mut Str<48>, minutes: u16) {
+    let (hours, minutes) = (minutes as u32 / 60, minutes as u32 % 60);
+    if hours > 0 {
+        out.number(hours);
+        out.push(" h ");
+    }
+    out.number(minutes);
+    out.push(" min");
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -71,8 +75,17 @@ enum Page {
     Episodes,
 }
 
+/// What one of the tiles is.
+#[derive(Clone, Copy, PartialEq)]
+enum Item {
+    /// The episode they were in the middle of.
+    Continue,
+    Show(usize),
+}
+
 /// Shows to turn through, newest first, where a tap plays the latest episode.
-/// What plays takes their place.
+/// The one someone didn't finish is in front of them, and what plays takes
+/// their place.
 pub struct AppMain {
     page: Page,
     code: Option<&'static Code>,
@@ -84,8 +97,14 @@ pub struct AppMain {
     choice: Carousel,
     /// 1 while choosing, 0 while listening.
     browse: Spring,
-    /// Choosing while something plays, and when that was last touched.
-    looking: Option<u32>,
+    looking: Looking,
+    /// What they didn't finish, the last one first: its number, and how many
+    /// minutes are left. And what the last one is called, and its show.
+    unfinished: [(u32, u16); MAX_UNFINISHED],
+    last: Option<(Str<64>, Str<48>)>,
+    /// Whether that's in the row, and whether anyone has moved it since.
+    led: bool,
+    moved: bool,
     /// Which show the list is of, and what's on it once that's here.
     of: usize,
     episodes: [Episode; MAX_EPISODES],
@@ -111,7 +130,11 @@ impl AppMain {
             known: false,
             choice: Carousel::new(),
             browse: Spring::new(1.0, 24.0),
-            looking: None,
+            looking: Looking::new(),
+            unfinished: [(0, 0); MAX_UNFINISHED],
+            last: None,
+            led: false,
+            moved: false,
             of: 0,
             episodes: [NO_EPISODE; MAX_EPISODES],
             listed: None,
@@ -128,15 +151,11 @@ impl AppMain {
     }
 
     fn choosing(&self, s: &Services) -> bool {
-        !AppMain::has_one(s) || self.looking.is_some()
+        !AppMain::has_one(s) || self.looking.is_on()
     }
 
     fn signs_in(&self, s: &Services) -> bool {
         self.code.is_some() && !AppMain::has_one(s) && self.account.is_out()
-    }
-
-    fn touch(&mut self, s: &Services) {
-        self.looking = self.looking.map(|_| s.now());
     }
 
     /// The first thing on screen without its cover.
@@ -144,26 +163,65 @@ impl AppMain {
         if !self.choosing(s) {
             return s.playback.art.is_none().then_some(MAX_SHOWS);
         }
-        let shows = &self.shows[..self.count];
-        let near = |i: i32| (self.choice.points_at() + i).rem_euclid(self.count.max(1) as i32) as usize;
-        (-1..=1).map(near).find(|i| shows.get(*i).is_some_and(|show| show.art.is_none()))
+        let at = self.choice.points_at();
+        (at - 1..=at + 1).filter_map(|i| self.show(self.item(i))).find(|i| self.count > 0 && self.shows[*i].art.is_none())
     }
 
-    fn chosen(&self) -> usize {
-        self.choice.center(self.count)
+    fn item(&self, i: i32) -> Item {
+        match i.rem_euclid((self.count as i32 + self.led as i32).max(1)) - self.led as i32 {
+            -1 => Item::Continue,
+            i => Item::Show(i as usize),
+        }
     }
 
-    fn play(&mut self, episode: Episode, s: &mut Services) {
-        let show = self.shows[self.of];
-        (self.refused, self.looking, self.page) = (false, None, Page::Shows);
+    fn chosen(&self) -> Item {
+        self.item(self.choice.points_at())
+    }
+
+    /// Whose episode that is. They may not follow that one.
+    fn show(&self, item: Item) -> Option<usize> {
+        match item {
+            Item::Show(i) => Some(i),
+            Item::Continue => {
+                let (_, show) = self.last.as_ref()?;
+                self.shows[..self.count].iter().position(|s| s.title == *show)
+            }
+        }
+    }
+
+    fn art(&self, item: Item) -> Tile<'static> {
+        match self.show(item) {
+            Some(i) => self.waits.tile(self.shows[i].art),
+            None => Tile::Picture(Module::Podcasts.icon()),
+        }
+    }
+
+    fn left(&self, episode: u32) -> Option<u16> {
+        self.unfinished.iter().find(|(id, _)| *id == episode).map(|(_, left)| *left)
+    }
+
+    fn play(&mut self, id: u32, title: &str, show: &str, art: Option<Image>, s: &mut Services) {
+        (self.refused, self.page) = (false, Page::Shows);
+        self.looking.stop();
         s.queue.clear();
-        s.expect(Source::Podcast, episode.title.as_str(), show.title.as_str(), show.art);
-        s.act(Order::PlayList(episode.id));
+        s.expect(Source::Podcast, title, show, art);
+        s.act(Order::PlayList(id));
     }
 
-    /// Asks for all of the show they chose. The latest is known already.
-    fn list(&mut self, s: &mut Services) {
-        (self.of, self.page, self.listed, self.lost) = (self.chosen(), Page::Episodes, None, false);
+    fn play_episode(&mut self, of: usize, episode: Episode, s: &mut Services) {
+        let show = self.shows[of];
+        self.play(episode.id, episode.title.as_str(), show.title.as_str(), show.art, s);
+    }
+
+    fn go_on(&mut self, s: &mut Services) {
+        let Some((title, show)) = self.last else { return };
+        let art = self.show(Item::Continue).map_or(Some(Module::Podcasts.icon()), |i| self.shows[i].art);
+        self.play(self.unfinished[0].0, title.as_str(), show.as_str(), art, s);
+    }
+
+    /// Asks for all of that show. The latest is known already.
+    fn list(&mut self, of: usize, s: &mut Services) {
+        (self.of, self.page, self.listed, self.lost) = (of, Page::Episodes, None, false);
         self.rows.jump(0);
         s.act(Action::Episodes(self.shows[self.of].id));
     }
@@ -187,7 +245,8 @@ impl App for AppMain {
                 }
             }
             Event::Shows(all) => {
-                let (chosen, of) = (self.shows[self.chosen()].id, self.shows[self.of].id);
+                let at = self.chosen();
+                let (chosen, of) = (self.show(at).map(|i| self.shows[i].id), self.shows[self.of].id);
                 let old = self.shows;
                 self.known = true;
                 self.count = all.len().min(MAX_SHOWS);
@@ -197,8 +256,10 @@ impl App for AppMain {
                 }
                 // There can be a new order, and they stay with what they looked at.
                 let place = |id| self.shows[..self.count].iter().position(|show| show.id == id);
-                let (chosen, of) = (place(chosen), place(of));
-                self.choice.jump(chosen.unwrap_or(0) as i32);
+                let (chosen, of) = (chosen.and_then(place), place(of));
+                if at != Item::Continue {
+                    self.choice.jump(chosen.map_or(0, |i| i as i32 + self.led as i32));
+                }
                 self.of = of.unwrap_or(0);
                 if of.is_none() {
                     self.page = Page::Shows;
@@ -216,6 +277,11 @@ impl App for AppMain {
                     self.episodes.iter_mut().zip(all).for_each(|(to, e)| *to = Episode::from(e));
                 }
             }
+            Event::Unfinished(all) => {
+                self.unfinished = [(0, 0); MAX_UNFINISHED];
+                self.unfinished.iter_mut().zip(all).for_each(|(to, e)| *to = (e.id, e.left));
+                self.last = all.first().map(|e| (Str::from(e.title), Str::from(e.show)));
+            }
             Event::Refused if s.playback.source == Source::Nothing => {
                 self.refused = true;
             }
@@ -224,14 +290,15 @@ impl App for AppMain {
     }
 
     fn enter(&mut self, _asked: bool, s: &mut Services) {
-        (self.page, self.looking, self.refused) = (Page::Shows, None, false);
+        (self.page, self.refused, self.moved) = (Page::Shows, false, false);
+        self.looking.stop();
         self.choice.jump(0);
         self.browse.jump(self.choosing(s) as i32 as f32);
     }
 
     fn turn(&mut self, by: i32, s: &mut Services) -> bool {
+        self.looking.touch(s.now());
         if self.page == Page::Episodes {
-            self.touch(s);
             self.rows.turn(by, self.listed().len(), s);
             return true;
         }
@@ -241,24 +308,23 @@ impl App for AppMain {
         if !self.choosing(s) || self.count == 0 {
             return false;
         }
-        self.touch(s);
-        self.refused = false;
+        (self.refused, self.moved) = (false, true);
         self.choice.by(by);
         s.act(Haptic::Tick);
         true
     }
 
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
-        self.touch(s);
+        self.looking.touch(s.now());
         if self.page == Page::Episodes {
             match self.rows.tap(y, self.listed().len()).map(|i| self.listed()[i]) {
-                Some(episode) if s.silent().is_none() => self.play(episode, s),
+                Some(episode) if s.silent().is_none() => self.play_episode(self.of, episode, s),
                 None if stage::on_pill(x, y) => self.back(s),
                 _ => {}
             }
         } else if !self.choosing(s) {
             if stage::on_way(x, y, s, &[SHOWS]).is_some() && self.count > 0 {
-                self.looking = Some(s.now());
+                self.looking.start(s.now());
             } else if let Some(side) = stage::beside(x, y) {
                 let by = if side < 0 { -15 } else { 30 };
                 let so_far = if s.now().wrapping_sub(self.jumped.1) < JUMPED_MS { self.jumped.0 } else { 0 };
@@ -269,13 +335,15 @@ impl App for AppMain {
                 s.toggle();
             }
         } else if self.count == 0 {
-        } else if stage::on_way(x, y, s, &[EPISODES]).is_some() {
-            self.list(s);
+        } else if stage::on_way(x, y, s, &[EPISODES]).is_some() && let Some(of) = self.show(self.chosen()) {
+            self.list(of, s);
         } else if let Some(side) = stage::beside(x, y) {
             self.turn(side, s);
         } else if s.silent().is_none() {
-            self.of = self.chosen();
-            self.play(self.shows[self.of].latest, s);
+            match self.chosen() {
+                Item::Continue => self.go_on(s),
+                Item::Show(i) => self.play_episode(i, self.shows[i].latest, s),
+            }
         }
     }
 
@@ -283,13 +351,18 @@ impl App for AppMain {
         self.page == Page::Shows && !self.signs_in(s) && (AppMain::has_one(s) || self.count > 0 && s.silent().is_none())
     }
 
+    fn list(&mut self, _s: &Services) -> Option<(&mut Rows, usize)> {
+        let count = self.listed().len();
+        (self.page == Page::Episodes).then_some((&mut self.rows, count))
+    }
+
     fn drag(&mut self, dx: i32, s: &mut Services) -> bool {
         if self.page == Page::Episodes || self.count == 0 || !self.choosing(s) {
             return false;
         }
-        self.touch(s);
+        self.looking.touch(s.now());
         self.choice.drag(dx, NEAR);
-        self.refused = false;
+        (self.refused, self.moved) = (false, true);
         true
     }
 
@@ -300,7 +373,7 @@ impl App for AppMain {
     fn back(&mut self, s: &mut Services) {
         if self.page == Page::Episodes {
             self.page = Page::Shows;
-            self.touch(s);
+            self.looking.touch(s.now());
         }
     }
 
@@ -313,17 +386,27 @@ impl App for AppMain {
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        if self.looking.is_some_and(|since| !AppMain::has_one(s) || !self.choice.held() && s.now().wrapping_sub(since) > LOOKING_MS) {
-            (self.looking, self.page) = (None, Page::Shows);
+        if self.looking.is_on() && (!AppMain::has_one(s) || !self.choice.held() && self.looking.is_over(s.now())) {
+            self.looking.stop();
+            self.page = Page::Shows;
+        }
+        let led = !AppMain::has_one(s) && self.last.is_some() && self.count > 0;
+        if led != self.led {
+            self.choice.led(self.led, led, self.count);
+            self.led = led;
+            if !self.moved {
+                self.choice.jump(0);
+            }
         }
         let choosing = self.choosing(s);
         self.browse.to = choosing as i32 as f32;
+        self.moved &= choosing || self.browse.at > 0.0;
         let jumped = self.jumped.0 != 0;
         if jumped && s.now().wrapping_sub(self.jumped.1) > JUMPED_MS {
             self.jumped.0 = 0;
         }
         let blank = self.waits.tick(self.bare(s), by, s.now());
-        self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | self.looking.is_some() | jumped | blank
+        self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | self.looking.is_on() | jumped | blank
     }
 
     fn ground(&self, s: &Services) -> Option<u16> {
@@ -349,7 +432,7 @@ impl App for AppMain {
                 (true, _) => ("No podcasts", "Follow some on Spotify"),
                 (_, Account::Busy) => ("Signing in", "Getting your podcasts"),
                 (_, Account::Someone) => ("Looking", "for new episodes"),
-                _ => ("Podcasts", "They need Wi-Fi"),
+                _ => ("Podcasts", s.offline().unwrap_or("They come from Spotify")),
             };
             return stage::caption(l, title, about);
         }
@@ -359,18 +442,29 @@ impl App for AppMain {
                 return Some(self.waits.tile(p.art));
             }
             // What plays has no neighbors.
-            let show = self.shows[..self.count].get(i.rem_euclid(self.count.max(1) as i32) as usize)?;
-            (browse > 0.02).then(|| self.waits.tile(show.art))
+            (browse > 0.02 && self.count > 0).then(|| self.art(self.item(i)))
         });
         if choosing {
             if s.silent().is_none() && self.choice.rests() {
                 stage::play_badge(l);
             }
-            let show = &self.shows[self.chosen()];
+            let chosen = self.chosen();
+            let (title, about) = match (chosen, &self.last) {
+                (Item::Show(i), _) => {
+                    let Show { title, latest, .. } = &self.shows[i];
+                    (title.as_str(), latest.about(self.left(latest.id), s))
+                }
+                (Item::Continue, last) => {
+                    let mut about = Str::from("Continue, ");
+                    push_minutes(&mut about, self.unfinished[0].1);
+                    about.push(" left");
+                    (last.as_ref().map_or("", |(title, _)| title.as_str()), about)
+                }
+            };
             let refused = self.refused.then_some("Add Spotify in the Sonos app");
-            let about = show.latest.about(s);
-            stage::caption(l, show.title.as_str(), s.silent().or(refused).unwrap_or(about.as_str()));
-            return stage::ways(l, s, &[EPISODES]);
+            stage::caption(l, title, s.silent().or(refused).unwrap_or(about.as_str()));
+            let all: &[Way] = if self.show(chosen).is_some() { &[EPISODES] } else { &[] };
+            return stage::ways(l, s, all);
         }
         self.draw_jumps(l, 1.0 - browse);
         if p.state == State::Paused {
@@ -394,7 +488,7 @@ impl AppMain {
         let p = &s.playback;
         self.rows.draw(l, all.len(), |i| {
             let on = AppMain::has_one(s) && p.title.as_str() == all[i].title.as_str();
-            Row::new(all[i].title.as_str()).about(all[i].about(s)).playing(on)
+            Row::new(all[i].title.as_str()).about(all[i].about(self.left(all[i].id), s)).playing(on)
         });
     }
 

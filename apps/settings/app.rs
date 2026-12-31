@@ -95,7 +95,7 @@ fn clock(i: i32) -> Watch {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(102, FIT), clocks: Carousel::new(), hours: Hours::new(), photo_at: None, place_at: None }
+        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(122, 3), clocks: Carousel::new(), hours: Hours::new(), photo_at: None, place_at: None }
     }
 
     fn row(item: Item, s: &Services) -> Row<'static> {
@@ -126,18 +126,22 @@ impl AppMain {
             }
             Item::Software if s.system.update.is_empty() => (assets::DOWNLOAD, "Software", Str::from(VERSION)),
             Item::Software => {
-                let update = || Str::from(s.system.update.as_str());
+                let update = || {
+                    let mut out = Str::from(s.system.update.as_str());
+                    out.push(" is ready");
+                    out
+                };
                 (assets::DOWNLOAD, "Update", s.system.progress.map_or_else(update, Str::percent))
             }
             Item::Speaker => {
                 let p = &s.playback;
                 let name = p.home.map_or(Str::from("Choose"), |i| Str::from(p.rooms[i as usize].as_str()));
-                (assets::SPEAKER, "Speaker", name)
+                (assets::SPEAKER, "Main speaker", name)
             }
-            Item::Group => (assets::MUSIC, "Group", s.group_label(120)),
+            Item::Group => (assets::MUSIC, "Plays in", s.group_label(200)),
             Item::Motion => (assets::MOTION, "Motion", Str::from(if s.preferences.calm { "Reduced" } else { "Full" })),
         };
-        Row::new(name).icon(icon).value(value)
+        Row::new(name).icon(icon).about(value)
     }
 
     fn choose(&mut self, item: Item, s: &mut Services) {
@@ -262,6 +266,14 @@ impl App for AppMain {
         }
     }
 
+    fn list(&mut self, s: &Services) -> Option<(&mut Rows, usize)> {
+        match self.page {
+            Page::List => Some((&mut self.rows, items(s).count())),
+            Page::Speaker => Some((&mut self.rooms, s.playback.room_count)),
+            _ => None,
+        }
+    }
+
     fn drag(&mut self, dx: i32, _s: &mut Services) -> bool {
         if self.page == Page::Clock {
             self.clocks.drag(dx, CLOCK_GAP);
@@ -328,7 +340,7 @@ impl App for AppMain {
                 self.rows.draw(l, items(s).count(), |i| AppMain::row(items(s).nth(i).unwrap_or(Item::Motion), s));
             }
             Page::Speaker => {
-                stage::title(l, "Main speaker");
+                stage::heading(l, "Main speaker", "Music, timers and alarms play here");
                 let p = &s.playback;
                 self.rooms.draw(l, p.room_count, |i| Row::new(p.rooms[i].as_str()).icon(assets::SPEAKER).chosen(p.home == Some(i as u8)));
             }

@@ -23,6 +23,9 @@ pub enum Action {
     /// Someone wants to see all of this show, by its number in `Event::Shows`.
     /// Say it in `Event::Episodes`.
     Episodes(u32),
+    /// The one in that place of `Event::Playlists` wants no more to do with
+    /// Spotify here.
+    SignOut(u8),
     /// Someone looks at the lamps. Say how they are in `Event::Lamps`.
     Lamps,
     /// The one in that place of those.
@@ -186,6 +189,8 @@ pub enum Event<'a> {
     /// All there is of that show, the newest first, or nothing if nobody could
     /// say.
     Episodes(u32, Option<&'a [Episode<'a>]>),
+    /// The last one they heard comes first.
+    Unfinished(&'a [Unfinished<'a>]),
     /// The speakers don't do Spotify.
     Refused,
     /// What the speakers play is number `at` of the `of` they have lined up.
@@ -295,6 +300,18 @@ pub struct Episode<'a> {
     pub date: u32,
     pub minutes: u16,
 }
+
+/// An episode someone heard a part of. Played again, it goes on from there.
+#[derive(Clone, Copy, Debug)]
+pub struct Unfinished<'a> {
+    pub id: u32,
+    pub title: &'a str,
+    pub show: &'a str,
+    /// Minutes.
+    pub left: u16,
+}
+
+pub const MAX_UNFINISHED: usize = 8;
 
 pub const MAX_SHOWS: usize = 24;
 pub const MAX_EPISODES: usize = 24;

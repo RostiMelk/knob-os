@@ -39,12 +39,12 @@ fn agrees_with_objdump() {
         let (Some(at), Some(hex), Some(name)) = (parts.next(), parts.next(), parts.next()) else { continue };
         let Ok(pc) = u32::from_str_radix(at.trim().trim_end_matches(':'), 16) else { continue };
         let (hex, name) = (hex.trim(), name.trim());
+        if name.starts_with('.') || name.is_empty() {
+            continue;
+        }
         code &= !ended || constants.range(pc..pc + hex.len() as u32 / 2).next().is_none();
         ended = matches!(name.trim_end_matches(".n"), "ret" | "retw" | "j" | "jx" | "ill" | "call8" | "callx8");
         if !code {
-            continue;
-        }
-        if name.starts_with('.') || name.is_empty() {
             continue;
         }
         // A fetch always brings in four bytes; what follows must not matter.

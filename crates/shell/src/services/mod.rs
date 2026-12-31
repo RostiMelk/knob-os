@@ -258,7 +258,7 @@ impl Services {
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
             Event::StopsAt(_) | Event::Stops(_) | Event::Leaving(..) => {}
             Event::LampsAt(_) | Event::Lamps(_) => {}
-            Event::Shows(_) | Event::ShowCover(..) | Event::Episodes(..) => {}
+            Event::Shows(_) | Event::ShowCover(..) | Event::Episodes(..) | Event::Unfinished(_) => {}
             Event::SignIn(_) | Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) | Event::PhotoAt(_) | Event::PlaceAt(_) => {}
         }
     }

@@ -249,14 +249,14 @@ fn what_someone_played_lately_comes_first_and_is_forgotten_in_time() {
     ];
     block_on(s.welcome("Ida")).unwrap();
     let all = block_on(s.lists()).unwrap();
-    let (weekly, album) = ("Discover Weekly (Made for Ida)", "An album (Album · Ida)");
-    assert_eq!(titles(&all), [weekly, album, "Ida 2 (Playlist · Ida)", "Ida 1 (Playlist · Ida)"]);
+    let (weekly, album) = ("Discover Weekly (Made for Ida)", "An album (Album by Ida)");
+    assert_eq!(titles(&all), [weekly, album, "Ida 2 (Playlist by Ida)", "Ida 1 (Playlist by Ida)"]);
     assert_eq!((all[1].cover.as_str(), all[2].cover.as_str(), all[2].kind), ("http://i/weekly", "http://i/album", Kind::Album));
     // Fifty songs later Spotify doesn't say so any more. The knob still knows.
     drop(s);
     *net.heard.borrow_mut() = vec![(20, shared)];
     let mut s = Spotify::new(&net, &notes, &desk, || 7);
-    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 2 (Playlist · Ida)", weekly, album, "Ida 1 (Playlist · Ida)"]);
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 2 (Playlist by Ida)", weekly, album, "Ida 1 (Playlist by Ida)"]);
     // Signing in once more doesn't lose it, and what's started here counts.
     block_on(s.welcome("Ida")).unwrap();
     s.started(all[2].clone());
@@ -264,7 +264,7 @@ fn what_someone_played_lately_comes_first_and_is_forgotten_in_time() {
     // Four weeks without it is long enough.
     *net.heard.borrow_mut() = vec![(31, shared)];
     let (first, dropped) = (all[2].id(), all[1].id());
-    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 2 (Playlist · Ida)", album, "Ida 1 (Playlist · Ida)"]);
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 2 (Playlist by Ida)", album, "Ida 1 (Playlist by Ida)"]);
     // Someone may have tapped one just before.
     assert_eq!([first, dropped, 1].map(|id| desk.start(id).map(|l| l.title)), [Some("An album".into()), Some("Discover Weekly".into()), None]);
 }
@@ -275,7 +275,7 @@ fn once_there_is_enough_it_s_only_what_was_played() {
     let mut s = signing_in(&net, &notes, &desk);
     *net.heard.borrow_mut() = ["1", "2", "3", "4", "5", "6"].map(|n| (2, &*format!("spotify:album:{n}").leak())).to_vec();
     block_on(s.welcome("Ida")).unwrap();
-    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["An album (Album · Ida)"; 6]);
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["An album (Album by Ida)"; 6]);
 }
 
 #[test]
@@ -283,10 +283,10 @@ fn everyone_at_home_finds_theirs() {
     let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
     let mut s = signing_in(&net, &notes, &desk);
     block_on(s.welcome("Ida")).unwrap();
-    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 1 (Playlist · Ida)", "Ida 2 (Playlist · Ida)"]);
+    assert_eq!(titles(&block_on(s.lists()).unwrap()), ["Ida 1 (Playlist by Ida)", "Ida 2 (Playlist by Ida)"]);
     block_on(s.welcome("Jonas")).unwrap();
     let all = block_on(s.lists()).unwrap();
-    assert_eq!(titles(&all), ["Ida 1 (Playlist · Ida)", "Jonas 1 (Playlist · Jonas)", "Ida 2 (Playlist)"], "in turn");
+    assert_eq!(titles(&all), ["Ida 1 (Playlist by Ida)", "Jonas 1 (Playlist by Jonas)", "Ida 2 (Playlist)"], "in turn");
     assert_eq!(all.iter().map(|l| l.whose).collect::<Vec<_>>(), [0, 1, 2, 3]);
     // Once more is still the same person.
     block_on(s.welcome("Ida")).unwrap();
@@ -327,10 +327,10 @@ fn nobody_crowds_out_the_others() {
     block_on(s.welcome("Ida")).unwrap();
     block_on(s.welcome("Jonas")).unwrap();
     let all = titles(&block_on(s.lists()).unwrap());
-    assert!(all.contains(&"Jonas 1 (Playlist · Jonas)".into()), "{all:?}");
+    assert!(all.contains(&"Jonas 1 (Playlist by Jonas)".into()), "{all:?}");
     assert!(all.iter().filter(|t| t.contains("Ida")).count() > 10);
     let all = titles(&block_on(s.lists()).unwrap());
-    assert!(all.contains(&"Jonas 1 (Playlist · Jonas)".into()), "nor later on");
+    assert!(all.contains(&"Jonas 1 (Playlist by Jonas)".into()), "nor later on");
 }
 
 #[test]
@@ -364,6 +364,24 @@ fn a_pasted_link_goes_first() {
     assert_eq!(block_on(s.add(WEEKLY)).as_deref(), Some("Discover Weekly"));
     assert_eq!(titles(&block_on(s.lists()).unwrap())[0], "Discover Weekly (Made for Ida)");
     assert_eq!(block_on(s.add("spotify:playlist:unknown")), None);
+}
+
+#[test]
+fn someone_can_sign_out_and_takes_only_their_own_along() {
+    let (net, notes, desk) = (Web::default(), Notes::default(), Desk::new());
+    let mut s = signing_in(&net, &notes, &desk);
+    block_on(s.welcome("Ida")).unwrap();
+    block_on(s.welcome("Jonas")).unwrap();
+    let both = block_on(s.lists()).unwrap().len();
+    s.sign_out(5);
+    s.sign_out(0);
+    assert_eq!(s.people().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Jonas"]);
+    assert!(!desk.knows_many(), "what Ida let it ask with is gone");
+    let left = block_on(s.lists()).unwrap();
+    assert!(left.len() < both && left.iter().all(|l| l.whose <= 1));
+    s.sign_out(0);
+    assert_eq!(left.iter().filter_map(|l| desk.start(l.id())).count(), 0);
+    assert_eq!((notes.get(Key::People).unwrap(), notes.get(Key::Played).unwrap()), Default::default());
 }
 
 #[test]

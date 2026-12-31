@@ -103,8 +103,24 @@ const COLON: &str = "∶";
 pub const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
+/// Without what there are no letters for, such as emoji, if that leaves some.
+fn legible(font: &Font, text: &str) -> Option<Str<96>> {
+    if text.is_ascii() || text.chars().all(|c| font.has(c)) {
+        return None;
+    }
+    let mut out = Str::new();
+    for c in text.chars().filter(|c| font.has(*c)) {
+        if c != ' ' || !matches!(out.as_str().chars().last(), None | Some(' ')) {
+            out.push(c.encode_utf8(&mut [0; 4]));
+        }
+    }
+    (!out.as_str().trim_end().is_empty()).then_some(out)
+}
+
 /// Cut to `width` px with an ellipsis if it's longer.
 pub fn fit(font: &Font, text: &str, width: i32) -> Str<64> {
+    let legible = legible(font, text);
+    let text = legible.as_ref().map_or(text, |t| t.as_str().trim_end());
     if font.measure(text) <= width {
         return Str::from(text);
     }

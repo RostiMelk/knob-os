@@ -24,7 +24,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use embassy_futures::join::join;
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use shell::assets::LIKED_SONGS;
 use shell::{Account, Cover, Event, MAX_LISTS, MAX_PEOPLE};
@@ -33,7 +33,7 @@ use crate::art::{Shelf, Size, Sleeves};
 use crate::base64::for_address;
 use crate::boxed::{at_once, boxed};
 use crate::form::escape;
-use crate::link::{Album, Line, News, tell};
+use crate::link::{Album, Line, News, signed_out, tell};
 use crate::memory::{pack, unpack};
 use crate::net::Net;
 use crate::sonos::{Kind, LIKED, Playable};
@@ -66,11 +66,12 @@ impl List {
     }
 
     fn playable(&self, first: usize) -> Playable {
-        Playable { kind: self.kind, uri: self.uri.clone(), title: self.title.clone(), first }
+        Playable { kind: self.kind, uri: self.uri.clone(), title: self.title.clone(), by: String::new(), first }
     }
 }
 
-fn number(uri: &str) -> u32 {
+/// Short for what's there.
+pub(crate) fn number(uri: &str) -> u32 {
     uri.bytes().fold(0x811c_9dc5, |hash, b| (hash ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
@@ -193,6 +194,16 @@ impl<'a, N: Net, M: Memory> Spotify<'a, N, M> {
         self.save();
         self.renew();
         Ok(name)
+    }
+
+    /// Forgets the one in that place, and what only they played.
+    pub fn sign_out(&mut self, i: usize) {
+        if i < self.people.len() {
+            self.people.remove(i);
+            self.forget();
+            self.save();
+            self.desk.left(self.people.is_empty());
+        }
     }
 
     /// Who's signed in.
@@ -412,7 +423,7 @@ fn about(kind: Kind, uri: &str, whose: Option<&str>) -> String {
     match whose {
         None => what.into(),
         Some(name) if MADE_FOR.iter().any(|m| uri.starts_with(m)) => format!("Made for {name}"),
-        Some(name) => format!("{what} · {name}"),
+        Some(name) => format!("{what} by {name}"),
     }
 }
 
@@ -450,24 +461,28 @@ async fn keep<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -
         }
         // The address can change meanwhile.
         let next = Instant::now() + Duration::from_secs(10);
-        match select(desk.next(), Timer::at(next)).await {
-            Either::First(Task::Check(id)) => boxed(|| spotify.check(&id)).await,
-            Either::First(Task::Started(list)) => spotify.started(list),
-            Either::First(Task::Add(uri)) => {
+        match select3(desk.next(), signed_out(), Timer::at(next)).await {
+            Either3::First(Task::Check(id)) => boxed(|| spotify.check(&id)).await,
+            Either3::First(Task::Started(list)) => spotify.started(list),
+            Either3::First(Task::Add(uri)) => {
                 let title = boxed(|| spotify.add(&uri)).await;
                 if title.is_some() {
                     look_at = Instant::now();
                 }
                 desk.added(title);
             }
-            Either::First(Task::Welcome(code)) => {
+            Either3::First(Task::Welcome(code)) => {
                 told = Account::Busy;
                 tell(Event::Account(told)).await;
                 if boxed(|| spotify.welcome(&code)).await.is_ok() {
                     look_at = Instant::now();
                 }
             }
-            Either::Second(()) => {}
+            Either3::Second(i) => {
+                spotify.sign_out(i as usize);
+                look_at = Instant::now();
+            }
+            Either3::Third(()) => {}
         }
     }
 }

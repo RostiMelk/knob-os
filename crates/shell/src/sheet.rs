@@ -32,13 +32,15 @@ pub struct Sheet {
     rows: Rows,
     /// How far the list was scrolled when a finger took hold of it.
     scrolled: f32,
+    /// They tried to take away the only speaker.
+    refused: bool,
     /// For songs, and their covers.
     waits: Waits,
 }
 
 impl Sheet {
     pub const fn new() -> Sheet {
-        Sheet { drawer: Drawer::from_bottom(), page: Page::Speakers, rows: Rows::new(122, 3), scrolled: 0.0, waits: Waits::new() }
+        Sheet { drawer: Drawer::from_bottom(), page: Page::Speakers, rows: Rows::new(122, 3), scrolled: 0.0, refused: false, waits: Waits::new() }
     }
 
     /// What's on it, while it's open.
@@ -48,6 +50,7 @@ impl Sheet {
 
     pub fn open(&mut self, page: Page, s: &mut Services) {
         self.page = page;
+        self.refused = false;
         let first = match page {
             Page::Speakers => s.playback.group.trailing_zeros() as usize,
             Page::Songs => s.queue.at,
@@ -99,8 +102,8 @@ impl Sheet {
         match self.page {
             Page::Speakers => {
                 let group = s.playback.group ^ 1 << row;
-                // Something has to play; the last room stays.
-                if group != 0 {
+                self.refused = group == 0;
+                if !self.refused {
                     s.playback.group = group;
                     s.act(Order::Group(group));
                 }
@@ -136,7 +139,7 @@ impl Sheet {
             let count = self.page.count(s);
             match self.page {
                 Page::Speakers => {
-                    stage::heading(l, "Speakers", "Tap to add or remove");
+                    stage::heading(l, "Speakers", if self.refused { "Add another one first" } else { "Tap to add or remove" });
                     self.rows.draw(l, count, |i| Row::new(s.playback.rooms[i].as_str()).chosen(s.playback.group >> i & 1 == 1));
                 }
                 Page::Songs => {

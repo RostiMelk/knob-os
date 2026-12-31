@@ -448,8 +448,51 @@ fn a_podcast_goes_on_and_back_but_not_past_its_ends() {
     t.wait(100);
     t.asked();
     for (by, to) in [(30, "0:01:10"), (-15, "0:00:25"), (-60, "0:00:00"), (600, "0:03:44")] {
+        home.speakers.borrow_mut()[0].at.0 = 40;
         t.perform(Order::Jump(by));
         assert_eq!(t.asked(), [format!("Kitchen Seek {to}")]);
+    }
+}
+
+#[test]
+fn an_episode_goes_on_where_someone_left_it() {
+    for stiff in [false, true] {
+        let (home, notes) = (Household::usual(), in_kitchen());
+        home.speakers.borrow_mut()[0].stiff = stiff;
+        let mut t = Try::new(&home, &notes);
+        let left = |news: &[News]| news.iter().rev().find_map(|n| if let News::Unfinished(all) = n { Some(all.clone()) } else { None });
+        assert_eq!(left(&t.wait(100)), Some(vec![]));
+        let is_at = |uri: &str, player, at| {
+            let k = &mut home.speakers.borrow_mut()[0];
+            (k.uri, k.player, k.at, k.about) = (uri.into(), player, (at, 3600), song("Gulls", "Birds"));
+        };
+        let gulls = "x-sonos-spotify:spotify%3aepisode%3ax?sid=9&flags=8232&sn=1";
+        is_at(gulls, "PLAYING", 30);
+        assert_eq!(left(&t.wait(5_000)), None);
+        is_at(gulls, "PLAYING", 1200);
+        assert_eq!(left(&t.wait(5_000)), None, "it's still on");
+        is_at(gulls, "PAUSED_PLAYBACK", 1210);
+        let all = left(&t.wait(5_000)).unwrap();
+        assert_eq!(all.iter().map(|p| (p.title.as_str(), p.show.as_str(), p.left())).collect::<Vec<_>>(), [("Gulls", "Birds", 40)]);
+        assert_eq!(left(&t.wait(60_000)), None, "nothing new");
+        let id = all[0].id();
+        is_at("", "STOPPED", 0);
+
+        // The plug was out, and Spotify hasn't answered yet.
+        let mut t = Try::new(&home, &notes);
+        assert_eq!(left(&t.wait(3_000)), Some(all));
+        t.asked();
+        t.perform(Order::PlayList(id));
+        is_at(gulls, "PLAYING", if stiff { 0 } else { 1205 });
+        t.wait(5_000);
+        let asked = t.asked();
+        let seeks = asked.iter().filter(|a| *a == "Kitchen Seek 0:20:05").count();
+        assert_eq!(seeks, 1 + stiff as usize, "{asked:?}");
+        assert_eq!(home.speakers.borrow()[0].at.0, 1205);
+
+        is_at(gulls, "PLAYING", 3550);
+        assert_eq!(left(&t.wait(200_000)), Some(vec![]), "they've heard it");
+        assert_eq!(notes.get(Key::Unfinished).unwrap(), "");
     }
 }
 

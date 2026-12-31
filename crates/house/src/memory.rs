@@ -20,6 +20,8 @@ pub enum Key {
     SpotifyApp,
     People,
     Played,
+    /// Podcasts someone heard a part of, and how far they were.
+    Unfinished,
     Light,
     Calm,
     Rest,
@@ -54,6 +56,7 @@ impl Key {
             Key::SpotifyApp => "spotify_app",
             Key::People => "spotify",
             Key::Played => "spotify_lately",
+            Key::Unfinished => "unfinished",
             Key::Light => "light",
             Key::Calm => "calm",
             Key::Rest => "rest",

@@ -50,7 +50,7 @@ impl Palette {
 
 const MORNING: Palette = Palette::of(0xf0ae62, 0x2e1c0a, 0xffffff);
 pub const DAY: Palette = Palette::of(0x58935f, 0x0a0a0a, 0xffffff);
-const EVENING: Palette = Palette::of(0xd99a9e, 0x4a1e26, 0x5e1f2c);
+const EVENING: Palette = Palette::of(0xd99a9e, 0x4a1e26, 0xffffff);
 /// Dim on purpose: numbers this large still read, and the room stays dark.
 const NIGHT: Palette = Palette::of(0x141a2c, 0x4e5b82, 0xaeb8d6).dark();
 
@@ -212,7 +212,7 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
                 l.text_at(MID - 88, MID + 88 - TEXT_16.line_height() / 2, Align::Center, TEXT_16, date(now, ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]).as_str(), c.ink, 32);
             }
             // To the right, below or above the 3.
-            facts(l, s, time, MID + 88, 88, c.ink, at);
+            facts(l, s, MID + 88, 88, c.ink, at);
             at(l, MID);
             hands(l, time, second, c, &Hands { hour: 94, minute: 156, wide: 11, second: 162, shadow: false });
         }
@@ -226,7 +226,7 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
                 at(l, MID);
                 l.text_at(MID + 88, MID - TEXT_16.line_height() / 2, Align::Center, TEXT_16, day.as_str(), c.accent, 32);
             }
-            facts(l, s, time, MID, 66, c.ink, at);
+            facts(l, s, MID, 66, c.ink, at);
             at(l, MID);
             hands(l, time, second, c, &Hands { hour: 88, minute: 150, wide: 11, second: 164, shadow: false });
         }
@@ -235,7 +235,7 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
             l.shade(Shade { turn: second, metal: if c.dark { &BY_NIGHT } else { &BY_DAY } }, 32);
             l.dial(SUNBURST, c.ink, 32);
             around(l, hours, TEXT_16, 149, 5, c.ink, at);
-            facts(l, s, time, MID, 52, c.ink, at);
+            facts(l, s, MID, 52, c.ink, at);
             at(l, MID);
             hands(l, time, second, c, &Hands { hour: 88, minute: 150, wide: 11, second: 164, shadow: true });
         }
@@ -246,7 +246,7 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
                 let weight = hours.weights[i] + hours.nudges[i].off.abs().min(8.0) * 0.4 * ROOM[i];
                 l.mark(x, y, mark, (weight.min(16.5 * ROOM[i]) * 16.0) as i32, c.ink, 32);
             }
-            facts(l, s, time, MID, 60, c.ink, at);
+            facts(l, s, MID, 60, c.ink, at);
             at(l, MID);
             hands(l, time, second, c, &Hands { hour: 74, minute: 112, wide: 12, second: 114, shadow: false });
         }
@@ -269,7 +269,7 @@ pub fn draw(watch: Watch, l: &mut List, s: &Services, time: u32, hours: &Hours, 
             };
             let low = photo.is_some_and(|p| p.low);
             let place = |y: i32| if low { W - y } else { y };
-            beside(l, s, time, place(48), ink, &at);
+            beside(l, s, place(48), ink, &at);
             digital(l, time, place(108), ink, &at);
             l.alpha = (seen * 2).min(32);
             if let Some(photo) = photo {
@@ -296,14 +296,14 @@ fn digital(l: &mut List, time: u32, y: i32, ink: u16, at: &impl Fn(&mut List, i3
 
 /// What else there is to know, in a row past the digits: the day, the next alarm, and a
 /// battery that's nearly empty.
-fn beside(l: &mut List, s: &Services, time: u32, y: i32, ink: u16, at: &impl Fn(&mut List, i32)) {
+fn beside(l: &mut List, s: &Services, y: i32, ink: u16, at: &impl Fn(&mut List, i32)) {
     const ICON: i32 = 22;
     const GAP: i32 = 14;
     let mut all = [("", Str::<12>::new()); 3];
     if let Some(now) = &s.clock {
         all[0].1 = date(now, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
     }
-    if let Some(at) = alarm(s, time) {
+    if let Some(at) = alarm(s) {
         all[1] = (assets::BELL, at);
     }
     if let Some(left) = s.system.power.low() {
@@ -333,13 +333,12 @@ fn date(now: &Clock, days: [&str; 7]) -> Str<12> {
 }
 
 /// When the next one is, if that's within a day.
-fn alarm(s: &Services, time: u32) -> Option<Str<12>> {
+fn alarm(s: &Services) -> Option<Str<12>> {
     let left = s.next_alarm().filter(|left| *left <= alarms::DAY)?;
     let mut text = Str::new();
-    text.hours(((time + left) % alarms::DAY / 60_000) as u16);
+    text.hours(((s.time()? + left) % alarms::DAY / 60_000) as u16);
     Some(text)
 }
-
 
 /// How the photo someone tries looks.
 pub fn draw_trial(l: &mut List, s: &Services, hours: &Hours) {
@@ -365,14 +364,14 @@ pub fn draw_small(watch: Watch, l: &mut List, s: &Services, hours: &Hours, zoom:
 
 /// The next alarm `far` below the middle, and a battery that's nearly empty as
 /// far above it.
-fn facts(l: &mut List, s: &Services, time: u32, x: i32, far: i32, ink: u16, at: &impl Fn(&mut List, i32)) {
+fn facts(l: &mut List, s: &Services, x: i32, far: i32, ink: u16, at: &impl Fn(&mut List, i32)) {
     let mut fact = |y: i32, icon: &str, text: &str| {
         let x = x - (24 + TEXT_16.measure(text)) / 2;
         at(l, y);
         l.text_at(x, y - ICONS_18.line_height() / 2, Align::Left, ICONS_18, icon, ink, 32);
         l.text_at(x + 24, y - TEXT_16.line_height() / 2, Align::Left, TEXT_16, text, ink, 32);
     };
-    if let Some(text) = alarm(s, time) {
+    if let Some(text) = alarm(s) {
         fact(MID + far, assets::BELL, text.as_str());
     }
     if let Some(left) = s.system.power.low() {

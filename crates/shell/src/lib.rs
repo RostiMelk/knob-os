@@ -256,9 +256,13 @@ impl Shell {
         true
     }
 
+    /// The app for what plays.
+    fn playing(&self) -> Option<Module> {
+        self.services.music_app().filter(|_| self.services.playback.shows())
+    }
+
     pub fn event(&mut self, e: Event) {
-        let playing = |s: &Services| s.playback.shows().then(|| s.music_app()).flatten();
-        let before = playing(&self.services);
+        let before = self.playing();
         if matches!(e, Event::Trial(_)) {
             // They're at their phone, and look here to see it.
             if self.view() != View::App || self.front != Module::Settings {
@@ -268,7 +272,7 @@ impl Shell {
         }
         self.services.event(e);
         self.apps.event(&e, &mut self.services);
-        let now = playing(&self.services);
+        let now = self.playing();
         self.called = now.is_some() && (self.called || now != before);
         if now.is_some() {
             self.services.prefer(Preferences { app: now, ..self.services.preferences });
@@ -409,7 +413,7 @@ impl Shell {
             self.launcher.hop(self.front, &self.services);
             busy = true;
         }
-        busy | ringing | self.hand.is_some()
+        busy | self.services.is_loud() | self.hand.is_some()
     }
 }
 

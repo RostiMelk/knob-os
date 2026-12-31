@@ -4,10 +4,12 @@
 mod engine;
 mod household;
 mod track;
+mod unfinished;
 
 pub use engine::Sonos;
 pub use household::{Member, parse as household};
 pub use track::{Now, station_uri};
+pub use unfinished::Part;
 
 use alloc::format;
 use alloc::string::String;
@@ -27,6 +29,8 @@ pub struct Playable {
     pub kind: Kind,
     pub uri: String,
     pub title: String,
+    /// The show, of an episode.
+    pub by: String,
     /// How many songs on it to skip at the start.
     pub first: usize,
 }

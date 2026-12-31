@@ -213,6 +213,15 @@ impl App for AppMain {
         }
     }
 
+    fn list(&mut self, s: &Services) -> Option<(&mut Rows, usize)> {
+        let count = self.lines(s).count();
+        match self.page {
+            Page::List => Some((&mut self.rows, count)),
+            Page::Stops => Some((&mut self.places, self.count + 1)),
+            _ => None,
+        }
+    }
+
     fn back(&mut self, _s: &mut Services) {
         self.page = match self.page {
             Page::Scan if self.count > 0 => Page::Stops,

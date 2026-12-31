@@ -38,7 +38,7 @@ pub struct Person {
 
 /// Next to each other, all in 1/16 px: the middle of the first one is at `x`
 /// and `y`, and the next one's is `step` further.
-fn faces<'a>(l: &mut List, (mut x, y): (i32, i32), size: i32, step: i32, people: impl Iterator<Item = &'a Person>, alpha: u32) {
+pub(super) fn faces<'a>(l: &mut List, (mut x, y): (i32, i32), size: i32, step: i32, people: impl Iterator<Item = &'a Person>, alpha: u32) {
     for person in people {
         match person.picture {
             Some(Cover { large: Some(image), .. }) if size > THUMB * 16 => l.scaled(x, y, size, image.round(), alpha),
@@ -144,8 +144,51 @@ impl Carousel {
         }
     }
 
+    /// Whether something is in front of the `others` has changed. They stay where
+    /// they are, unless it was the one in the middle.
+    pub fn led(&mut self, was: bool, is: bool, others: usize) {
+        let at = self.points_at();
+        let place = at.rem_euclid((others as i32 + was as i32).max(1));
+        match place + is as i32 - was as i32 {
+            -1 => self.jump(0),
+            to => self.shift(to - at),
+        }
+    }
+
     pub fn step(&mut self, by: Step) -> bool {
         !self.held() && self.at.step(by)
+    }
+}
+
+/// Choosing something else while something plays. Left alone, that's soon over.
+pub struct Looking(Option<u32>);
+
+impl Looking {
+    const LONG_MS: u32 = 8000;
+
+    pub const fn new() -> Looking {
+        Looking(None)
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn start(&mut self, now: u32) {
+        self.0 = Some(now);
+    }
+
+    pub fn stop(&mut self) {
+        self.0 = None;
+    }
+
+    /// They're still at it, if they were.
+    pub fn touch(&mut self, now: u32) {
+        self.0 = self.0.map(|_| now);
+    }
+
+    pub fn is_over(&self, now: u32) -> bool {
+        self.0.is_some_and(|since| now.wrapping_sub(since) > Looking::LONG_MS)
     }
 }
 

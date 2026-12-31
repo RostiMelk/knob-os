@@ -9,7 +9,7 @@ use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
     Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Shell,
-    Show, Sky, Source, State, THUMB, TILE, Weather, first_song,
+    Show, Sky, Source, State, THUMB, TILE, Unfinished, Weather, first_song,
 };
 
 /// What the home has in it. The odd ones are where layouts break.
@@ -67,17 +67,17 @@ const LISTS: [Playlist; 8] = [
     listed(1, "Liked Songs", "On your speakers\u{2019} account", 0),
     listed(2, "Discover Weekly", "Made for Ida", IDA),
     listed(3, "Sunday Morning", "Playlist", IDA | JONAS),
-    listed(4, "Kitchen Disco", "Playlist · Ida", IDA),
-    listed(5, "Long Drive North", "Playlist · Jonas", JONAS),
-    listed(6, "Fjord", "Album · Jonas", JONAS),
-    listed(7, "Focus", "Playlist · Jonas", JONAS),
-    listed(8, "Rainy Days", "Playlist · Ida", IDA),
+    listed(4, "Kitchen Disco", "Playlist by Ida", IDA),
+    listed(5, "Long Drive North", "Playlist by Jonas", JONAS),
+    listed(6, "Fjord", "Album by Jonas", JONAS),
+    listed(7, "Focus", "Playlist by Jonas", JONAS),
+    listed(8, "Rainy Days", "Playlist by Ida", IDA),
 ];
 const MANY_LISTS: [Playlist; 4] = [
-    listed(9, "Songs we sang in the car on the way to the cabin", "Playlist · Maximilian Alexander the Third", JONAS),
-    listed(10, "\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Playlist · Ida", IDA),
-    listed(11, "x", "Playlist · Ida", IDA),
-    listed(12, "Everything I have ever liked, in no order at all", "Playlist · Ida", IDA),
+    listed(9, "Songs we sang in the car on the way to the cabin", "Playlist by Maximilian Alexander the Third", JONAS),
+    listed(10, "\u{1f525}\u{1f525} \u{6771}\u{4eac}", "Playlist by Ida", IDA),
+    listed(11, "x", "Playlist by Ida", IDA),
+    listed(12, "Everything I have ever liked, in no order at all", "Playlist by Ida", IDA),
 ];
 
 /// In the order of `assets/covers`.
@@ -461,7 +461,7 @@ impl Home {
             Action::Episodes(show) => episodes(shell, show),
             Action::Lamps => self.shine(shell),
             Action::Lamp(which, dim) => self.switch(which as usize, dim, shell),
-            Action::Prefer(_) | Action::Haptic(_) => {}
+            Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) => {}
         }
     }
 
@@ -649,6 +649,14 @@ impl Host for Home {
             match self.data {
                 Data::Normal => shell.event(Event::Shows(&SHOWS)),
                 Data::Crowded => shell.event(Event::Shows(&LONG_SHOWS)),
+                _ => {}
+            }
+            match self.data {
+                Data::Normal => shell.event(Event::Unfinished(&[
+                    Unfinished { id: 402, title: "Lost and found, and lost again", show: "Darknet Diaries", left: 23 },
+                    Unfinished { id: 201, title: "The Ceremony", show: "Radiolab", left: 41 },
+                ])),
+                Data::Crowded => shell.event(Event::Unfinished(&[Unfinished { id: 1, title: LONG_SHOWS[0].latest.title, show: "Nobody follows it", left: 9999 }])),
                 _ => {}
             }
             for (show, px) in SHOWS.iter().filter(|_| !self.slow).zip(SHOW_COVERS.chunks_exact((TILE * TILE) as usize)) {

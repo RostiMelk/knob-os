@@ -4,11 +4,14 @@ use crate::anim::{Spring, Step};
 use crate::app::App;
 use crate::host::{Haptic, Preferences, Source, State};
 use crate::services::Services;
-use crate::stage::{self, Carousel, SMALL};
+use crate::assets;
+use crate::stage::{self, Carousel, Looking, SMALL, Way};
 use crate::text::Str;
 
-/// A station list. While one plays, a tap stops it, and with nothing to turn up
-/// or down the knob goes through the others. Where the sound comes out is
+const STATIONS: Way = Way { icon: assets::LIST, label: "Stations" };
+
+/// A station list. While one plays, a tap stops it and the others are a button
+/// away. Where the sound comes out is
 /// another app's business.
 pub struct AppMain {
     row: Carousel,
@@ -16,11 +19,12 @@ pub struct AppMain {
     turned: bool,
     /// 1 while choosing, 0 while listening.
     browse: Spring,
+    looking: Looking,
 }
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { row: Carousel::new(), turned: false, browse: Spring::new(1.0, 24.0) }
+        AppMain { row: Carousel::new(), turned: false, browse: Spring::new(1.0, 24.0), looking: Looking::new() }
     }
 
     fn center(&self, s: &Services) -> usize {
@@ -38,6 +42,10 @@ impl AppMain {
     fn listening(s: &Services) -> bool {
         AppMain::station(s).is_some() && s.playback.state.is_on()
     }
+
+    fn choosing(&self, s: &Services) -> bool {
+        !AppMain::listening(s) || self.looking.is_on()
+    }
 }
 
 impl App for AppMain {
@@ -45,13 +53,15 @@ impl App for AppMain {
         if let Some(i) = AppMain::station(s) {
             self.row.jump(i as i32);
         }
-        self.browse.jump(!AppMain::listening(s) as i32 as f32);
+        self.looking.stop();
+        self.browse.jump(self.choosing(s) as i32 as f32);
     }
 
     fn turn(&mut self, by: i32, s: &mut Services) -> bool {
-        if AppMain::listening(s) {
+        if !self.choosing(s) {
             return false;
         }
+        self.looking.touch(s.now());
         self.turned = true;
         self.row.by(by);
         s.act(Haptic::Tick);
@@ -59,19 +69,29 @@ impl App for AppMain {
     }
 
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
-        if AppMain::listening(s) {
-            s.toggle();
+        self.looking.touch(s.now());
+        if !self.choosing(s) {
+            match stage::on_way(x, y, s, &[STATIONS]) {
+                Some(_) => self.looking.start(s.now()),
+                None => s.toggle(),
+            }
         } else if let Some(side) = stage::beside(x, y) {
             self.turn(side, s);
         } else if s.silent().is_some() {
         } else if AppMain::station(s) == Some(self.center(s)) {
-            s.toggle();
+            if self.looking.is_on() {
+                self.looking.stop();
+            } else {
+                s.toggle();
+            }
         } else {
+            self.looking.stop();
             s.play_station(self.center(s));
         }
     }
 
-    fn drag(&mut self, dx: i32, _s: &mut Services) -> bool {
+    fn drag(&mut self, dx: i32, s: &mut Services) -> bool {
+        self.looking.touch(s.now());
         self.turned = true;
         self.row.drag(dx, stage::gap(self.browse.at));
         true
@@ -79,9 +99,9 @@ impl App for AppMain {
 
     fn drop(&mut self, speed: f32, s: &mut Services) {
         // While listening, one at a time: every stop plays something.
-        let listening = AppMain::listening(s);
-        self.row.drop(speed, stage::gap(self.browse.at), if listening { 1.0 } else { 6.0 });
-        if listening && AppMain::station(s) != Some(self.center(s)) {
+        let choosing = self.choosing(s);
+        self.row.drop(speed, stage::gap(self.browse.at), if choosing { 6.0 } else { 1.0 });
+        if !choosing && AppMain::station(s) != Some(self.center(s)) {
             s.play_station(self.center(s));
         }
     }
@@ -98,8 +118,11 @@ impl App for AppMain {
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        let listening = AppMain::listening(s);
-        self.browse.to = !listening as i32 as f32;
+        if !AppMain::listening(s) || self.looking.is_over(s.now()) && !self.row.held() {
+            self.looking.stop();
+        }
+        let choosing = self.choosing(s);
+        self.browse.to = choosing as i32 as f32;
         match AppMain::station(s) {
             Some(i) => s.prefer(Preferences { station: i as u8, ..s.preferences }),
             None if !self.turned && self.center(s) != s.preferences.station as usize => {
@@ -107,24 +130,24 @@ impl App for AppMain {
             }
             None => {}
         }
-        if let Some(i) = AppMain::station(s).filter(|_| listening) {
+        if let Some(i) = AppMain::station(s).filter(|_| !choosing) {
             self.row.follow(i, s.stations.len());
         }
-        self.row.step(by) | self.browse.step(by)
+        self.row.step(by) | self.browse.step(by) | self.looking.is_on()
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
         let n = s.stations.len();
         let logo = |i: i32| Some(s.stations[i.rem_euclid(n as i32) as usize].logo);
         stage::tiles(l, self.row.at.at, stage::gap(self.browse.at), SMALL, s.press, logo);
-        if AppMain::listening(s) {
+        if !self.choosing(s) {
             stage::playing(l, &s.playback);
-            stage::countdown(l, s);
-            return;
+            return stage::ways(l, s, &[STATIONS]);
         }
         let at = self.center(s);
         let paused = AppMain::station(s) == Some(at) && s.playback.state == State::Paused;
-        let hint = s.silent().unwrap_or(if paused { "Paused" } else { "Tap to play" });
+        let on = AppMain::listening(s) && AppMain::station(s) == Some(at);
+        let hint = s.silent().unwrap_or(if paused { "Paused" } else if on { "Playing now" } else { "Tap to play" });
         if paused && self.row.rests() {
             stage::play_badge(l);
         }

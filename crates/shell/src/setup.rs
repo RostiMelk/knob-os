@@ -300,7 +300,10 @@ impl Setup {
                     s.act(Order::Room(0));
                     self.practice(Gesture::Turn, s);
                 }
-                _ => self.go(Page::Speakers),
+                _ => {
+                    self.rows.jump(0);
+                    self.go(Page::Speakers);
+                }
             },
             Page::Try(Gesture::Hold) if self.touch.is_some_and(|t| t.held(now)) => {
                 self.did(Gesture::Hold, s);

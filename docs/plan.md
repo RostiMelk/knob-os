@@ -117,7 +117,7 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - The gateway doesn't know the rooms of Apple Home. A lamp's name says its room if it starts with one, then the gateway's groups do, and on the page `/lights` people put them where they are.
 - Lamps that only differ by a number are one, such as Spot 1 to 4. "All lights" is all of them, and everything on a smart plug too.
 - The knob asks the lamps how they are every ten seconds while someone looks, and once a day otherwise, so the gateway doesn't forget it.
-- Podcasts shows the podcasts everyone who signed in follows on Spotify, the one with the newest episode first. An episode starts from the beginning: where someone was in it needs a permission that would make them sign in again.
+- Podcasts shows the podcasts everyone who signed in follows on Spotify, the one with the newest episode first. One that someone didn't finish goes on where they left it, and the last of those is in front of the shows. The knob keeps the place itself, of eight episodes, from what the speaker says. It can't know about what was heard on a phone: asking Spotify for that needs a permission that would make everyone sign in again.
 
 ## Setting up a knob from the browser
 
@@ -153,11 +153,11 @@ Spotify isn't part of it. The Spotify app shows its own QR code until someone ha
 3. Spotify only sends people back to an https address. That's [`docs/callback`](callback/index.html), which has a button to the knob and is published with GitHub Pages. The Spotify app has to list its address.
 4. The knob keeps a token for each person, up to five, and may only read playlists and what was played lately. It's in flash, unencrypted, like the Wi-Fi password. The phone sees how signing in went.
 
-Everyone's playlists are in one row, 24 at most, taking turns, and each says whose it is. Liked Songs come first, then what someone played lately. The last place says who's signed in and lets someone else in. While music plays, the row is behind the button under the song.
+Everyone's playlists are in one row, 24 at most, taking turns, and each says whose it is. Liked Songs come first, then what someone played lately. The last place says who's signed in. A tap there lists them, to add someone or sign one out. While music plays, the row is behind the button under the song. Radio has the same button for its stations.
 
 **Spotify doesn't list the playlists it makes for people**, such as Discover Weekly. It does say what a song was played from, so one shows up once it's been played, on any device, and the knob then remembers it. Name and cover come from Spotify's public page about it.
 
-The speakers know only the Liked Songs of the account in the Sonos app, so those aren't everyone's own. Nobody can sign out on the knob yet; removing it on spotify.com works.
+The speakers know only the Liked Songs of the account in the Sonos app, so those aren't everyone's own. Signing out on the knob makes it forget someone; on spotify.com they can also take back what they allowed.
 
 The speakers play a playlist with the Spotify account linked in the Sonos app. So a private playlist of someone else may not play, and without Spotify there the knob says "Add Spotify in the Sonos app". A playlist replaces what was queued.
 

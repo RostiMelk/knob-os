@@ -25,6 +25,10 @@ pub struct Speaker {
     pub about: String,
     /// How many songs are in its queue, and which one is on.
     pub queue: (usize, usize),
+    /// How far it is in what's on, and how long that is.
+    pub at: (u32, u32),
+    /// It only goes to a place in what's on while that plays.
+    pub stiff: bool,
     pub volume: u8,
     pub takes_clips: bool,
     /// What its Spotify goes by.
@@ -50,6 +54,8 @@ pub fn speaker(id: &'static str, room: &'static str, lead: &'static str) -> Spea
         uri: String::new(),
         about: "NOT_IMPLEMENTED".into(),
         queue: (0, 0),
+        at: (40, 226),
+        stiff: false,
         volume: 20,
         takes_clips: true,
         spotify: "Svc3079",
@@ -107,7 +113,9 @@ impl Household {
             }
             "GetPositionInfo" => {
                 let (uri, about) = (xml::escape(&all[i].uri), xml::escape(&all[i].about));
-                return Some(format!("<Track>{}</Track><TrackDuration>0:03:46</TrackDuration><RelTime>0:00:40</RelTime><TrackMetaData>{about}</TrackMetaData><TrackURI>{uri}</TrackURI>", all[i].queue.1));
+                let time = |s: u32| format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
+                let (at, of) = (time(all[i].at.0), time(all[i].at.1));
+                return Some(format!("<Track>{}</Track><TrackDuration>{of}</TrackDuration><RelTime>{at}</RelTime><TrackMetaData>{about}</TrackMetaData><TrackURI>{uri}</TrackURI>", all[i].queue.1));
             }
             "GetMediaInfo" => {
                 let (all, at) = all[i].queue;
@@ -126,6 +134,10 @@ impl Household {
                 note(&get("Target"));
                 if get("Unit") == "TRACK_NR" {
                     all[i].queue.1 = get("Target").parse().unwrap();
+                } else if all[i].stiff && all[i].player != "PLAYING" {
+                    return None;
+                } else {
+                    all[i].at.0 = get("Target").split(':').fold(0, |sum, part| sum * 60 + part.parse::<u32>().unwrap());
                 }
                 return Some(String::new());
             }
@@ -246,7 +258,7 @@ fn playlist(id: u32) -> Option<Playable> {
         EPISODE => (Kind::Episode, "spotify:episode:x"),
         _ => return None,
     };
-    Some(Playable { kind, uri: uri.into(), title: "Songs & such".into(), first: if id == FROM_THE_THIRD { 2 } else { 0 } })
+    Some(Playable { kind, uri: uri.into(), title: "Songs & such".into(), by: String::new(), first: if id == FROM_THE_THIRD { 2 } else { 0 } })
 }
 
 /// The knob, in time that only passes when told to.

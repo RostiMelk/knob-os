@@ -8,7 +8,8 @@ use shell::gfx::Image;
 use shell::{Event, MAX_ROOMS, MAX_SONGS, Order, Source, State, Station, first_song};
 
 use super::household::{self, Member};
-use super::track::{Now, Player, songs, station_uri};
+use super::track::{Now, Player, episode, songs, station_uri};
+use super::unfinished::Unfinished;
 use super::{CONTENT, Kind, Leafed, PORT, Playable, SOON, Service, TOPOLOGY, TRANSPORT, VOLUME, call, field};
 use crate::chime;
 use crate::link::{Line, News};
@@ -108,11 +109,16 @@ pub struct Sonos<'a, N, M> {
     picture: (String, Option<Image>),
     wanted: Option<String>,
     covers: Option<Leafed>,
+    unfinished: Unfinished,
+    /// Which episode is to go on, and from where.
+    resumes: Option<(String, i32)>,
     news: Vec<News>,
 }
 
 impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     pub fn new(net: &'a N, memory: M, playlist: &'a dyn Fn(u32) -> Option<Playable>, stations: &'static [Station]) -> Self {
+        let unfinished = Unfinished::new(&memory);
+        let news = Vec::from([News::Unfinished(unfinished.all().into())]);
         Sonos {
             net,
             stations,
@@ -145,7 +151,9 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             picture: Default::default(),
             wanted: None,
             covers: None,
-            news: Vec::new(),
+            unfinished,
+            resumes: None,
+            news,
         }
     }
 
@@ -257,7 +265,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 self.go_home();
                 // The interface has forgotten it, whatever comes of this.
                 self.lined_up = Default::default();
-                let played = match (self.playlist)(id) {
+                self.resumes = None;
+                let played = match (self.playlist)(id).or_else(|| self.unfinished.find(id)) {
                     Some(list) => self.play_list(&list).await,
                     None => Err(Trouble::Address),
                 };
@@ -287,8 +296,8 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 // Past the end it would be refused.
                 let end = seconds(&field(&position, "TrackDuration")).filter(|end| *end > 0).map_or(i32::MAX, |end| end - 2);
                 let to = (at + by).min(end).max(0);
-                let place = format!("<Unit>REL_TIME</Unit><Target>{}:{:02}:{:02}</Target>", to / 3600, to / 60 % 60, to % 60);
-                _ = self.ask(&TRANSPORT, "Seek", &place).await;
+                self.resumes = None;
+                self.go_to(to).await;
             }
             Order::Songs(around) => return self.tell_songs(around).await,
             Order::PlaySong(i) => {
@@ -371,6 +380,13 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if list.first > 0 {
             self.go_to_song(list.first).await?;
         }
+        if list.kind == Kind::Episode
+            && let Some(at) = self.unfinished.starts(list)
+        {
+            // Not every speaker does that before it plays; `poll` looks again.
+            self.go_to(at).await;
+            self.resumes = Some((list.uri.clone(), at));
+        }
         self.play().await;
         Ok(())
     }
@@ -383,6 +399,12 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
     async fn go_to_song(&self, i: usize) -> Result<(), Trouble> {
         let place = format!("<Unit>TRACK_NR</Unit><Target>{}</Target>", i + 1);
         self.ask(&TRANSPORT, "Seek", &place).await.map(|_| ())
+    }
+
+    /// So many seconds into what's on.
+    async fn go_to(&self, to: i32) {
+        let place = format!("<Unit>REL_TIME</Unit><Target>{}:{:02}:{:02}</Target>", to / 3600, to / 60 % 60, to % 60);
+        _ = self.ask(&TRANSPORT, "Seek", &place).await;
     }
 
     async fn play(&self) {
@@ -685,6 +707,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
             _ if track.known => State::Paused,
             _ => State::Stopped,
         };
+        self.follow_episode(&position, &track, state, now).await;
         if state == State::Stopped || track.source == Source::Nothing {
             self.source = Source::Nothing;
             self.heard(Some(State::Stopped), now);
@@ -700,6 +723,25 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         let art = self.picture.1;
         self.news.push(News::Track { source: track.source, title: track.title, by: track.by, art, state });
         state.is_on()
+    }
+
+    /// Remembers how far they are in a podcast.
+    async fn follow_episode(&mut self, position: &str, track: &Now, state: State, now: u64) {
+        let on = episode(&field(position, "TrackURI"));
+        if let Some(uri) = &on
+            && let (Some(at), Some(of)) = (seconds(&field(position, "RelTime")), seconds(&field(position, "TrackDuration")))
+        {
+            if state == State::Playing
+                && let Some((_, to)) = self.resumes.take_if(|(resumes, _)| resumes == uri)
+                && at < to - 20
+            {
+                return self.go_to(to).await;
+            }
+            self.unfinished.hears(uri, (&track.title, &track.by), at, of, now);
+        }
+        if self.unfinished.keep(&self.memory, on.is_some() && state.is_on(), now) {
+            self.news.push(News::Unfinished(self.unfinished.all().into()));
+        }
     }
 
     /// Tells how many songs are lined up. That only changes along with the song,

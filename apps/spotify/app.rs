@@ -4,13 +4,11 @@ use crate::WHITE;
 use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_26};
-use crate::host::{Account, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
+use crate::host::{Account, Action, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
 use crate::services::{Place, Services};
-use crate::stage::{self, Carousel, FAR, NEAR, Person, SMALL, Tile, Waits};
+use crate::stage::{self, Carousel, FAR, Looking, NEAR, Person, Row, Rows, SMALL, Tile, Waits};
 use crate::text::Str;
 
-/// How long the playlists stay over what plays, untouched.
-const LOOKING_MS: u32 = 8000;
 /// How long the next song can take. After that it probably isn't coming.
 const PATIENCE_MS: u32 = 4000;
 
@@ -65,12 +63,22 @@ pub struct AppMain {
     browse: Spring,
     /// Whether the first choice was a paused song.
     led: bool,
-    /// Choosing while something plays, and when that was last touched.
-    looking: Option<u32>,
+    looking: Looking,
+    page: Page,
+    rows: Rows,
     /// Someone else wants to sign in.
     adding: bool,
     /// For covers.
     waits: Waits,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Music,
+    /// Who's signed in.
+    People,
+    /// One of them.
+    Person(usize),
 }
 
 /// What one of the choices is.
@@ -99,7 +107,9 @@ impl AppMain {
             choice: Carousel::new(),
             browse: Spring::new(1.0, 24.0),
             led: false,
-            looking: None,
+            looking: Looking::new(),
+            page: Page::Music,
+            rows: Rows::new(102, 4),
             adding: false,
             waits: Waits::new(),
         }
@@ -139,7 +149,7 @@ impl AppMain {
     }
 
     fn choosing(&self, s: &Services) -> bool {
-        self.count > 0 && (!AppMain::listening(s) || self.looking.is_some())
+        self.count > 0 && (!AppMain::listening(s) || self.looking.is_on())
     }
 
     /// Where to go from what's playing. Songs only if the speakers have them:
@@ -171,10 +181,6 @@ impl AppMain {
         s.queue.clear();
         s.expect(Source::Spotify, title.as_str(), "", art);
         s.act(Order::PlayList(id));
-    }
-
-    fn touch(&mut self, s: &Services) {
-        self.looking = self.looking.map(|_| s.now());
     }
 
     /// Whether it has a code to scan on screen.
@@ -223,6 +229,55 @@ impl AppMain {
         out
     }
 
+    /// How long the list of them is, with a row to add one while there's room.
+    fn rows(&self) -> usize {
+        MAX_PEOPLE.min(self.signed_in + 1)
+    }
+
+    fn sign_in(&mut self) {
+        self.adding = true;
+        self.account = Account::Someone;
+    }
+
+    /// They're gone right away, with what only they play. The rest follows.
+    fn sign_out(&mut self, i: usize, s: &mut Services) {
+        s.act(Action::SignOut(i as u8));
+        self.people[i..self.signed_in].rotate_left(1);
+        self.signed_in -= 1;
+        let mut left = 0;
+        for at in 0..self.count {
+            let mut list = self.lists[at];
+            let before = list.whose & ((1 << i) - 1);
+            let whose = before | (list.whose >> 1 & !((1 << i) - 1));
+            if list.whose == 0 || whose != 0 {
+                list.whose = whose;
+                self.lists[left] = list;
+                left += 1;
+            }
+        }
+        self.count = left;
+        self.choice.jump(0);
+        self.page = Page::People;
+        if self.signed_in == 0 {
+            (self.count, self.account, self.page) = (0, Account::Nobody, Page::Music);
+        }
+    }
+
+    fn draw_people(&self, l: &mut List) {
+        if let Page::Person(i) = self.page {
+            let person = &self.people[i];
+            stage::title(l, person.name.as_str());
+            stage::tiles(l, 0.0, FAR, SMALL, 0.0, |i| (i == 0).then_some(Tile::People(core::slice::from_ref(person))));
+            stage::LEFT.draw(l, "", "Back", None);
+            return stage::RIGHT.draw(l, "", "Sign out", None);
+        }
+        stage::title(l, "Signed in");
+        self.rows.draw(l, self.rows(), |i| match self.people().get(i) {
+            Some(person) => Row::person(person),
+            None => Row::new("Add someone").icon(assets::PLUS),
+        });
+    }
+
     fn draw_choice(&self, l: &mut List, s: &Services) {
         match self.chosen(s) {
             Item::Song => {
@@ -247,7 +302,7 @@ impl AppMain {
             Item::Someone => {
                 stage::caption(l, self.names().as_str(), "Signed in");
                 if !stage::countdown(l, s) {
-                    stage::detail(l, "Tap to add someone");
+                    stage::detail(l, "Add or sign out");
                 }
                 return;
             }
@@ -261,6 +316,9 @@ impl App for AppMain {
         match *e {
             Event::SignIn(code) => self.code = Some(code),
             Event::Account(account) => {
+                if account == Account::Busy {
+                    self.page = Page::Music;
+                }
                 if self.account == Account::Busy {
                     self.adding = matches!(account, Account::Failed | Account::Uninvited);
                 }
@@ -270,6 +328,9 @@ impl App for AppMain {
                 self.account = account;
             }
             Event::Playlists { people, lists } => {
+                if people.len() != self.signed_in && self.page != Page::Music {
+                    self.page = Page::People;
+                }
                 self.signed_in = people.len().min(MAX_PEOPLE);
                 for (to, name) in self.people.iter_mut().zip(people) {
                     let name = Str::from(name);
@@ -298,7 +359,7 @@ impl App for AppMain {
                 // Back to the one that was tried, for as long as it takes to
                 // read why.
                 self.choice.jump(self.tried as i32 + self.led as i32);
-                self.looking = Some(s.now());
+                self.looking.start(s.now());
             }
             _ => {}
         }
@@ -310,7 +371,8 @@ impl App for AppMain {
         self.song = s.playback.songs;
         self.led = AppMain::has_song(s);
         self.choice.jump(0);
-        self.looking = None;
+        self.looking.stop();
+        self.page = Page::Music;
         self.refused = false;
         self.browse.jump(self.choosing(s) as i32 as f32);
         self.adding = false;
@@ -320,10 +382,16 @@ impl App for AppMain {
         if self.signs_in(s) {
             return true;
         }
+        self.looking.touch(s.now());
+        if self.page != Page::Music {
+            if self.page == Page::People {
+                self.rows.turn(by, self.rows(), s);
+            }
+            return true;
+        }
         if !self.choosing(s) {
             return false;
         }
-        self.touch(s);
         self.choice.by(by);
         self.refused = false;
         s.act(Haptic::Tick);
@@ -331,8 +399,20 @@ impl App for AppMain {
     }
 
     fn tap(&mut self, x: i32, y: i32, s: &mut Services) {
-        self.touch(s);
-        if core::mem::take(&mut self.adding) {
+        self.looking.touch(s.now());
+        if core::mem::take(&mut self.adding) || self.signs_in(s) {
+        } else if let Page::Person(i) = self.page {
+            match stage::on_button(x, y, &stage::ANSWERS) {
+                Some(stage::RIGHT) => self.sign_out(i, s),
+                Some(_) => self.back(s),
+                None => {}
+            }
+        } else if self.page == Page::People {
+            match self.rows.tap(y, self.rows()) {
+                Some(i) if i < self.signed_in => self.page = Page::Person(i),
+                Some(_) => self.sign_in(),
+                None => {}
+            }
         } else if !self.choosing(s) {
             let ways = self.ways(s);
             if let Some(way) = stage::on_way(x, y, s, ways) {
@@ -340,7 +420,7 @@ impl App for AppMain {
                     SONGS => s.go = Some(Place::Songs),
                     LISTS => {
                         self.choice.jump(0);
-                        self.looking = Some(s.now());
+                        self.looking.start(s.now());
                     }
                     _ => self.adding = true,
                 }
@@ -354,30 +434,30 @@ impl App for AppMain {
             self.turn(side, s);
         } else {
             match self.chosen(s) {
-                Item::Song if AppMain::listening(s) => self.looking = None,
+                Item::Song if AppMain::listening(s) => self.looking.stop(),
                 Item::Song => s.toggle(),
                 Item::List(_) if s.silent().is_some() => {}
                 Item::List(i) => {
-                    self.looking = None;
+                    self.looking.stop();
                     self.play(i, s);
                 }
                 Item::Someone => {
-                    self.adding = true;
-                    self.account = Account::Someone;
+                    self.page = Page::People;
+                    self.rows.jump(0);
                 }
             }
         }
     }
 
     fn plays(&self, s: &Services) -> bool {
-        !self.signs_in(s) && (AppMain::has_song(s) || s.silent().is_none())
+        self.page == Page::Music && !self.signs_in(s) && (AppMain::has_song(s) || s.silent().is_none())
     }
 
     fn drag(&mut self, dx: i32, s: &mut Services) -> bool {
-        if self.signs_in(s) {
+        if self.signs_in(s) || self.page != Page::Music {
             return false;
         }
-        self.touch(s);
+        self.looking.touch(s.now());
         if self.choosing(s) {
             self.choice.drag(dx, NEAR);
             self.refused = false;
@@ -402,6 +482,18 @@ impl App for AppMain {
         }
     }
 
+    fn list(&mut self, _s: &Services) -> Option<(&mut Rows, usize)> {
+        let count = self.rows();
+        (self.page == Page::People && !self.adding).then_some((&mut self.rows, count))
+    }
+
+    fn back(&mut self, s: &mut Services) {
+        self.looking.touch(s.now());
+        if !core::mem::take(&mut self.adding) {
+            self.page = if let Page::Person(_) = self.page { Page::People } else { Page::Music };
+        }
+    }
+
     fn status(&self, s: &Services) -> Str<48> {
         s.playback.heard(Source::Spotify)
     }
@@ -419,19 +511,12 @@ impl App for AppMain {
         let led = AppMain::has_song(s);
         if led != self.led {
             // It joined or left the row, in front of the others.
-            let others = self.count as i32 + self.code.is_some() as i32;
-            let at = self.choice.points_at();
-            let place = at.rem_euclid((others + self.led as i32).max(1));
-            match place + led as i32 - self.led as i32 {
-                -1 => self.choice.jump(0),
-                to => self.choice.shift(to - at),
-            }
+            self.choice.led(self.led, led, self.count + self.code.is_some() as usize);
             self.led = led;
         }
-        if self.looking.is_some_and(|since| {
-            !AppMain::listening(s) && !self.refused || !self.adding && !self.choice.held() && s.now().wrapping_sub(since) > LOOKING_MS
-        }) {
-            self.looking = None;
+        let busy = self.adding || self.page != Page::Music || self.choice.held();
+        if !AppMain::listening(s) && !self.refused || !busy && self.looking.is_over(s.now()) {
+            self.looking.stop();
         }
         self.browse.to = self.choosing(s) as i32 as f32;
         if !self.choosing(s) && self.browse.at <= 0.0 && !self.choice.held() {
@@ -444,7 +529,7 @@ impl App for AppMain {
             self.asked.0 = 0;
         }
         let blank = self.waits.tick(self.bare(s), by, s.now());
-        self.row.step(by) | self.choice.step(by) | self.browse.step(by) | waits | self.looking.is_some() | blank
+        self.row.step(by) | self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | waits | self.looking.is_on() | blank
     }
 
     fn ground(&self, s: &Services) -> Option<u16> {
@@ -457,6 +542,9 @@ impl App for AppMain {
             && let Some(code) = self.code
         {
             return stage::sign_in(l, code, PAPER, self.account, if self.adding { "Tap to go back" } else { "for your playlists" });
+        }
+        if self.page != Page::Music {
+            return self.draw_people(l);
         }
         if self.account == Account::Busy && !AppMain::listening(s) {
             stage::countdown(l, s);
@@ -479,7 +567,7 @@ impl App for AppMain {
         stage::ways(l, s, self.ways(s));
         if !AppMain::has_song(s) {
             stage::tile(l, s.press, Module::Spotify.icon());
-            return stage::caption(l, "Nothing playing", "Start something on your phone");
+            return stage::caption(l, "Nothing playing", s.offline().unwrap_or("Start something on your phone"));
         }
         stage::tiles(l, self.row.at.at, FAR, SMALL, s.press, |i| Some(self.song(i, s)));
         if !self.row.held() {

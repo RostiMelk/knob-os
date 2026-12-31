@@ -4,7 +4,7 @@ use gfx::{List, Rect, W, Zoom, mix};
 
 use crate::anim::fade;
 use crate::hand::Grip;
-use crate::services::Rings;
+use crate::services::{Ring, Rings};
 use crate::{BLACK, Shell, WHITE, assets, stage};
 
 impl Shell {
@@ -113,6 +113,9 @@ impl Shell {
     fn draw_alarm(&self, l: &mut List) {
         self.alarm.draw(l, |l| {
             let s = &self.services;
+            if let Some(ring) = s.ring.as_ref().filter(|r| r.missed) {
+                return draw_missed(l, ring);
+            }
             // On its way out, once someone has answered.
             let (what, since, unheard) = s.ring.as_ref().map_or((self.rang, 0, false), |r| (r.what, self.now.wrapping_sub(r.since), r.unheard));
             let since = if s.preferences.calm { 0 } else { since };
@@ -135,4 +138,15 @@ impl Shell {
             }
         });
     }
+}
+
+/// It rang, and nobody came.
+fn draw_missed(l: &mut List, ring: &Ring) {
+    stage::ticks(l, 0.0, stage::ORANGE, 32);
+    stage::line(l, 108, assets::TEXT_16, if ring.what == Rings::Alarm { "Missed alarm" } else { "Timer ended" }, stage::ORANGE, 32);
+    match ring.at {
+        Some(at) => stage::hours(l, stage::CLOCK_Y, at, [32, 32]),
+        None => stage::clock(l, stage::CLOCK_Y, 0),
+    }
+    stage::MIDDLE.draw(l, "", "OK", None);
 }

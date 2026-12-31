@@ -182,12 +182,17 @@ impl Services {
         })
     }
 
+    /// What to do about it, if there's no network. A tap then goes there.
+    pub fn offline(&self) -> Option<&'static str> {
+        (self.system.wifi.is_empty() && self.playback.room_count == 0).then_some("No Wi-Fi. Tap to connect")
+    }
+
     /// Why nothing would be heard.
     pub fn silent(&self) -> Option<&'static str> {
         if !self.modules.offers(Ability::Speakers) {
             Some("Add a speaker app on the web")
         } else if self.playback.room_count == 0 {
-            Some("No speakers. Check Wi-Fi")
+            self.offline().or(Some("No speakers. Check Wi-Fi"))
         } else {
             None
         }
