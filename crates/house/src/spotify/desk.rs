@@ -12,14 +12,14 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant};
-use shell::Account;
+use shell::{Account, Module};
 
 use super::List;
 use super::podcasts::{Episode, Show};
 use super::api::{Failed, authorize, shared};
 use crate::form::field;
 use crate::link::sign_out;
-use crate::pages::{Reply, Request, html, part};
+use crate::pages::{Reply, Request, html, icon, part};
 use crate::sonos::Playable;
 
 /// The page a code on the knob leads to.
@@ -216,9 +216,7 @@ impl Desk {
                 App::Known(app) if !s.people.is_empty() => s.at_home(ask.query == ADDED, &authorize(app, &s.secret, us)),
                 App::Wrong => form(""),
                 App::Asking(_) => wait("Checking with Spotify", "This takes a moment."),
-                App::Known(app) => said(
-                    "spotify",
-                    "Sign in to Spotify",
+                App::Known(app) => said("Sign in to Spotify",
                     "Your knob gets to see your playlists, your podcasts and what you played lately. It can\u{2019}t change anything.",
                     &format!(
                         "<a class=\"main\" href=\"{}\">Continue to Spotify</a><a class=\"quiet\" href=\"{PAGE}?app\">Use another Client ID</a>",
@@ -257,15 +255,11 @@ impl Desk {
             ("GET", GUEST) => self.with(|s| match &s.guest {
                 Guest::None => Reply::See(PAGE.into()),
                 Guest::Here(_) | Guest::Busy => wait("Signing you in", "Your playlists are on their way to the knob."),
-                Guest::In(name) => said(
-                    "done",
-                    &format!("Hi, {}", html(name)),
+                Guest::In(name) => said(&format!("Hi, {}", html(name)),
                     "What you play shows up on the knob, the latest first.",
                     DONE,
                 ),
-                Guest::Out(Failed::Uninvited) => said(
-                    "sorry",
-                    "You\u{2019}re not invited yet",
+                Guest::Out(Failed::Uninvited) => said("You\u{2019}re not invited yet",
                     "Whoever set up the knob has to add you under User Management in Spotify\u{2019}s dashboard, with the email you use for Spotify.",
                     AGAIN,
                 ),
@@ -282,16 +276,21 @@ impl State {
     fn at_home(&self, added: bool, more: &str) -> Reply {
         match &self.link {
             Link::Here(_) | Link::Busy if added => return wait("Adding it", "This takes a moment."),
-            Link::In(title) if added => return said("done", &format!("{} is on the knob", html(title)), "It\u{2019}s among the playlists.", DONE),
+            Link::In(title) if added => return said(&format!("{} is on the knob", html(title)), "It\u{2019}s among the playlists.", DONE),
             _ => {}
         }
         let person = |(i, name): (usize, &String)| {
-            format!("<li><div class=\"row\"><span>{}</span><button class=\"out\" name=\"out\" value=\"{i}\">Sign out</button></div></li>", html(name))
+            let first = name.trim().chars().next().map_or(String::new(), String::from);
+            format!(
+                "<li><div class=\"row\"><i aria-hidden=\"true\">{}</i><span>{}</span><button name=\"out\" value=\"{i}\">Sign out</button></div></li>",
+                html(&first),
+                html(name)
+            )
         };
         let people: String = self.people.iter().enumerate().map(person).collect();
         let hidden = if added && matches!(self.link, Link::Wrong) { "" } else { "hidden" };
         Reply::Page(part(
-            &include_str!("../../pages/people.html").replace("{hidden}", hidden).replace("{more}", &html(more)).replace("{people}", &people),
+            &include_str!("../../pages/people.html").replace("{icon}", icon(Module::Spotify)).replace("{hidden}", hidden).replace("{more}", &html(more)).replace("{people}", &people),
         ))
     }
 
@@ -318,26 +317,27 @@ const DONE: &str = "<a class=\"main\" href=\"/spotify\">Done</a>";
 const AGAIN: &str = "<a class=\"main\" href=\"/spotify\">Try again</a>";
 
 fn form(hidden: &str) -> Reply {
-    Reply::Page(part(&APP_PAGE.replace("{return}", RETURN).replace("{hidden}", hidden)))
+    Reply::Page(part(&APP_PAGE.replace("{icon}", icon(Module::Spotify)).replace("{return}", RETURN).replace("{hidden}", hidden)))
 }
 
-/// `shows` is what's on the knob on top, from `pages/page.css`.
-fn laid_out(shows: &str, title: &str, about: &str, more: &str) -> Cow<'static, str> {
+/// `aside` is what's around its picture.
+fn laid_out(aside: &str, title: &str, about: &str, more: &str) -> Cow<'static, str> {
     part(&format!(
-        "<title>{title}</title><div class=\"stage\"><div class=\"knob {shows}\"></div></div>\
-         <main><h1>{title}</h1><p>{about}</p>{more}</main>"
+        "<title>Spotify</title><main><div class=\"about\"><div {aside}><img src=\"{}\" alt=\"\"></div><h2>{title}</h2><p>{about}</p></div>{more}</main>",
+        icon(Module::Spotify)
     ))
 }
 
-fn said(shows: &str, title: &str, about: &str, more: &str) -> Reply {
-    Reply::Page(laid_out(shows, title, about, more))
+fn said(title: &str, about: &str, more: &str) -> Reply {
+    Reply::Page(laid_out("", title, about, more))
 }
 
 /// Comes back by itself once there's more to say.
 fn wait(title: &str, about: &str) -> Reply {
-    said("spotify busy", title, about, "<script>setInterval(async()=>{try{if(!(await(await fetch(location.href)).text()).includes(document.title))location.reload()}catch{}},800)</script>")
+    let look = "<script>setInterval(async()=>{try{if(!(await(await fetch(location.href)).text()).includes(document.querySelector('h2').textContent))location.reload()}catch{}},800)</script>";
+    Reply::Page(laid_out("class=\"busy\"", title, about, look))
 }
 
 fn again(about: &str) -> Cow<'static, str> {
-    laid_out("sorry", "That didn\u{2019}t work", about, AGAIN)
+    laid_out("", "That didn\u{2019}t work", about, AGAIN)
 }

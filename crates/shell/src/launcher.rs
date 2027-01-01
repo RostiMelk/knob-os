@@ -1,17 +1,22 @@
-use gfx::{H, Image, List, W, Zoom};
+use gfx::glow::{COLORS, blend};
+use gfx::{Glow, H, List, W, Zoom};
 
-use crate::anim::{Spring, Step, lerp, stretch};
+use crate::anim::{Spring, Step, lerp, smooth, stretch};
 use crate::app::{MODULES, Module};
 use crate::assets::TILE;
+use crate::color::{Tint, tint};
+use crate::ground::whole;
 use crate::host::Haptic;
 use crate::services::Services;
-use crate::stage::{Carousel, TILE_Y};
+use crate::stage::{Carousel, MID, TILE_Y};
 use crate::{FLICK, assets, stage};
 
 /// Between apps, and before they've closed in on each other.
 const GAP: f32 = 124.0;
 const FAR: f32 = 250.0;
 const SMALL: f32 = 0.7;
+/// And how much there is of them, of 32.
+const FAINT: f32 = 15.0;
 /// How far a finger moves for an app to become its icon. The app's bottom edge
 /// then stays right under it.
 const PULL: f32 = (H - TILE) as f32 / 2.0;
@@ -45,6 +50,11 @@ pub struct Launcher {
     carried: Option<Carried>,
     /// How far that has come off the others. It points at 1 until it's put down.
     raised: Spring,
+    /// The light that comes up with a finger from below, and its color.
+    light: Spring,
+    tint: Tint,
+    /// How far that stretches the bar.
+    bar: Spring,
 }
 
 /// An app someone picked up, until it's back among the others.
@@ -56,6 +66,24 @@ struct Carried {
     hang: Spring,
     /// How long it's been at the edge.
     edge_ms: u32,
+}
+
+/// Draws what an app's icon shows right now.
+pub type Live<'a> = &'a mut dyn FnMut(Module, &mut List);
+
+/// Its middle is in 1/16 px, and `size` in px.
+pub fn icon(l: &mut List, (x, y): (i32, i32), size: f32, app: Module, live: Live) {
+    let size = (size * 16.0) as i32;
+    l.scaled(x, y, size, app.icon(), 32);
+    l.zoomed(Zoom { size: size / (W / 16), x, y }, |l| live(app, l));
+}
+
+/// Dims what's there by covering it with what's `around` it, as its parts would
+/// show through each other.
+fn dim(l: &mut List, at: (i32, i32), size: f32, around: u16, alpha: u32) {
+    if alpha < 32 {
+        l.disc(at.0, at.1, (size * 16.0) as i32 + 8, around, 32 - alpha);
+    }
 }
 
 fn count(s: &Services) -> i32 {
@@ -93,7 +121,7 @@ impl Carried {
 
 impl Launcher {
     pub const fn new() -> Launcher {
-        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), lift: Spring::new(0.0, 26.0), grabbed: 0.0, row: Carousel::new(), carried: None, raised: Spring::new(0.0, 26.0) }
+        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), lift: Spring::new(0.0, 26.0), grabbed: 0.0, row: Carousel::new(), carried: None, raised: Spring::new(0.0, 26.0), light: Spring::new(0.0, 24.0), tint: Tint::PLAIN, bar: Spring::bouncy(0.0, 26.0, 0.4) }
     }
 
     pub fn is_open(&self) -> bool {
@@ -108,6 +136,26 @@ impl Launcher {
     /// The app fills the screen, and stays there.
     pub fn is_gone(&self) -> bool {
         self.away.at == 0.0 && self.away.to == 0.0
+    }
+
+    /// How far a finger has drawn up the bar.
+    pub fn pulled(&self) -> f32 {
+        self.bar.at
+    }
+
+    /// What comes up from below `around` the app, if anything.
+    pub fn light(&self, around: u16) -> Option<Glow> {
+        let strong = self.light.at;
+        if strong < 0.02 {
+            return None;
+        }
+        let Tint { light, pale, .. } = self.tint;
+        let around = whole(around);
+        let colors = core::array::from_fn(|i| {
+            let t = i as f32 / (COLORS - 1) as f32;
+            blend(around, blend(pale, light, t * 2.5), strong * smooth(1.0 - t) * 0.8)
+        });
+        Some(Glow { x: MID, y: 400, r: lerp(60.0, 240.0, strong) as i32, colors, ..Glow::NONE })
     }
 
     /// 0 with the app filling the screen, 1 when it's an icon.
@@ -182,6 +230,8 @@ impl Launcher {
         self.put_down();
         self.carried = None;
         self.raised.jump(0.0);
+        self.light.jump(0.0);
+        self.bar.jump(0.0);
     }
 
     /// Comes down from where it goes up and away, with `app` in the middle.
@@ -196,6 +246,9 @@ impl Launcher {
     pub fn grab(&mut self, front: Module, s: &Services) {
         self.line_up(front, s);
         self.grabbed = self.away.at;
+        if self.is_gone() {
+            self.tint = tint(&front.icon());
+        }
     }
 
     /// It was an icon when a finger took hold of it.
@@ -210,12 +263,19 @@ impl Launcher {
         let to = if up { 1.0 } else { self.grabbed - dy as f32 / PULL };
         self.away.jump(if to > 1.0 { 1.0 + stretch(to - 1.0, 0.25) } else { to.max(0.0) });
         self.aside.jump(dx as f32 * self.away());
+        let pulls = !self.grabbed_open();
+        // Most of it has gone once the other apps are there.
+        let (up, there) = ((self.away() * 1.8).min(1.0), smooth(self.away() * 2.0 - 1.0));
+        self.light.to = if pulls { up * (1.0 - 0.7 * there) } else { 0.0 };
+        self.bar.to = if pulls { (self.away() * 5.0).min(1.0) } else { 0.0 };
     }
 
     /// The finger let go at `speed` px per second, down positive. A flick
     /// decides by itself, else it's how far it has come. Says whether it went up
     /// and away, which it only does if there's something `below`.
     pub fn let_go(&mut self, speed: f32, below: bool) -> bool {
+        self.light.to = 0.0;
+        self.bar.to = 0.0;
         if self.lift.at > 0.0 {
             let goes = below && if speed.abs() > FLICK { speed < 0.0 } else { self.lift.at > 0.35 };
             self.lift.to = goes as i32 as f32;
@@ -296,7 +356,7 @@ impl Launcher {
     }
 
     pub fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        let busy = self.tick_carried(by, s) | self.away.step(by) | self.aside.step(by) | self.lift.step(by) | self.raised.step(by) | (!self.is_gone() && self.row.step(by));
+        let busy = self.tick_carried(by, s) | self.away.step(by) | self.aside.step(by) | self.lift.step(by) | self.light.step(by) | self.bar.step(by) | self.raised.step(by) | (!self.is_gone() && self.row.step(by));
         if self.lift.to == 1.0 && self.lift.at > 0.95 {
             self.vanish();
         }
@@ -355,8 +415,9 @@ impl Launcher {
         })
     }
 
-    /// Everything but the app on its way.
-    pub fn draw(&self, l: &mut List, s: &Services, front: Module, status: &str) {
+    /// Everything but the app on its way, on the color `around` it. `live` draws
+    /// what an icon shows right now.
+    pub fn draw(&self, l: &mut List, s: &Services, front: Module, status: &str, around: u16, live: Live) {
         let count = count(s);
         let t = self.away();
         let others = part(t, 0.6, 1.0);
@@ -365,11 +426,6 @@ impl Launcher {
             return;
         }
         let on_its_way = self.card(front, s).is_some();
-        let icon = |i: i32| -> Option<Image> {
-            let app = nth(s, i);
-            let seen = (count > 2 || (0..count).contains(&i)) && !(on_its_way && app == front);
-            seen.then(|| app.icon())
-        };
         // The press that opened it isn't meant for the app in the middle.
         let press = if t == 1.0 { s.press } else { 0.0 } - RAISE * self.raised.at;
         let there = 1.0 - self.lift();
@@ -377,12 +433,22 @@ impl Launcher {
         l.alpha = (others * there * 32.0) as u8;
         match &self.carried {
             Some(c) => {
-                self.draw_others(l, s, c);
+                self.draw_others(l, s, c, around, live);
                 l.offset.0 = c.hang.at as i32;
-                stage::tile(l, press, c.app.icon());
+                icon(l, (MID * 16, TILE_Y * 16), stage::pressed(TILE as f32, press), c.app, live);
                 l.offset.0 = 0;
             }
-            None => stage::tiles(l, self.row.at.at, lerp(FAR, GAP, others), SMALL, press, icon),
+            None => {
+                for (i, far, x, size) in stage::places(self.row.at.at, lerp(FAR, GAP, others), TILE as f32, SMALL) {
+                    let app = nth(s, i);
+                    if (count > 2 || (0..count).contains(&i)) && !(on_its_way && app == front) {
+                        let size = if far < 0.5 { stage::pressed(size, press) } else { size };
+                        let at = ((x * 16.0) as i32, TILE_Y * 16);
+                        icon(l, at, size, app, live);
+                        dim(l, at, size, around, lerp(32.0, FAINT, far) as u32);
+                    }
+                }
+            }
         }
         l.alpha = (part(t, 0.7, 1.0) * there * 32.0) as u8;
         let p = &s.playback;
@@ -405,7 +471,7 @@ impl Launcher {
 
     /// All but the one that's carried. They leave its place free, and pass under
     /// it from one side to the other.
-    fn draw_others(&self, l: &mut List, s: &Services, carried: &Carried) {
+    fn draw_others(&self, l: &mut List, s: &Services, carried: &Carried, around: u16, live: Live) {
         let n = count(s) - 1;
         let at = self.row.at.at;
         let near = at as i32;
@@ -417,7 +483,9 @@ impl Launcher {
             let place = i as f32 - at + (i as f32 - carried.place.at + 1.0).clamp(0.0, 1.0);
             let (x, size) = (W as f32 / 2.0 + place * GAP, TILE as f32 * SMALL);
             if x + size / 2.0 > 0.0 && x - size / 2.0 < W as f32 {
-                l.scaled((x * 16.0) as i32, TILE_Y * 16, (size * 16.0) as i32, app.icon(), 15);
+                let at = ((x * 16.0) as i32, TILE_Y * 16);
+                icon(l, at, size, app, live);
+                dim(l, at, size, around, FAINT as u32);
             }
         }
     }

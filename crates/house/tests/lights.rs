@@ -216,9 +216,11 @@ fn a_phone_types_the_code() {
     let door = Door::new();
     let ask = |method, body: &str| door.answer(&Request { method, path: PAGE, query: "", body, bytes: body.as_bytes(), from: 0 });
     let shown = || match ask("GET", "") {
-        Reply::Page(text) => ["One moment", "Lights</h1>", "Connect your lamps", "Capital letters"].map(|t| {
+        Reply::Page(text) => ["One moment", "Choose some", "Connect your lamps", "Capital letters"].map(|t| {
             let at = text.find(t).unwrap_or(0);
-            at > 0 && !text[..at].rsplit('<').take(2).any(|tag| tag.contains("hidden"))
+            // Neither the part of the page it's in, nor itself.
+            let part = text[..at].rsplit("\n<div ").next().unwrap();
+            at > 0 && !part.starts_with("hidden") && !part.rsplit('<').next().unwrap().contains("hidden")
         }),
         other => panic!("{other:?}"),
     };

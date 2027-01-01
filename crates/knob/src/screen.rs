@@ -5,6 +5,7 @@ use esp_hal::ledc::channel::{self, Channel, ChannelIFace};
 use esp_hal::ledc::timer::{self, Timer, TimerIFace};
 use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
 use esp_hal::time::{Instant, Rate};
+use shell::gfx::engine::LATEST_US;
 use shell::knob::{Host, Knob};
 use static_cell::StaticCell;
 
@@ -26,7 +27,7 @@ pub struct Frame {
 /// It's too far into this refresh to start on a frame for it: a long one would
 /// still be drawing when the next one comes by.
 pub fn too_late() -> bool {
-    (now_us() - HEAD_START_US) % FRAME_US > 3_000
+    (now_us() - HEAD_START_US) % FRAME_US > LATEST_US as u64
 }
 
 /// Which refresh a frame that starts now goes with.

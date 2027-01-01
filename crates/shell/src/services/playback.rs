@@ -5,7 +5,8 @@ use gfx::Image;
 use super::Services;
 use crate::app::{Ability, Module, Shows};
 use crate::assets::TEXT_16;
-use crate::color::tint;
+use crate::color::{Tint, tint};
+use crate::ground::Ground;
 use crate::host::*;
 use crate::stage::PLAIN;
 use crate::stations::Station;
@@ -94,8 +95,14 @@ pub struct Playback {
     pub by: Str<96>,
     pub art: Option<Image>,
     pub songs: u32,
-    /// A dark shade of the picture, for behind everything.
-    pub tint: u16,
+    /// Goes up with every song that starts, or is about to.
+    pub starts: u32,
+    /// Someone went for the one before it.
+    pub back: bool,
+    /// That's been counted.
+    expected: bool,
+    /// Of the picture.
+    pub tint: Tint,
     pub volume: u8,
     /// The knob is on it right now.
     pub turning: bool,
@@ -116,7 +123,10 @@ impl Playback {
         by: Str::new(),
         art: None,
         songs: 0,
-        tint: PLAIN,
+        starts: 0,
+        back: false,
+        expected: false,
+        tint: Tint::PLAIN,
         volume: 20,
         turning: false,
         quiet_since: 0,
@@ -131,6 +141,27 @@ impl Playback {
         self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify | Source::Podcast | Source::Sound(_))
     }
 
+    /// Another one has come, by itself or because someone skipped.
+    pub(super) fn arrived(&mut self) {
+        if !core::mem::take(&mut self.expected) {
+            self.starts = self.starts.wrapping_add(1);
+            self.back = false;
+        }
+    }
+
+    pub fn skips(&mut self, back: bool) {
+        self.starts = self.starts.wrapping_add(1);
+        (self.back, self.expected) = (back, true);
+    }
+
+    pub(crate) fn ground(&self) -> Ground {
+        let on = if self.state.is_on() { 0.56 } else { 0.2 };
+        match self.tint {
+            Tint::PLAIN => Ground::Plain(PLAIN),
+            tint => Ground::Lit(tint.ground(on)),
+        }
+    }
+
     /// What's playing, if it's from there.
     pub fn heard(&self, from: Source) -> Str<48> {
         let on = self.source == from && self.state == State::Playing;
@@ -140,7 +171,7 @@ impl Playback {
     /// Its color goes once it's been quiet for long enough.
     pub(super) fn fade(&mut self, now: u32) {
         if !self.state.is_on() && now.wrapping_sub(self.quiet_since) > LINGER_MS {
-            self.tint = PLAIN;
+            self.tint = Tint::PLAIN;
         }
     }
 
@@ -160,12 +191,12 @@ impl Playback {
         }
     }
 
-    fn shade(&self, stations: &[Station]) -> u16 {
+    fn shade(&self, stations: &[Station]) -> Tint {
         match (self.source, self.art) {
-            (Source::Station(i), _) => stations[i].color,
+            (Source::Station(i), _) => Tint::of(stations[i].color),
             (Source::Sound(sound), _) => tint(&sound.picture()),
             (_, Some(art)) => tint(&art),
-            _ => PLAIN,
+            _ => Tint::PLAIN,
         }
     }
 }
@@ -229,6 +260,12 @@ impl Services {
                 self.act(Haptic::Tick);
             }
         }
+    }
+
+    /// How far the cover of what plays gives way to a finger. It comes out a
+    /// little with the beat.
+    pub fn give(&self) -> f32 {
+        self.press - self.beat * 0.55
     }
 
     /// Shows what was asked for, before the speakers have it.

@@ -1,8 +1,8 @@
 use gfx::{List, Rect, W};
 
-use crate::anim::Step;
+use crate::anim::{Spring, Step};
 use crate::drawer::Drawer;
-use crate::host::Order;
+use crate::host::{MAX_ROOMS, Order};
 use crate::services::Services;
 use crate::stage::{self, Row, Rows, Waits};
 use crate::text::Str;
@@ -34,13 +34,20 @@ pub struct Sheet {
     scrolled: f32,
     /// They tried to take away the only speaker.
     refused: bool,
+    /// The checks of the speakers.
+    checks: [Spring; MAX_ROOMS],
+    /// The one that changed last pushes the others away, and light runs through
+    /// it, 0..=1.
+    last: usize,
+    push: Spring,
+    wave: f32,
     /// For songs, and their covers.
     waits: Waits,
 }
 
 impl Sheet {
     pub const fn new() -> Sheet {
-        Sheet { drawer: Drawer::from_bottom(), page: Page::Speakers, rows: Rows::new(122, 3), scrolled: 0.0, refused: false, waits: Waits::new() }
+        Sheet { drawer: Drawer::from_bottom(), page: Page::Speakers, rows: Rows::new(122, 3), scrolled: 0.0, refused: false, checks: [Spring::bouncy(0.0, 15.0, 0.42); MAX_ROOMS], last: 0, push: Spring::bouncy(0.0, 16.0, 0.5), wave: 1.0, waits: Waits::new() }
     }
 
     /// What's on it, while it's open.
@@ -58,6 +65,9 @@ impl Sheet {
         self.rows.jump(first.min(page.count(s).max(1) - 1));
         if page == Page::Songs {
             s.show_songs(first, true);
+        }
+        for (i, check) in self.checks.iter_mut().enumerate() {
+            check.jump((s.playback.group >> i & 1) as f32);
         }
         self.drawer.open();
     }
@@ -104,6 +114,12 @@ impl Sheet {
                 let group = s.playback.group ^ 1 << row;
                 self.refused = group == 0;
                 if !self.refused {
+                    let joins = group >> row & 1 == 1;
+                    self.last = row;
+                    self.push.speed = if joins { 230.0 } else { -160.0 };
+                    if joins {
+                        self.wave = 0.0;
+                    }
                     s.playback.group = group;
                     s.act(Order::Group(group));
                 }
@@ -130,7 +146,13 @@ impl Sheet {
         let bare = |i: &usize| s.queue.song(*i).is_none_or(|song| song.cover.is_none());
         let first = self.rows.scroll(s.queue.of) as usize;
         let on = (first..s.queue.of.min(first + 4)).find(bare).filter(|_| self.page == Page::Songs);
-        self.drawer.tick(by, glass) | self.rows.tick(by) | self.waits.tick(on, by, s.now())
+        let mut busy = self.push.step(by) | (self.wave < 1.0);
+        self.wave = if by.calm { 1.0 } else { (self.wave + by.ms as f32 / 620.0).min(1.0) };
+        for (i, check) in self.checks.iter_mut().enumerate() {
+            check.to = (s.playback.group >> i & 1) as f32;
+            busy |= check.step(by);
+        }
+        busy | self.drawer.tick(by, glass) | self.rows.tick(by) | self.waits.tick(on, by, s.now())
     }
 
     pub fn draw(&self, l: &mut List, s: &Services) {
@@ -140,7 +162,10 @@ impl Sheet {
             match self.page {
                 Page::Speakers => {
                     stage::heading(l, "Speakers", if self.refused { "Add another one first" } else { "Tap to add or remove" });
-                    self.rows.draw(l, count, |i| Row::new(s.playback.rooms[i].as_str()).chosen(s.playback.group >> i & 1 == 1));
+                    self.rows.draw(l, count, |i| {
+                        let aside = (i as i32 - self.last as i32).signum() as f32 * self.push.at;
+                        Row::new(s.playback.rooms[i].as_str()).choosing(self.checks[i].at).aside(aside as i32).wave(if i == self.last { self.wave } else { 1.0 })
+                    });
                 }
                 Page::Songs => {
                     stage::heading(l, "Songs", stage::place(self.rows.at(), count).as_str());
@@ -150,7 +175,7 @@ impl Sheet {
                     });
                 }
             }
-            stage::back(l);
+            stage::back(l, s);
         });
     }
 }

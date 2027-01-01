@@ -12,7 +12,7 @@
 //!   round glass hides are never drawn or sent.
 //! - `raster`: draws one tile while DMA sends the one before it, with a module
 //!   in `shape` for each kind of thing.
-//! - `effects`: gets glass ready, which is `frost` or the light in the `rim`.
+//! - `effects`: gets glass ready, which is `frost`.
 //! - `kernels`: inner loops, in vector assembly on the chip.
 
 mod effects;
@@ -22,7 +22,6 @@ mod frost;
 mod kernels;
 pub mod list;
 mod raster;
-mod rim;
 mod shape;
 mod tile;
 pub mod trig;
@@ -31,15 +30,18 @@ pub use engine::Engine;
 pub use font::Font;
 pub use kernels::mix;
 pub use list::{Align, Image, List, Zoom};
-pub use rim::Rim;
 pub use shape::arc::Arc;
+pub use shape::bow::Bow;
+pub use shape::burn::Burn;
 pub use shape::code::Code;
 pub use shape::dial::{Dial, DialInk};
+pub use shape::flower::{self, Flower, Petal};
+pub use shape::glow::{self, Glow};
 pub use shape::mark::Mark;
 pub use shape::photo::{self, Photo};
+pub use shape::ring::{MARKS, Ring, Tick};
+pub use shape::sand::{self, Sand};
 pub use shape::shade::{Metal, Shade};
-pub use shape::sky;
-pub use shape::squircle::Shine;
 pub use shape::swarm::Swarm;
 pub use shape::web::{self, Web};
 
@@ -48,6 +50,12 @@ pub const H: i32 = 360;
 
 pub const fn rgb(c: u32) -> u16 {
     ((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x001f)) as u16
+}
+
+/// The other way around, as close as it gets.
+pub const fn wide(c: u16) -> u32 {
+    let (r, g, b) = (c as u32 >> 11, c as u32 >> 5 & 63, c as u32 & 31);
+    (r * 255 / 31) << 16 | (g * 255 / 63) << 8 | b * 255 / 31
 }
 
 /// 4x4 ordered dither, 0..16, hiding the steps RGB565 shows in smooth light.

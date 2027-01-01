@@ -71,7 +71,7 @@ fn agrees_with_objdump() {
             None => o.parse::<i32>().ok().map(|v| v as u32),
         });
         let same_name = plain(name) == format!("{:?}", i.op).to_lowercase();
-        let odd = [Op::Extui, Op::Rsr, Op::Wsr, Op::Rur, Op::Wur, Op::ConstS];
+        let odd = [Op::Extui, Op::Rsr, Op::Wsr, Op::Rur, Op::Wur, Op::ConstS, Op::Ldxq32];
         let same_number = odd.contains(&i.op) || number.is_none_or(|n| n == i.imm as u32);
         if i.len as usize * 2 != hex.len() || !same_name || !registers || !same_number {
             wrong.push(format!("{}  ->  {i:?}", line.trim()));

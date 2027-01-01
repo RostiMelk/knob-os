@@ -54,7 +54,7 @@ impl TimerSheet {
         self.drawer.draw(l, |l| {
             content(l);
             // What to push it back up by.
-            stage::bar(l, stage::BAR_IN_TICKS_R, 1.0);
+            stage::bar(l, stage::BAR_IN_TICKS_R, 1.0, 0.0);
         });
     }
 }

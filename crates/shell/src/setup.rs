@@ -8,7 +8,7 @@
 use gfx::trig::{cos, sin};
 use gfx::{Arc, Code, H, List, Rect, Swarm, W, rgb};
 
-use crate::anim::{Spring, Step, lerp};
+use crate::anim::{Spring, Step, lerp, smooth};
 use crate::app::Role;
 use crate::host::{Access, Haptic, MAX_NETWORKS, Network, Order, Own, Progress, Seek};
 use crate::services::Services;
@@ -336,7 +336,7 @@ impl Setup {
             Page::Choose if self.count == 0 => {
                 about(l, assets::WIFI, "Wi-Fi", ["Looking for networks", ""]);
                 if !self.first {
-                    stage::back(l);
+                    stage::back(l, s);
                 }
             }
             Page::Choose => {
@@ -345,7 +345,7 @@ impl Setup {
                 stage::heading(l, title, hint);
                 self.rows.draw(l, self.count + 1, |i| self.row(i));
                 if !self.first {
-                    stage::back(l);
+                    stage::back(l, s);
                 }
             }
             Page::Starting => {
@@ -354,22 +354,22 @@ impl Setup {
             }
             Page::Scan => {
                 stage::line(l, 50, assets::TEXT_16, "Scan to enter password", WHITE, 32);
-                LEAVE.draw(l, assets::BACK, "Back", None);
-                OTHER_WAY.draw(l, "", "By hand", None);
+                LEAVE.draw(l, s, assets::BACK, "Back", None);
+                OTHER_WAY.draw(l, s, "", "By hand", None);
             }
             Page::ByHand => {
                 stage::line(l, 74, assets::TEXT_16, "Join on your phone", WHITE, stage::QUIET);
                 stage::line(l, 104, assets::TITLE_28, self.name.as_str(), WHITE, 32);
                 stage::line(l, 162, assets::TEXT_16, "Password", WHITE, stage::QUIET);
                 stage::line(l, 192, assets::TITLE_28, self.key.as_str(), WHITE, 32);
-                LEAVE.draw(l, assets::BACK, "Back", None);
-                OTHER_WAY.draw(l, "", "Code", None);
+                LEAVE.draw(l, s, assets::BACK, "Back", None);
+                OTHER_WAY.draw(l, s, "", "Code", None);
             }
             Page::Told(Progress::Phone) => {
                 let mut open = Str::<48>::from("No page? Open ");
                 open.push(ADDRESS);
                 about(l, assets::WIFI, "Now on your phone", ["Type the password there", open.as_str()]);
-                stage::back(l);
+                stage::back(l, s);
             }
             Page::Told(Progress::Refused) => {
                 let lines = if self.by_phone {
@@ -378,7 +378,7 @@ impl Setup {
                     ["It may be too far away,", "or have a new password"]
                 };
                 about(l, assets::CROSS, "Couldn\u{2019}t join", lines);
-                stage::back(l);
+                stage::back(l, s);
             }
             Page::Told(_) => about(l, assets::WIFI, fit(&assets::TITLE_28, chosen, 260).as_str(), ["Joining", ""]),
             Page::Online => {
@@ -446,14 +446,14 @@ impl Setup {
         };
         stage::line(l, 232, assets::TITLE_28, title, WHITE, 32);
         stage::line(l, 261, assets::TEXT_16, about, WHITE, stage::QUIET);
-        SKIP.draw(l, "", "Skip", None);
+        SKIP.draw(l, s, "", "Skip", None);
 
         // A fingertip shows how, over and over.
         let t = match s.preferences.calm {
             true => 0.5,
             false => (self.now.wrapping_sub(self.since) % ROUND_MS) as f32 / ROUND_MS as f32,
         };
-        let there = ease(((t - 0.2) / 0.45).clamp(0.0, 1.0));
+        let there = smooth((t - 0.2) / 0.45);
         let shown = (t / 0.15).min((1.0 - t) / 0.2).clamp(0.0, 1.0);
         let (mut x, mut y, mut size) = (W / 2, 124, 40.0);
         match gesture {
@@ -491,8 +491,4 @@ pub const ADDRESS: &str = "192.168.4.1";
 fn about(l: &mut List, icon: &str, title: &str, lines: [&str; 2]) {
     stage::icon(l, W / 2, 112, assets::ICONS_38, icon, WHITE, 32);
     stage::note(l, 164, title, lines);
-}
-
-fn ease(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
 }

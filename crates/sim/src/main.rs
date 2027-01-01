@@ -1,9 +1,12 @@
 //! `sim shots`    draws every scenario to target/shots, and all on one sheet.png
 //! `sim check`    the chip's pixels match this computer's, and redrawing only
 //!                what changed gives the same screen as redrawing all of it
+//! `sim film <scenario> [from ms] [step ms] [count]`    how it moves, to
+//!                target/shots/film.png
 //! `sim perf`     frame times on the emulated chip; fails when over budget
 //! `sim trace <scenario>`    every frame's time
-//! `sim profile <scenario> [from ms] [to ms]`  where the cycles go
+//! `sim profile <scenario> [from ms] [to ms]`  where the cycles go, and per
+//!                address in target/profile.txt
 //!
 //! `sim play`     use the knob by hand and get pictures; see `play::HELP`
 //!
@@ -22,7 +25,7 @@ use chip::Chip;
 use gfx::{H, Rect, W};
 use image::Knob;
 use image::scenarios::{SCENARIOS, STEP_MS, Scenario};
-use image::timing::{HEAD, Times, late};
+use image::timing::{HEAD, Times};
 use shell::{Input, Module, View};
 
 /// What `shots` drew, by scenario.
@@ -62,7 +65,9 @@ impl Screen {
     /// This many to a row, half size, round like the glass and apart.
     fn save_sheet(frames: &[Screen], across: usize, path: &str) {
         const GAP: usize = 12;
-        let (w, h) = (W as usize / 2 + GAP, H as usize / 2 + GAP);
+        // Few enough to look at closely are as large as on the knob.
+        let less = if frames.len() > 16 { 2 } else { 1 };
+        let (w, h) = (W as usize / less + GAP, H as usize / less + GAP);
         let wide = w * across.min(frames.len().max(1));
         let mut out = vec![0; wide * h * frames.len().div_ceil(across) * 4];
         for (i, frame) in frames.iter().enumerate() {
@@ -71,8 +76,9 @@ impl Screen {
                 for x in 0..w - GAP {
                     let to = ((i / across * h + y + GAP / 2) * wide + i % across * w + x + GAP / 2) * 4;
                     for c in 0..4 {
-                        let at = |dx, dy| px[((y * 2 + dy) * W as usize + x * 2 + dx) * 4 + c] as u32;
-                        out[to + c] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4) as u8;
+                        let at = |dx, dy| px[((y * less + dy) * W as usize + x * less + dx) * 4 + c] as u32;
+                        let all: u32 = (0..less * less).map(|i| at(i % less, i / less)).sum();
+                        out[to + c] = (all as usize / (less * less)) as u8;
                     }
                 }
             }
@@ -135,6 +141,23 @@ fn shots(s: &Scenario) -> Result<String, String> {
     Ok(out.join(" "))
 }
 
+fn film(s: &Scenario) -> Result<String, String> {
+    let given = |i: usize, other: u32| std::env::args().nth(i).and_then(|a| a.parse().ok()).unwrap_or(other);
+    let (from, step, count) = (given(3, s.from), given(4, 48).max(STEP_MS), given(5, 40));
+    let (mut k, mut screen) = (Box::new(image::knob()), Screen::new());
+    s.start(&mut k);
+    let mut frames = vec![];
+    play(s, |now, input| {
+        input.iter().for_each(|i| k.shell.input(*i));
+        native_frame(&mut k, s.clock(now), &mut screen);
+        if now >= from + step * frames.len() as u32 && frames.len() < count as usize {
+            frames.push(screen.clone());
+        }
+    });
+    Screen::save_sheet(&frames, 8, "target/shots/film.png");
+    Ok(format!("{} frames of {}", frames.len(), s.name))
+}
+
 fn check(s: &Scenario) -> Result<String, String> {
     let mut chip = Chip::start(s)?;
     let (mut partial, mut whole) = (Box::new(image::knob()), Box::new(image::knob()));
@@ -178,8 +201,7 @@ fn perf(s: &Scenario) -> Result<String, String> {
         let f = chip.frame(s.clock(now), None);
         // The first frame paints the whole screen from cold caches.
         if now >= s.from {
-            times.add(f.us as f32, f.cpu_us as f32, f.pixels);
-            if late(f.us as f32) {
+            if times.add(f.us as f32, f.cpu_us as f32, f.pixels) {
                 let view = View::ALL[chip.call("knob_view", &[]) as usize];
                 let front = Module::ALL[chip.call("knob_front", &[]) as usize];
                 slow += &format!(
@@ -190,8 +212,9 @@ fn perf(s: &Scenario) -> Result<String, String> {
     });
     let mut line = String::new();
     times.row(s.name, &mut line).unwrap();
-    // A frame or two in a fade is nothing anyone sees.
-    if times.late() * 10 > times.count() { Err(line + &slow) } else { Ok(line + &slow) }
+    // One that's a little late only has the next one start later. Nobody sees
+    // that, unless there are many or a refresh is missed for it.
+    if times.missed() > 0 || times.late() * 10 > times.count() { Err(line + &slow) } else { Ok(line + &slow) }
 }
 
 fn trace(s: &Scenario) -> Result<String, String> {
@@ -228,6 +251,7 @@ fn profile(s: &Scenario) -> Result<String, String> {
             frames += 1;
         }
     });
+    std::fs::write("target/profile.txt", chip.places(frames.max(1))).map_err(|e| e.to_string())?;
     Ok(format!("{} ({frames} frames)\n{}", s.name, chip.profile(frames.max(1))))
 }
 
@@ -243,14 +267,15 @@ fn main() {
     }
     let run = match mode {
         "shots" => shots,
+        "film" => film,
         "check" => check,
         "perf" => perf,
         "profile" => profile,
         "trace" => trace,
-        _ => return eprintln!("usage: sim shots | check | perf | trace | profile [scenario]\n       sim play"),
+        _ => return eprintln!("usage: sim shots | film | check | perf | trace | profile [scenario]\n       sim play"),
     };
-    let wanted = |s: &&Scenario| args.get(1).is_none_or(|a| s.name.contains(a.as_str()));
-    if mode == "shots" {
+    let wanted = |s: &&Scenario| args.get(1).is_none_or(|a| if mode == "film" { s.name == a } else { s.name.contains(a.as_str()) });
+    if matches!(mode, "shots" | "film") {
         std::fs::create_dir_all("target/shots").unwrap();
     }
     if mode == "perf" {

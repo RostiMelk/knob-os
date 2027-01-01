@@ -3,8 +3,9 @@
 use crate::effects::Effects;
 use crate::list::{Cmd, List, Shape};
 use crate::shape::arc::Arc;
+use crate::shape::ring;
 use crate::tile::Target;
-use crate::{H, Rect, W, kernels, raster, rim};
+use crate::{H, Rect, W, kernels, raster};
 
 /// Pixels per tile. Two of these buffers take turns: one is drawn while the
 /// other is on the wire.
@@ -19,6 +20,9 @@ const WINDOW_PX: i32 = 1500;
 pub const WIRE_MHZ: u32 = 40;
 /// How long it shows a frame: there are 60 a second.
 pub const FRAME_US: u32 = 16_667;
+/// How far into a refresh a frame for it can still start. One that took a little
+/// too long only has the next one start later, and nobody sees it.
+pub const LATEST_US: u32 = 3_000;
 
 pub struct Engine {
     lists: [List; 2],
@@ -74,6 +78,7 @@ impl Engine {
         let behind = |t: &mut Target, cmds: &[Cmd]| raster::draw(t, list, cmds, &self.ready, None);
         self.effects.plan(list, last, scratch, behind, |r| push(&mut self.rects, &mut self.rect_count, r));
         self.merge();
+        self.separate();
         self.cut();
         // The knob's panel refreshes from the bottom up, and it can only stay out
         // of the way of that if the tiles come in the same order.
@@ -142,49 +147,63 @@ impl Engine {
                 } else {
                     for k in 0..skip_old {
                         let c = self.lists[self.now ^ 1].cmds()[i + k];
-                        self.add_cmd(&c);
+                        self.add_cmd(&c, self.now ^ 1);
                     }
                     for k in 0..skip_new {
                         let c = self.lists[self.now].cmds()[j + k];
-                        self.add_cmd(&c);
+                        self.add_cmd(&c, self.now);
                     }
                 }
                 i += skip_old;
                 j += skip_new;
                 continue;
             }
-            let rest = if old.is_empty() {
+            let (rest, of) = if old.is_empty() {
                 j += 1;
-                new[0]
+                (new[0], self.now)
             } else {
                 i += 1;
-                old[0]
+                (old[0], self.now ^ 1)
             };
-            self.add_cmd(&rest);
+            self.add_cmd(&rest, of);
         }
     }
 
     fn changed(&mut self, a: &Cmd, b: &Cmd) {
         if let (Shape::Arc { arc: x, at: from }, Shape::Arc { arc: y, at }) = (a.shape, b.shape)
             && (Arc { sweep: y.sweep, ..x }, from, a.color, a.alpha) == (y, at, b.color, b.alpha)
+            && x.sweep != y.sweep
         {
             // Only the end moved.
             let (from, to) = (x.sweep.min(y.sweep), x.sweep.max(y.sweep));
             let end = Arc { start: y.start.wrapping_add(from as u16), sweep: to - from, ..y };
             return end.pieces(at, |r| self.add(r));
         }
-        self.add_cmd(a);
-        // A rim's box is the same wherever its light is.
-        if !matches!((a.shape, b.shape), (Shape::Rim(_), Shape::Rim(_))) {
-            self.add_cmd(b);
+        if let (Shape::Ring { slot: x, at: from, zoom: was, .. }, Shape::Ring { slot: y, at, zoom, .. }) = (a.shape, b.shape)
+            && (from, was, a.alpha) == (at, zoom, b.alpha)
+        {
+            let (old, new) = (self.lists[self.now ^ 1].ring_at(x), self.lists[self.now].ring_at(y));
+            return ring::differ(Some(old), Some(new), at, zoom, |r| push(&mut self.rects, &mut self.rect_count, r));
         }
+        if let (Shape::Sand { cut: None, .. }, Shape::Sand { cut: None, .. }) = (a.shape, b.shape)
+            && a.alpha == b.alpha
+        {
+            let (old, new) = (self.lists[self.now ^ 1].the_sand(), self.lists[self.now].the_sand());
+            return old.differ(new, |r| push(&mut self.rects, &mut self.rect_count, r));
+        }
+        self.add_cmd(a, self.now ^ 1);
+        self.add_cmd(b, self.now);
     }
 
-    fn add_cmd(&mut self, c: &Cmd) {
+    /// `of` is the list it's in.
+    fn add_cmd(&mut self, c: &Cmd, of: usize) {
         match c.shape {
-            Shape::Rim(_) => rim::pieces(|r| self.add(r)),
             Shape::Arc { arc, at } => arc.pieces(at, |r| self.add(r)),
             Shape::Bar(bar) => bar.pieces(|r| self.add(r)),
+            Shape::Ring { slot, at, zoom, .. } => {
+                let all = self.lists[of].ring_at(slot);
+                ring::differ(Some(all), None, at, zoom, |r| push(&mut self.rects, &mut self.rect_count, r));
+            }
             _ => self.add(c.bounds),
         }
     }
@@ -215,6 +234,48 @@ impl Engine {
         }
     }
 
+    /// What's in two of them would be drawn and sent twice.
+    fn separate(&mut self) {
+        for r in &mut self.rects[..self.rect_count] {
+            *r = Rect { x0: r.x0 & !7, x1: (r.x1 + 7) & !7, ..*r };
+        }
+        let mut i = 0;
+        while i < self.rect_count {
+            let mut j = i + 1;
+            while j < self.rect_count {
+                let (a, b) = (self.rects[i], self.rects[j]);
+                let both = a.intersect(b);
+                if both.is_empty() {
+                    j += 1;
+                    continue;
+                }
+                let (of_a, of_b) = (around(a, both), around(b, both));
+                let less = |parts: &[Rect; 4]| parts.iter().filter(|r| !r.is_empty()).count();
+                let (at, parts) = if less(&of_a) < less(&of_b) { (i, of_a) } else { (j, of_b) };
+                let more = less(&parts).saturating_sub(1);
+                // Each box takes a while by itself.
+                if both.area() <= more as i32 * WINDOW_PX || self.rect_count + more > MAX_RECTS {
+                    j += 1;
+                    continue;
+                }
+                let mut parts = parts.into_iter().filter(|r| !r.is_empty());
+                match parts.next() {
+                    Some(first) => self.rects[at] = first,
+                    None => {
+                        self.rect_count -= 1;
+                        self.rects[at] = self.rects[self.rect_count];
+                    }
+                }
+                for part in parts {
+                    self.rects[self.rect_count] = part;
+                    self.rect_count += 1;
+                }
+                j = if at == i { i + 1 } else { j };
+            }
+            i += 1;
+        }
+    }
+
     fn cut(&mut self) {
         for i in 0..self.rect_count {
             let r = self.rects[i];
@@ -225,8 +286,11 @@ impl Engine {
                     self.stale = true;
                     return;
                 }
-                let mut tile = trim(Rect { y0: y, y1: y + 1, ..r });
-                let mut end = y + 1;
+                // As many rows as fit even if the glass cuts off nothing, and then
+                // what more there's room for.
+                let rows = (TILE_PX as i32 / ((r.x1 + 7 & !7) - (r.x0 & !7))).min(48);
+                let mut end = (y + rows).min(r.y1);
+                let mut tile = trim(Rect { y0: y, y1: end, ..r });
                 while end < r.y1 {
                     let taller = trim(Rect { y0: y, y1: end + 1, ..r });
                     if taller.area() > TILE_PX as i32 || end - y >= 48 {
@@ -249,6 +313,12 @@ impl Default for Engine {
     fn default() -> Self {
         Engine::new()
     }
+}
+
+/// What there is of `r` above, below and beside `hole`, which is in it.
+fn around(r: Rect, hole: Rect) -> [Rect; 4] {
+    let beside = Rect { y0: hole.y0, y1: hole.y1, ..r };
+    [Rect { y1: hole.y0, ..r }, Rect { y0: hole.y1, ..r }, Rect { x1: hole.x0, ..beside }, Rect { x0: hole.x1, ..beside }]
 }
 
 fn push(rects: &mut [Rect; MAX_RECTS], count: &mut usize, r: Rect) {

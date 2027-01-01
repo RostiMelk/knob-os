@@ -1,17 +1,25 @@
+mod way;
+
 use gfx::{Align, List, W, rgb};
 
 use crate::alarms::DAY;
 use crate::anim::Step;
 use crate::app::{App, Stays};
+use crate::ground::Ground;
 use crate::host::{Action, Event, MAX_LEAVING, MAX_NEXT, MAX_STOPS};
 use crate::services::Services;
-use crate::stage::{self, Marks, NOTE_Y, QUIET, Row, Rows};
+use crate::stage::{self, NOTE_Y, QUIET, Roll, Row, Rows, live};
 use crate::text::{Str, fit};
 use crate::{WHITE, assets};
 
 const MINUTE: u32 = 60_000;
 /// How long a timetable is good for while someone looks at it.
 const FRESH_MS: u32 = 30_000;
+/// And while the clock shows the next one: they say when several leave.
+const GLANCED_MS: u32 = 4 * MINUTE;
+/// What they said then may have changed since.
+const OLD_MS: u32 = 5 * MINUTE;
+const BLUE: u16 = rgb(0x2b93ff);
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xFFEBCB), ink: rgb(0x4A2A05), around: rgb(0x1A1206) };
 const PILL_Y: i32 = 46;
 
@@ -51,7 +59,8 @@ pub struct AppMain {
     asked: Option<u32>,
     rows: Rows,
     places: Rows,
-    marks: Marks,
+    way: way::Way,
+    roll: Roll,
 }
 
 /// How long until then, unless it has been.
@@ -97,7 +106,8 @@ impl AppMain {
             asked: None,
             rows: Rows::new(102, 4),
             places: Rows::new(102, 4),
-            marks: Marks::new(),
+            way: way::Way::new(),
+            roll: Roll::new(),
         }
     }
 
@@ -119,6 +129,21 @@ impl AppMain {
     fn lines(&self, s: &Services) -> impl Iterator<Item = &Line> {
         let now = s.time();
         self.lines[..self.known].iter().filter(move |l| now.is_some_and(|now| l.next(now).next().is_some()))
+    }
+
+    /// The next of all of them, and how long until then.
+    fn soonest(&self, s: &Services) -> Option<(u32, u32)> {
+        let now = s.time().filter(|_| self.asked.is_some_and(|t| s.now().wrapping_sub(t) < OLD_MS))?;
+        self.lines(s).filter_map(|l| l.next(now).next()).min_by_key(|(_, left)| *left)
+    }
+
+    /// Unless it did in the last `every` ms.
+    fn ask(&mut self, every: u32, s: &mut Services) {
+        let now = s.now();
+        if self.count > 0 && self.asked.is_none_or(|t| now.wrapping_sub(t) > every) {
+            self.asked = Some(now);
+            s.act(Action::Leaving(self.stop as u8));
+        }
     }
 
     /// Which of those they wait for. Others come and go around it.
@@ -239,12 +264,23 @@ impl App for AppMain {
         Str::from(self.stops[..self.count].get(self.stop).map_or("", |name| name.as_str()))
     }
 
-    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        let now = s.now();
-        if self.count > 0 && self.asked.is_none_or(|t| now.wrapping_sub(t) > FRESH_MS) {
-            self.asked = Some(now);
-            s.act(Action::Leaving(self.stop as u8));
+    fn glance(&mut self, s: &mut Services) {
+        self.ask(GLANCED_MS, s);
+        s.leaves = self.soonest(s).map(|(at, left)| (left / MINUTE, (at / MINUTE) as u16));
+    }
+
+    fn live(&self, l: &mut List, s: &Services) {
+        // Three dots for each minute, until it's here.
+        let next = self.soonest(s).map(|(_, left)| left / MINUTE).filter(|minutes| *minutes * 3 < 60);
+        live::dots(l, next.map_or(0, |minutes| minutes as usize * 3), BLUE);
+        live::tram(l, next.map(|minutes| minutes as f32 * 18.0), rgb(0x0a52d8));
+        if let Some(minutes) = next {
+            live::minutes(l, minutes, rgb(0x9fe0ff));
         }
+    }
+
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
+        self.ask(FRESH_MS, s);
         if let Some(now) = s.time() {
             self.sort(now);
         }
@@ -256,18 +292,21 @@ impl App for AppMain {
                 None => self.page = Page::List,
             }
         }
-        let lit = match self.page {
-            Page::One => {
-                let next = s.time().and_then(|now| self.lines(s).nth(place?)?.next(now).next());
-                next.map_or(0.0, |(_, left)| (left / 7500) as f32 / 8.0).min(60.0)
+        let next = place.filter(|_| self.page == Page::One).and_then(|i| self.lines(s).nth(i)).zip(s.time());
+        let next = next.and_then(|(line, now)| Some((line.name, line.next(now).next()?)));
+        let mut moving = false;
+        match next {
+            Some((name, (at, left))) => {
+                moving |= self.way.tick(name, at, left, by);
+                moving |= self.roll.amount(left / MINUTE, by);
             }
-            _ => 0.0,
-        };
-        self.marks.tick(lit, by) | self.rows.tick(by) | self.places.tick(by)
+            None => self.way.restart(),
+        }
+        moving | self.rows.tick(by) | self.places.tick(by)
     }
 
-    fn ground(&self, _s: &Services) -> Option<u16> {
-        (self.page == Page::Scan).then_some(PAPER.around)
+    fn ground(&self, _s: &Services) -> Option<Ground> {
+        (self.page == Page::Scan).then_some(Ground::Plain(PAPER.around))
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -305,12 +344,12 @@ impl App for AppMain {
             }
             Page::One => {
                 let Some((now, line)) = s.time().zip(self.place(s).and_then(|i| self.lines(s).nth(i))) else { return };
-                self.marks.draw(l);
+                self.way.draw(l, line.color);
                 self.draw_line(l, line);
                 let mut then = Str::<48>::new();
                 for (i, (at, left)) in line.next(now).enumerate() {
                     if i == 0 {
-                        draw_left(l, at, left);
+                        draw_left(l, at, left, &self.roll);
                     } else {
                         then.push(if i == 1 { "Then " } else { " and " });
                         then.hours((at / MINUTE) as u16);
@@ -335,13 +374,13 @@ impl AppMain {
 }
 
 /// As large as a timer.
-fn draw_left(l: &mut List, at: u32, left: u32) {
+fn draw_left(l: &mut List, at: u32, left: u32, roll: &Roll) {
     let minutes = left / MINUTE;
     if minutes >= 60 {
-        return stage::hours(l, stage::CLOCK_Y, (at / MINUTE) as u16, [32; 2]);
+        return stage::hours(l, stage::CLOCK_Y, (at / MINUTE) as u16, [32; 2], stage::STILL);
     }
     if minutes == 0 {
         return stage::line(l, stage::CLOCK_Y, assets::TITLE_28, "Leaves now", WHITE, 32);
     }
-    stage::amount(l, minutes, "min");
+    stage::amount(l, minutes, "min", roll);
 }

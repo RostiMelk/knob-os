@@ -6,9 +6,10 @@ exclude = ["crates/knob"]
 [profile.release]
 debug = "line-tables-only"
 
-# As the firmware has it: 3 makes it larger, and slower for that.
+# As the firmware has them: 3 makes them larger, and slower for that.
 [profile.release.package]
 gfx.opt-level = 2
+shell.opt-level = 2
 
 [workspace.lints.clippy]
 # `a * b >> 8` is how fixed point reads.

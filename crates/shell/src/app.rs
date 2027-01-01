@@ -5,6 +5,7 @@ use gfx::{Image, List};
 
 use crate::anim::Step;
 use crate::assets::app_icon;
+use crate::ground::Ground;
 use crate::host::Event;
 use crate::services::Services;
 use crate::stage::{self, Rows};
@@ -72,12 +73,23 @@ pub trait App {
     fn status(&self, _s: &Services) -> Str<48> {
         Str::new()
     }
+    /// What its icon shows as things are right now, over the picture of it. It's
+    /// drawn as if it had the whole screen; see `stage::live`.
+    fn live(&self, _l: &mut List, _s: &Services) {}
+    /// The clock shows some of what apps know: put that in `s`. It comes before
+    /// each frame while that's up, whichever app is in front.
+    fn glance(&mut self, _s: &mut Services) {}
     /// Whether anything on screen is still moving.
     fn tick(&mut self, _by: Step, _s: &mut Services) -> bool {
         false
     }
+    /// Whether a finger that stays there is for the app. It says so for as long as
+    /// that's there, in `Services::held`, and then it's no tap.
+    fn keeps(&self, _x: i32, _y: i32, _s: &Services) -> bool {
+        false
+    }
     /// What's behind it, if that isn't up to what plays.
-    fn ground(&self, _s: &Services) -> Option<u16> {
+    fn ground(&self, _s: &Services) -> Option<Ground> {
         None
     }
     /// Over the backdrop, which the shell has drawn.

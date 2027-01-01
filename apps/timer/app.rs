@@ -1,11 +1,11 @@
-use gfx::List;
+use gfx::{List, Ring, Tick, rgb};
 
 use crate::alarms::DAY;
-use crate::anim::Step;
+use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
 use crate::host::{Haptic, Preferences};
 use crate::services::Services;
-use crate::stage::{self, Marks, ORANGE};
+use crate::stage::{self, MID, ORANGE, Roll, live};
 use crate::text::Str;
 use crate::{WHITE, assets};
 
@@ -15,17 +15,49 @@ const MAX_MINUTES: i32 = 60;
 pub struct AppMain {
     /// As long as last time, until someone turns it.
     minutes: Option<i32>,
-    /// The minutes being set, then the share that's left.
-    marks: Marks,
+    /// Which minute is under the pin: the one being set, then what's left.
+    pin: Spring,
+    roll: Roll,
 }
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { minutes: None, marks: Marks::new() }
+        AppMain { minutes: None, pin: Spring::bouncy(0.0, 20.0, 0.12), roll: Roll::new() }
     }
 
     fn minutes(&self, s: &Services) -> i32 {
         self.minutes.unwrap_or(s.preferences.minutes as i32).clamp(1, MAX_MINUTES)
+    }
+
+    /// What's on the clock.
+    fn seconds(&self, s: &Services) -> u32 {
+        if s.timer.left > 0 { s.timer.seconds_left() } else { self.minutes(s) as u32 * 60 }
+    }
+
+    /// A mark for every minute passes under a pin at the top, which bends with
+    /// them. Those before it are what it's set to.
+    fn draw_ruler(&self, l: &mut List) {
+        // How far around the last ones can be seen, in minutes.
+        const FAR: f32 = 27.0;
+        let at = self.pin.at;
+        let mut ring = Ring { turn: (-at / 60.0 * 65536.0) as i32 as u16, width: 80, ..Ring::NONE };
+        for (i, tick) in ring.ticks.iter_mut().enumerate() {
+            // They come around again.
+            let i = i as i32 + if at > 30.0 && (i as f32) < at - 30.0 { 60 } else { 0 };
+            let away = (i as f32 - at).abs();
+            if away > FAR || i > MAX_MINUTES {
+                continue;
+            }
+            let (near, fifth) = (1.0 - away / FAR, i % 5 == 0);
+            // None where the pin is.
+            let clear = (away * 0.45).min(1.0);
+            let long = lerp(3.0, if fifth { 25.0 } else { 17.0 }, near * near);
+            let alpha = near * if fifth { 32.0 } else { 21.0 } * clear;
+            *tick = Tick { out: 84, long: (long * 8.0) as u16, color: if (i as f32) < at { ORANGE } else { WHITE }, alpha: alpha as u8 };
+        }
+        l.ring(&ring, 32);
+        let lean = ((at - self.pin.to) * 3.0).clamp(-7.0, 7.0);
+        l.bar((MID * 16, 11 * 16), (MID * 16 + (lean * 16.0) as i32, 48 * 16), 7 * 16, ORANGE, 32);
     }
 }
 
@@ -85,24 +117,34 @@ impl App for AppMain {
         out
     }
 
+    fn live(&self, l: &mut List, s: &Services) {
+        let t = &s.timer;
+        // What's left, or how long it would be.
+        let minutes = if t.running { t.left.div_ceil(MINUTE) } else { self.minutes(s) as u32 };
+        live::dots(l, minutes as usize, ORANGE);
+        live::minutes(l, minutes, rgb(0xffd06a));
+    }
+
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        let lit = if s.timer.left > 0 {
-            // In steps, so it can rest in between.
-            (s.timer.left as f32 / s.timer.total as f32 * 480.0) as u32 as f32 / 8.0
-        } else {
-            self.minutes(s) as f32
-        };
-        self.marks.tick(lit, by)
+        let seconds = self.seconds(s);
+        // In steps too small to see, so it can rest in between.
+        self.pin.to = seconds.div_ceil(3) as f32 / 20.0;
+        if (self.pin.to - self.pin.at).abs() < 0.06 && self.pin.speed.abs() < 0.5 {
+            self.pin.jump(self.pin.to);
+        }
+        // While it counts, the seconds just change.
+        let calm = by.calm || s.timer.running;
+        self.roll.clock(seconds, Step { calm, ..by }) | self.pin.step(by)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
-        self.marks.draw(l);
+        self.draw_ruler(l);
         let idle = s.timer.left == 0;
-        stage::clock(l, stage::CLOCK_Y, if idle { self.minutes(s) as u32 * 60 } else { s.timer.seconds_left() });
+        stage::clock(l, stage::CLOCK_Y, self.seconds(s), &self.roll);
         if !idle && !s.timer.running {
             stage::line(l, 108, assets::TEXT_16, "Paused", WHITE, stage::QUIET);
-            stage::LEFT.draw(l, "", "Cancel", None);
-            return stage::RIGHT.draw(l, "", "Resume", Some(ORANGE));
+            stage::LEFT.draw(l, s, "", "Cancel", None);
+            return stage::RIGHT.draw(l, s, "", "Resume", Some(ORANGE));
         }
         if idle {
             stage::line(l, 108, assets::TEXT_16, "Timer", WHITE, stage::QUIET);

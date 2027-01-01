@@ -1,7 +1,6 @@
 <title>Departures</title>
 <main>
-<h1>Departures</h1>
-<p>Buses, trams, trains and boats in Norway.</p>
+<div class="about"><img src="{icon}" alt=""><p>Buses, trams, trains and boats in Norway.</p></div>
 <form method="post" action="/stops" {none}><ul class="rows">{stops}</ul></form>
 <form id="search" {full}><input type="search" aria-label="Add a stop" placeholder="Add a stop" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></form>
 <p class="note" {few}>That’s as many as the knob shows. Remove one to add another.</p>
@@ -13,6 +12,6 @@ search('Add', async (text) => {
   const url = 'https://api.entur.io/geocoder/v1/autocomplete?layers=venue&lang=en&size=8&text=' + text
   const { features } = await (await fetch(url, { headers: { 'ET-Client-Name': 'knob-os' } })).json()
   const stops = features.map((f) => f.properties).filter((p) => p.id.startsWith('NSR:StopPlace:'))
-  return stops.map((p) => ({ label: p.label, sends: { id: p.id, name: p.name } }))
+  return stops.map((p) => ({ label: p.name, about: p.label.split(', ').filter((n) => n !== p.name).join(', '), sends: { id: p.id, name: p.name } }))
 }, 'No stop with that name.', 'Can’t look up stops. Is the phone online?')
 </script>

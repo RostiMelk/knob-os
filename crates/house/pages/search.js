@@ -12,10 +12,11 @@ const search = (action, find, none, trouble) => {
     try {
       const all = await find(encodeURIComponent(text))
       if (mine !== last) return
-      list.replaceChildren(...all.map(({ label, sends }) => {
+      list.replaceChildren(...all.map(({ label, about, sends }) => {
         const item = document.createElement('li'), button = document.createElement('button')
         const name = document.createElement('span'), what = document.createElement('b')
         name.textContent = label
+        if (about) name.append(Object.assign(document.createElement('small'), { textContent: about }))
         what.textContent = action
         button.className = 'row'
         button.append(name, what)

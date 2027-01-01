@@ -3,11 +3,11 @@
 #[cfg(feature = "packed")]
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use gfx::{Dial, DialInk, Font, Image, Mark};
+use gfx::{Dial, DialInk, Font, Image, Mark, sand};
 
 use crate::app::Module;
 use crate::sounds::Sound;
-use crate::stations::Station;
+use crate::stations::{Logo, Station};
 
 macro_rules! font {
     ($name:literal) => {{
@@ -37,12 +37,11 @@ pub const ICONS_38: Font = font!("icons_38");
 pub const NUMERALS: Font = font!("numerals");
 pub const DEGREES: Font = font!("degrees");
 pub const HOURS: Font = font!("hours");
+/// Fat ones, each to go to a place on the screen. The 1 is a 12.
+pub const BUBBLE: Font = font!("bubble");
+pub static BUBBLES: [(&str, i32, i32); 4] = include!("../baked/bubble.rs");
 /// What it's like outside; the last ones of the icons below.
 pub const SKY_26: Font = font!("sky_26");
-pub const TICKS: Font = font!("ticks");
-
-/// Where each character of `TICKS` goes, from `0` on.
-pub static TICK_AT: [(i32, i32); 60] = include!("../baked/ticks.rs");
 
 macro_rules! dial {
     ($name:literal) => {{
@@ -63,8 +62,11 @@ pub static CONTOUR: [(i32, i32, Mark); 12] = {
 const SIZE: usize = (TILE * TILE) as usize;
 const APPS: usize = Module::ALL.len();
 const SOUNDS: usize = Sound::ALL.len();
-/// How many pixels all pictures have that this comes with, but for the logos.
-pub const PICTURES: usize = (APPS + SOUNDS + 1) * SIZE;
+/// How many pixels all pictures have that this comes with.
+pub const PICTURES: usize = LOGOS + OURS.len() * SIZE;
+/// Where the sand starts.
+const SAND: usize = (APPS + SOUNDS + 1) * SIZE;
+const LOGOS: usize = SAND + sand::BYTES / 2;
 
 /// Those pixels, for a knob to unpack: they take four times the room in its
 /// flash. They're little-endian, and `zlib` packed them.
@@ -91,12 +93,23 @@ fn pictures() -> &'static [u16] {
     tiles!("pictures")
 }
 
+fn tile(from: usize) -> Image {
+    Image::new(TILE as u16, TILE as u16, &pictures()[from..][..SIZE])
+}
+
 fn picture(i: usize) -> Image {
-    Image::new(TILE as u16, TILE as u16, &pictures()[i * SIZE..][..SIZE])
+    tile(i * SIZE)
 }
 
 pub fn app_icon(app: usize) -> Image {
-    picture(app)
+    picture(app).round()
+}
+
+/// Drawn by `assets/faces/sand.py`.
+pub fn sand() -> &'static [u8; sand::BYTES] {
+    let px = &pictures()[SAND..][..sand::BYTES / 2];
+    // SAFETY: it's as long, and every pixel is two bytes.
+    unsafe { &*px.as_ptr().cast() }
 }
 
 /// Drawn by `assets/sounds/draw.py`.
@@ -108,9 +121,14 @@ pub fn liked_songs() -> Image {
     picture(APPS + SOUNDS)
 }
 
+pub fn station_logo(i: usize) -> Image {
+    tile(LOGOS + i * SIZE)
+}
+
 // How large a tile and a thumbnail are, and the icons, which are characters in
 // the fonts for them.
 include!("../baked/names.rs");
 
 /// From `assets/stations`.
-pub static STATIONS: &[Station] = &include!("../baked/stations.rs");
+pub static STATIONS: &[Station] = OURS;
+const OURS: &[Station] = &include!("../baked/stations.rs");

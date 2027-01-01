@@ -4,19 +4,23 @@
 
 use crate::font::Font;
 use crate::frost::tinted;
-use crate::rim::Rim;
 use crate::shape::arc::Arc;
 use crate::shape::bar::Bar;
+use crate::shape::bow::Bow;
+use crate::shape::burn::Burn;
 use crate::shape::code::{self, Code};
 use crate::shape::dial::Dial;
+use crate::shape::glow::{Glow, blend};
 use crate::shape::mark::Mark;
 use crate::shape::photo::Photo;
+use crate::shape::flower::Flower;
+use crate::shape::sand::Sand;
+use crate::shape::ring::Ring;
 use crate::shape::shade::Shade;
-use crate::shape::sky::Sky;
-use crate::shape::squircle::{self, Shine};
+use crate::shape::squircle;
 use crate::shape::swarm::Swarm;
 use crate::shape::web::Web;
-use crate::{H, Rect, W};
+use crate::{H, Rect, W, mix, rgb, wide};
 
 #[derive(Clone, Copy)]
 pub struct Image {
@@ -24,7 +28,7 @@ pub struct Image {
     pub h: u16,
     /// RGB565.
     pub px: &'static [u16],
-    /// Drawn as a disc, and not in the shape of an app icon.
+    /// Drawn as a disc, and not in the shape of a cover.
     pub round: bool,
 }
 
@@ -33,7 +37,7 @@ impl Image {
         Image { w, h, px, round: false }
     }
 
-    /// The same one, as people are shown.
+    /// The same one, as people and apps are shown.
     pub const fn round(self) -> Image {
         Image { round: true, ..self }
     }
@@ -70,16 +74,19 @@ impl PartialEq for Words {
 pub enum Shape {
     Fill { rect: Rect },
     Round { rect: Rect, radius: i32 },
-    /// The shape of an app icon, in one color. In 1/16 px.
-    Squircle { cx: i32, cy: i32, size: i32 },
-    Shine { cx: i32, cy: i32, size: i32, shine: Shine },
+    /// The shape of a cover, or a disc, in one color. In 1/16 px.
+    Squircle { cx: i32, cy: i32, size: i32, round: bool },
     /// All of the screen, over one color that shows through if it isn't there
     /// entirely.
-    Sky { sky: Sky, over: u16, part: u8 },
-    SmallSky { cx: i32, cy: i32, size: i32, sky: Sky },
     /// All of the screen or, in 1/16 px, a disc of `r` around `at`. It fades from
     /// the color it's over, if that's all there is.
     Shade { shade: Shade, at: (i32, i32), r: Option<i32>, over: Option<u16> },
+    /// `List::glow_at` has it, in 1/16 px. All of the screen, or what's in `cut`.
+    Glow { slot: u8, hash: u32, cut: Option<Cut> },
+    /// As `Glow`, and there's room for one, which `List::the_sand` has.
+    Sand { hash: u32, cut: Option<Cut> },
+    /// Light that only shows through text, placed as `SmallText` is.
+    LitText { slot: u8, hash: u32, x: i32, y: i32, zoom: i32, words: Words },
     /// All in 1/16 px, but `zoom` in 1/256. The width is before that.
     Mark { x: i32, y: i32, zoom: i32, width: i32, mark: Mark },
     Dial { at: (i32, i32), zoom: i32, dial: Dial },
@@ -95,15 +102,28 @@ pub enum Shape {
     /// `at` is where its circle's middle is.
     Arc { arc: Arc, at: (i32, i32) },
     Bar(Bar),
+    Bow(Bow),
+    Burn(Burn),
+    /// Around `at` in 1/16 px. `List::ring_at` has its marks.
+    Ring { slot: u8, hash: u32, at: (i32, i32), zoom: i32 },
     Swarm(Swarm),
+    /// As `Ring`. There's room for one, which `List::the_flower` has.
+    Flower { at: (i32, i32), zoom: i32, hash: u32 },
     /// All of the screen, as `Mark` otherwise. `List::the_web` has the rest:
     /// there's room for one.
     Web { at: (i32, i32), zoom: i32, hash: u32 },
     /// In 1/16 px, `dot` for each of its dots.
     Code { x: i32, y: i32, dot: i32, code: &'static Code },
-    Rim(Rim),
     /// Blurs whatever is under it.
     Frost { rect: Rect, radius: i32 },
+}
+
+/// A disc that light stays in, its middle and its width in 1/16 px.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Cut {
+    pub cx: i32,
+    pub cy: i32,
+    pub size: i32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -118,6 +138,10 @@ pub struct Cmd {
 
 pub const MAX_CMDS: usize = 160;
 const MAX_TEXT: usize = 1024;
+/// As many as there are clocks next to each other.
+pub const MAX_GLOWS: usize = 2;
+/// An app's, those around two icons, and what rings over all of it.
+pub const MAX_RINGS: usize = 4;
 
 const EMPTY: Cmd = Cmd {
     shape: Shape::Fill { rect: Rect::EMPTY },
@@ -148,18 +172,24 @@ pub struct List {
     text: [u8; MAX_TEXT],
     text_len: usize,
     web: Web,
+    flower: Flower,
+    sand: Option<Sand>,
+    glows: [Glow; MAX_GLOWS],
+    glow_count: usize,
+    rings: [Ring; MAX_RINGS],
+    ring_count: usize,
     glass: Option<Glass>,
     /// Applied to everything pushed, for fading a whole layer.
     pub alpha: u8,
-    /// Added to every position, for sliding a whole layer. The sky, the rim and
-    /// glass stay where they are.
+    /// Added to every position, for sliding a whole layer. The sky and glass
+    /// stay where they are.
     pub offset: (i32, i32),
     /// After that, for a whole layer drawn smaller.
     pub zoom: Zoom,
 }
 
 /// The whole screen, `size` of 256 as large, its middle at `x` and `y` in 1/16
-/// px. Nothing shows outside of it. The rim is left out, and glass can't be zoomed.
+/// px. Nothing shows outside of it. Glass can't be zoomed.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Zoom {
     pub size: i32,
@@ -189,6 +219,12 @@ impl List {
             text: [0; MAX_TEXT],
             text_len: 0,
             web: Web::NONE,
+            flower: Flower::NONE,
+            sand: None,
+            glows: [Glow::NONE; MAX_GLOWS],
+            glow_count: 0,
+            rings: [Ring::NONE; MAX_RINGS],
+            ring_count: 0,
             glass: None,
             alpha: 32,
             offset: (0, 0),
@@ -199,6 +235,8 @@ impl List {
     pub fn clear(&mut self) {
         self.len = 0;
         self.text_len = 0;
+        self.glow_count = 0;
+        self.ring_count = 0;
         self.glass = None;
         self.alpha = 32;
         self.offset = (0, 0);
@@ -231,6 +269,26 @@ impl List {
 
     pub(crate) fn the_web(&self) -> &Web {
         &self.web
+    }
+
+    pub(crate) fn the_flower(&self) -> &Flower {
+        &self.flower
+    }
+
+    /// Only for a list with some in it.
+    pub(crate) fn the_sand(&self) -> &Sand {
+        match &self.sand {
+            Some(sand) => sand,
+            None => unreachable!(),
+        }
+    }
+
+    pub(crate) fn glow_at(&self, slot: u8) -> &Glow {
+        &self.glows[slot as usize]
+    }
+
+    pub(crate) fn ring_at(&self, slot: u8) -> &Ring {
+        &self.rings[slot as usize]
     }
 
     /// Where a layer's place comes on the screen, all in 1/16 px.
@@ -295,26 +353,6 @@ impl List {
         self.push(Shape::Photo { cx, cy, size, photo, front }, 0, alpha, bounds);
     }
 
-    pub fn sky(&mut self, sky: Sky, alpha: u32) {
-        if self.zoom == Zoom::NONE {
-            // Then it takes no blending.
-            let Some(over) = self.plain() else {
-                return self.push(Shape::Sky { sky, over: 0, part: 32 }, 0, alpha, Rect::SCREEN);
-            };
-            let part = ((alpha.min(32) * self.alpha as u32 + 16) / 32) as u8;
-            if part > 0 {
-                self.len = 0;
-                let alpha = core::mem::replace(&mut self.alpha, 32);
-                self.push(Shape::Sky { sky, over, part }, 0, 32, Rect::SCREEN);
-                self.alpha = alpha;
-            }
-            return;
-        }
-        let Zoom { x: cx, y: cy, size } = self.zoom;
-        let size = W * size >> 4;
-        self.push(Shape::SmallSky { cx, cy, size, sky }, 0, alpha, squircle::bounds(cx, cy, size));
-    }
-
     /// The color that's all there is so far, if so.
     fn plain(&self) -> Option<u16> {
         match self.cmds() {
@@ -335,6 +373,99 @@ impl List {
         let Zoom { x, y, size } = self.zoom;
         let r = W * 8 * size >> 8;
         self.push(Shape::Shade { shade, at: (x, y), r: Some(r), over: None }, 0, alpha, around(x, y, r));
+    }
+
+    /// Behind everything else, all over the screen. A smaller screen is round.
+    pub fn glow(&mut self, glow: Glow, alpha: u32) {
+        self.glow_in(glow, self.cut(), alpha);
+    }
+
+    /// The same. Layers don't move it.
+    pub fn sand(&mut self, sand: &Sand, alpha: u32) {
+        if self.cmds().iter().any(|c| matches!(c.shape, Shape::Sand { .. })) {
+            return full();
+        }
+        let (mut sand, cut) = (*sand, self.cut());
+        let mut alpha = (alpha.min(32) * self.alpha as u32 + 16) / 32;
+        if alpha > 0 && cut.is_none() && let Some(over) = self.plain() {
+            sand.shades = sand.shades.map(|c| mix(over, c, alpha));
+            (self.len, alpha) = (0, 32);
+        }
+        self.sand = Some(sand);
+        let bounds = cut.map_or(Rect::SCREEN, |c| squircle::bounds(c.cx, c.cy, c.size));
+        let whole = core::mem::replace(&mut self.alpha, 32);
+        self.push(Shape::Sand { hash: sand.hash(), cut }, 0, alpha, bounds);
+        self.alpha = whole;
+    }
+
+    /// What a smaller screen looks through.
+    fn cut(&self) -> Option<Cut> {
+        let Zoom { x, y, size } = self.zoom;
+        (self.zoom != Zoom::NONE).then_some(Cut { cx: x, cy: y, size: W * size >> 4 })
+    }
+
+    /// The same over what has its last color already, as far as it goes.
+    pub fn spot(&mut self, glow: Glow) {
+        let ((x, y), r) = (self.place(glow.x * 16, glow.y * 16), glow.r * self.zoom.size >> 4);
+        self.add_glow(glow, None, 32, around(x, y, r));
+    }
+
+    fn glow_in(&mut self, mut glow: Glow, cut: Option<Cut>, alpha: u32) {
+        let mut alpha = (alpha.min(32) * self.alpha as u32 + 16) / 32;
+        if alpha > 0 && cut.is_none() && let Some(over) = self.plain() {
+            // Then it takes no blending.
+            let over = wide(over);
+            glow.colors = glow.colors.map(|c| blend(over, c, alpha as f32 / 32.0));
+            (self.len, alpha) = (0, 32);
+        }
+        let bounds = cut.map_or(Rect::SCREEN, |c| squircle::bounds(c.cx, c.cy, c.size));
+        self.add_glow(glow, cut, alpha, bounds);
+    }
+
+    /// `alpha` is all there is to it.
+    fn add_glow(&mut self, glow: Glow, cut: Option<Cut>, alpha: u32, bounds: Rect) {
+        let Some((slot, hash)) = self.take_glow(&glow) else { return };
+        let before = self.len;
+        let whole = core::mem::replace(&mut self.alpha, 32);
+        self.push(Shape::Glow { slot, hash, cut }, 0, alpha, bounds);
+        self.alpha = whole;
+        self.glow_count += (self.len > before) as usize;
+    }
+
+    /// Puts it in the next free place, which only counts once something's there
+    /// that uses it: that and its hash.
+    fn take_glow(&mut self, glow: &Glow) -> Option<(u8, u32)> {
+        if self.glow_count == MAX_GLOWS {
+            full();
+            return None;
+        }
+        let (x, y) = self.place(glow.x * 16, glow.y * 16);
+        let glow = Glow { x, y, r: glow.r * self.zoom.size >> 4, ..*glow };
+        self.glows[self.glow_count] = glow;
+        Some((self.glow_count as u8, glow.hash()))
+    }
+
+    /// Texts that light shows through, the same for all of them, and for each
+    /// where its left end and the top of its line are.
+    pub fn lit_text<'a>(&mut self, glow: &Glow, font: Font, texts: impl Iterator<Item = (i32, i32, &'a str)>, alpha: u32) {
+        let (mut glow, mut alpha) = (*glow, (alpha.min(32) * self.alpha as u32 + 16) / 32);
+        if alpha > 0 && let Some(over) = self.plain() {
+            // Then it takes less blending.
+            glow.colors = glow.colors.map(|c| blend(wide(over), c, alpha as f32 / 32.0));
+            alpha = 32;
+        }
+        let Some((slot, hash)) = self.take_glow(&glow) else { return };
+        let whole = core::mem::replace(&mut self.alpha, 32);
+        let before = self.len;
+        for (x, y, text) in texts {
+            let Some(words) = self.keep(font, text) else { continue };
+            let bounds = Rect { x0: x, y0: y, x1: x + font.measure(text), y1: y + font.line_height() }.grow(Font::LEAN);
+            let bounds = self.place_rect(bounds).grow(1);
+            let (x, y) = self.place(x * 16, y * 16);
+            self.push(Shape::LitText { slot, hash, x, y, zoom: self.zoom.size, words }, 0, alpha, bounds);
+        }
+        self.alpha = whole;
+        self.glow_count += (self.len > before) as usize;
     }
 
     /// `x` and `y` are where its box starts, and `width` that of its line in
@@ -358,6 +489,42 @@ impl List {
         self.push(Shape::Bar(bar), color, alpha, bar.bounds());
     }
 
+    pub fn bow(&mut self, bow: Bow, color: u16, alpha: u32) {
+        let less = |v: i32| v * self.zoom.size >> 8;
+        let bow = Bow { at: self.place(bow.at.0, bow.at.1), half: less(bow.half), rise: less(bow.rise), width: less(bow.width) };
+        self.push(Shape::Bow(bow), color, alpha, bow.bounds());
+    }
+
+    /// Burns what's in `rect` so far. Layers don't move it.
+    pub fn burn(&mut self, rect: Rect, burn: Burn) {
+        self.push(Shape::Burn(burn), 0, 32, rect);
+    }
+
+    /// Around the middle of the screen.
+    pub fn ring(&mut self, ring: &Ring, alpha: u32) {
+        if self.ring_count == MAX_RINGS {
+            return full();
+        }
+        let at = self.place(W * 8, H * 8);
+        let slot = self.ring_count as u8;
+        let before = self.len;
+        self.push(Shape::Ring { slot, hash: ring.hash(), at, zoom: self.zoom.size }, 0, alpha, Rect::SCREEN);
+        if self.len > before {
+            self.rings[self.ring_count] = *ring;
+            self.ring_count += 1;
+        }
+    }
+
+    /// Around a place in 1/16 px.
+    pub fn flower(&mut self, x: i32, y: i32, flower: &Flower, alpha: u32) {
+        if self.cmds().iter().any(|c| matches!(c.shape, Shape::Flower { .. })) {
+            return full();
+        }
+        let (at, zoom) = (self.place(x, y), self.zoom.size);
+        self.flower = *flower;
+        self.push(Shape::Flower { at, zoom, hash: flower.hash() }, 0, alpha, flower.bounds(at, zoom));
+    }
+
     /// Around the middle of the screen, and all over it.
     pub fn web(&mut self, web: Web, alpha: u32) {
         let at = self.place(W * 8, H * 8);
@@ -366,18 +533,20 @@ impl List {
         self.push(shape, 0, alpha, self.zoom.rect(Rect::SCREEN));
     }
 
-    /// The shape of an app icon, all in 1/16 px.
+    /// The shape of a cover, all in 1/16 px.
     pub fn squircle(&mut self, cx: i32, cy: i32, size: i32, color: u16, alpha: u32) {
-        let (cx, cy) = self.place(cx, cy);
-        let size = size * self.zoom.size >> 8;
-        self.push(Shape::Squircle { cx, cy, size }, color, alpha, squircle::bounds(cx, cy, size));
+        self.outlined(cx, cy, size, false, color, alpha);
     }
 
-    /// As `squircle`, but lit.
-    pub fn shine(&mut self, cx: i32, cy: i32, size: i32, shine: Shine, alpha: u32) {
+    /// All in 1/16 px.
+    pub fn disc(&mut self, cx: i32, cy: i32, size: i32, color: u16, alpha: u32) {
+        self.outlined(cx, cy, size, true, color, alpha);
+    }
+
+    fn outlined(&mut self, cx: i32, cy: i32, size: i32, round: bool, color: u16, alpha: u32) {
         let (cx, cy) = self.place(cx, cy);
         let size = size * self.zoom.size >> 8;
-        self.push(Shape::Shine { cx, cy, size, shine }, 0, alpha, squircle::bounds(cx, cy, size));
+        self.push(Shape::Squircle { cx, cy, size, round }, color, alpha, squircle::bounds(cx, cy, size));
     }
 
     pub fn swarm(&mut self, swarm: Swarm, color: u16, alpha: u32) {
@@ -396,6 +565,17 @@ impl List {
         }
     }
 
+    fn keep(&mut self, font: Font, text: &str) -> Option<Words> {
+        let at = self.text_len;
+        let Some(place) = self.text.get_mut(at..at + text.len()) else {
+            full();
+            return None;
+        };
+        place.copy_from_slice(text.as_bytes());
+        self.text_len += text.len();
+        Some(Words { font, hash: hash(text.bytes().map(u32::from)), at: at as u16, len: text.len() as u16 })
+    }
+
     /// `y` is the top of the line. Returns the width drawn.
     pub fn text_at(
         &mut self, x: i32, y: i32, align: Align, font: Font, text: &str, color: u16, alpha: u32,
@@ -404,23 +584,15 @@ impl List {
         if text.is_empty() {
             return width;
         }
-        let at = self.text_len;
-        if at + text.len() > MAX_TEXT {
-            full();
-            return width;
-        }
-        self.text[at..at + text.len()].copy_from_slice(text.as_bytes());
-        self.text_len += text.len();
+        let Some(words) = self.keep(font, text) else { return width };
         let x = x + self.offset.0 - match align {
             Align::Left => 0,
             Align::Center => width / 2,
             Align::Right => width,
         };
         let y = y + self.offset.1;
-        let hash = hash(text.bytes().map(u32::from));
         let bounds =
             Rect { x0: x - Font::LEAN, y0: y - Font::LEAN, x1: x + width + Font::LEAN, y1: y + font.line_height() };
-        let words = Words { font, hash, at: at as u16, len: text.len() as u16 };
         if self.zoom == Zoom::NONE {
             self.push(Shape::Text { x, y, words }, color, alpha, bounds);
         } else {
@@ -441,13 +613,6 @@ impl List {
         self.push(Shape::Arc { arc, at }, color, alpha, arc.bounds(at));
     }
 
-    pub fn rim(&mut self, rim: Rim, alpha: u32) {
-        // It's light in the glass itself, not in what moves behind it.
-        if self.zoom == Zoom::NONE {
-            self.push(Shape::Rim(rim), 0, alpha, Rect::SCREEN);
-        }
-    }
-
     /// Frosted glass over what's been drawn so far. There's one piece at a time,
     /// the last one asked for. It takes a few frames to prepare; see
     /// `prepare_glass`.
@@ -459,8 +624,8 @@ impl List {
         // that glass would have over the plain ground.
         let ground = match self.cmds().first() {
             Some(c) if c.shape == (Shape::Fill { rect: Rect::SCREEN }) => c.color,
-            Some(Cmd { shape: Shape::Sky { sky, .. }, .. }) => sky.look.shade(),
             Some(Cmd { shape: Shape::Shade { shade, .. }, .. }) => shade.metal.dark,
+            Some(Cmd { shape: Shape::Glow { slot, .. }, .. }) => rgb(self.glow_at(*slot).colors[16]),
             _ => 0,
         };
         for c in &mut self.cmds[..self.len] {

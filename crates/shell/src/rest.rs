@@ -4,7 +4,7 @@
 use crate::Shell;
 use crate::anim::Step;
 use crate::app::Stays;
-use crate::host::State;
+use crate::host::{State, Watch};
 
 /// The clock leaves at least this long for something that was paused, which they
 /// may be coming back to.
@@ -20,7 +20,7 @@ const DIM_SHARE: f32 = 0.5;
 
 impl Shell {
     /// Nobody has touched it for so long that they're done with it.
-    fn left(&mut self) -> bool {
+    pub(crate) fn left(&mut self) -> bool {
         let stays = self.apps.get(self.front).stays(&self.services);
         // A phone takes both hands, and a while.
         let patience = self.services.rest_ms().max(if stays == Stays::Long { PATIENT_MS } else { 0 });
@@ -28,7 +28,7 @@ impl Shell {
     }
 
     pub(crate) fn covered(&self) -> bool {
-        !self.launcher.is_gone() || self.sheet.drawer.is_visible() || self.timer.drawer.is_visible() || self.alarm.is_visible()
+        !self.launcher.is_gone() || self.sheet.drawer.is_visible() || self.timer.drawer.is_visible() || self.ringing.drawer.is_visible()
     }
 
     /// What plays decides which app is in front, unless someone is using
@@ -89,6 +89,12 @@ impl Shell {
         if self.launcher.is_open() && self.hand.is_none() && self.launcher.away() > 0.95 {
             self.idle.vanish();
         }
+        if rests && s.preferences.watch == Watch::Glance {
+            for app in s.modules.shown().iter() {
+                self.apps.get(app).glance(&mut self.services);
+            }
+        }
+        let s = &self.services;
         let lit = !left || s.timer.running || s.is_loud() || self.setup.is_on();
         let bright = s.preferences.light as f32;
         self.light.to = if lit { bright } else { DIM.min(bright * DIM_SHARE) };

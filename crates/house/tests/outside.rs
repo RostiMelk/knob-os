@@ -1,6 +1,6 @@
 use house::outside::{ahead as forecast, clock, kind, sun, time, weather};
 use house::zone::{self, Date, days};
-use shell::Sky;
+use shell::{Hour, Sky};
 
 fn at(year: i32, month: u8, day: u8, hour: i64, minute: i64) -> i64 {
     days(year, month, day) * 86_400 + hour * 3600 + minute * 60
@@ -70,12 +70,27 @@ const HOURS: &str = r#"{"type":"Feature","properties":{"meta":{"units":{"air_tem
 
 #[test]
 fn a_forecast_is_understood() {
-    let w = weather(HOURS, 30, Some((559, 919))).unwrap();
+    let w = weather(HOURS, 30, at(2026, 12, 29, 23, 30), Some((559, 919))).unwrap();
     assert_eq!((w.sky, w.night), (Sky::Partly, true));
     assert_eq!((w.degrees, w.high, w.low), (-1, 3, -8));
     assert_eq!((w.wind, w.damp), (2, 81));
-    assert!(weather("", 0, None).is_none());
-    assert!(weather(&HOURS[..300], 0, None).is_none());
+    assert_eq!((w.starts, w.hours[0]), (0, Hour { sky: Sky::Partly, degrees: -1, rain: 0 }));
+    assert_eq!(w.hours[1..3].iter().map(|h| h.degrees).collect::<Vec<_>>(), [-8, 3]);
+    assert_eq!(w.hours[23], w.hours[2], "nobody knows that far ahead");
+    assert_eq!(weather(HOURS, 65, at(2026, 12, 30, 0, 5), None).unwrap().starts, 0, "it's an hour old");
+    assert!(weather("", 0, 0, None).is_none());
+    assert!(weather(&HOURS[..300], 0, 0, None).is_none());
+}
+
+#[test]
+fn every_hour_has_its_own_weather() {
+    let hour = |degrees: i32, then: &str| format!(r#"{{"data":{{"instant":{{"details":{{"air_temperature":{degrees}}}}}{then}}}}}"#);
+    let of = |name: &str, symbol: &str, mm: f32| format!(r#","{name}":{{"summary":{{"symbol_code":"{symbol}"}},"details":{{"precipitation_amount":{mm}}}}}"#);
+    let hours = [hour(4, &of("next_1_hours", "lightrain", 0.3)), hour(2, &of("next_6_hours", "heavysnow", 12.0)), hour(1, "")].join(",");
+    let w = weather(&format!(r#"{{"timeseries":[{hours}]}}"#), 23 * 60 + 5, 0, None).unwrap();
+    assert_eq!(w.starts, 23);
+    let rain = Hour { sky: Sky::Drizzle, degrees: 4, rain: 3 };
+    assert_eq!(w.hours[..3], [rain, Hour { sky: Sky::Snow, degrees: 2, rain: 20 }, Hour { sky: Sky::Snow, degrees: 1, rain: 20 }]);
 }
 
 #[test]

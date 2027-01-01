@@ -1,12 +1,11 @@
 use shell::alarms::{Alarm, Days};
 use shell::assets::STATIONS;
 use shell::gfx::list::{Cmd, Shape};
-use shell::gfx::sky::{ACROSS, Clouds, DOWN, Glow, Look};
-use shell::gfx::{Align, Code, Image, List, Photo, Rect, rgb};
+use shell::gfx::{Align, Code, Image, List, Photo, Rect};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
     Codes,
-    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
     Progress, Seek, Setback, Shell, Show, Sky, Sound, Source, State, Station, Unfinished, View, Watch, Weather, first_song,
 };
 
@@ -516,7 +515,7 @@ fn stopping_the_alarm_twice_leaves_the_app_alone() {
         h.quick_tap_at(x, y);
         h.wait(60);
     }
-    h.wait(500);
+    h.wait(1500);
     assert!(!h.shell.services.ring.is_some());
     assert_eq!(h.actions(), [Action::Speakers(Order::Ring), Action::Speakers(Order::Hush)]);
     h.tap();
@@ -878,29 +877,61 @@ fn sunny() -> Weather {
         low: -2,
         wind: 4,
         damp: 60,
+        rain: 0,
         sun: Some((540, 910)),
-        look: None,
+        hours: [Hour { sky: Sky::Clear, degrees: 3, rain: 0 }; HOURS],
+        starts: 12,
     }
 }
 
 #[test]
-fn the_sky_moves_unless_things_should_keep_still() {
-    static CLOUDS: Clouds = Clouds([[0; ACROSS]; DOWN]);
-    static GLOW: Glow = Glow([[0; _]; DOWN]);
-    static LOOK: Look = sky::look(Sky::Clear, false, 4, [&CLOUDS; 2], &GLOW);
-    for calm in [false, true] {
+fn turning_goes_through_the_hours_while_the_weather_shows() {
+    let mut h = left_alone();
+    let mut hours = sunny().hours;
+    (hours[2], hours[3]) = (Hour { sky: Sky::Rain, degrees: -1, rain: 12 }, Hour { sky: Sky::Rain, degrees: 1, rain: 12 });
+    h.shell.event(Event::Weather(Some(Weather { hours, ..sunny() })));
+    h.wait(22_000);
+    h.find("Sunny");
+    h.find("Rain at 14∶00");
+    h.shell.input(Input::Turn(2));
+    h.wait(600);
+    h.find("14∶00");
+    h.find("Stops at 16∶00");
+    h.wait(5000);
+    h.find("Stops at 16∶00");
+    // Further back than now there's nothing.
+    h.shell.input(Input::Turn(-5));
+    h.wait(600);
+    h.find("Rain at 14∶00");
+    h.shell.input(Input::Turn(99));
+    h.wait(600);
+    h.find("11∶00");
+    assert_eq!(h.shell.view(), View::Idle);
+    // It's now again after a while, and then the clock has its turn.
+    h.wait(7500);
+    h.find("Rain at 14∶00");
+    h.shell.input(Input::Down { x: 180, y: 180 });
+    h.shell.input(Input::Up);
+    h.wait(300);
+    assert_eq!(h.shell.view(), View::App);
+}
+
+#[test]
+fn the_weather_keeps_still_unless_something_falls() {
+    for (sky, rain, calm, moves) in [(Sky::Clear, 0, false, false), (Sky::Rain, 30, false, true), (Sky::Rain, 30, true, false), (Sky::Snow, 9, false, true)] {
         let mut h = left_alone();
-        h.shell.event(Event::Weather(Some(Weather { look: Some(&LOOK), ..sunny() })));
+        h.shell.event(Event::Weather(Some(Weather { hours: [Hour { sky, degrees: 3, rain }; HOURS], ..sunny() })));
         h.shell.services.prefer(Preferences { calm, ..Preferences::DEFAULT });
-        h.wait(21_000);
+        h.wait(23_000);
         let mut drawn = || {
             let mut l = Box::new(List::new());
             h.wait(100);
             h.shell.draw(&mut l);
-            l.cmds().iter().find_map(|c| if let Shape::Sky { sky, .. } = c.shape { Some(sky.t) } else { None }).expect("there's a sky")
+            l.cmds().iter().filter(|c| matches!(c.shape, Shape::Ring { .. })).copied().collect::<Vec<_>>()
         };
         let first = drawn();
-        assert_eq!(drawn() == first, calm);
+        assert!(!first.is_empty());
+        assert_eq!(drawn() != first, moves, "{sky:?}");
     }
 }
 
@@ -1568,7 +1599,7 @@ fn a_timer_shows_while_it_rests_whichever_app_was_open() {
     assert_eq!(h.shell.view(), View::Idle);
     let mut l = Box::new(List::new());
     h.shell.draw(&mut l);
-    assert!(l.cmds().iter().filter(|c| matches!(c.shape, Shape::Text { .. })).count() > 60, "all of its marks");
+    assert!(l.cmds().iter().any(|c| matches!(c.shape, Shape::Ring { .. })), "its marks");
 }
 
 #[test]
@@ -1818,7 +1849,7 @@ fn own_stations(lines: &str) -> &'static [Station] {
 fn a_household_can_have_stations_of_its_own() {
     let own = own_stations("Jazz\thttps://jazz/live\t102030\nRock\thttp://rock\t000000\n");
     assert_eq!(own.iter().map(|s| (s.name, s.url)).collect::<Vec<_>>(), [("Jazz", "https://jazz/live"), ("Rock", "http://rock")]);
-    assert_eq!(own[0].color, rgb(0x102030));
+    assert_eq!(own[0].color, 0x102030);
     let mut h = Hand::new("radio,sonos");
     // It remembers one the new list doesn't have.
     h.shell.event(Event::Preferences(Preferences { station: 11, ..Preferences::DEFAULT }));
@@ -1932,6 +1963,8 @@ fn a_snoozed_alarm_comes_back_and_leaves_the_timer_alone() {
     h.shell.event(Event::SetTimer(30 * 60));
     h.wait(1000);
     h.tap_on("Snooze");
+    h.wait(300);
+    assert!(says(&mut h, "Until 07∶09"), "what they chose");
     assert!(!rings(&h) && h.shell.services.timer.running);
     assert_eq!(h.shell.services.timer.total, 30 * 60_000);
     h.wait(8 * 60_000 + 50_000);
@@ -1941,7 +1974,7 @@ fn a_snoozed_alarm_comes_back_and_leaves_the_timer_alone() {
 
     h.tap_on("Snooze");
     h.shell.open(Module::Alarm);
-    h.wait(300);
+    h.wait(2500);
     h.tap_on("Stop");
     h.wait(10 * 60_000);
     assert!(!rings(&h), "someone was up already");
@@ -2046,8 +2079,26 @@ fn an_alarm_is_set_with_a_few_turns_and_taps() {
     assert_eq!(first(&h).map(|a| (a.on, a.minute)), Some((true, 6 * 60 + 45)));
     h.tap_on("Turn off");
     h.tap_on("Delete");
-    assert_eq!(first(&h), None);
-    assert!(says(&mut h, "No alarms"));
+    assert!(first(&h).is_some() && says(&mut h, "Hold to delete"));
+    let (x, y) = h.find("Delete");
+    h.shell.input(Input::Down { x, y });
+    h.wait(900);
+    h.shell.input(Input::Up);
+    h.wait(600);
+    assert!(first(&h).is_some(), "they thought better of it");
+    for _ in 0..2 {
+        h.shell.input(Input::Down { x, y });
+        h.wait(1400);
+        h.shell.input(Input::Up);
+        h.wait(1500);
+        assert_eq!(first(&h), None);
+        h.tap_on("Deleted");
+        assert!(first(&h).is_some(), "it can be had back");
+    }
+    h.shell.input(Input::Down { x, y });
+    h.wait(7000);
+    h.shell.input(Input::Up);
+    assert!(first(&h).is_none() && says(&mut h, "No alarms"));
 }
 
 #[test]

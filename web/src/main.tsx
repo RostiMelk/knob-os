@@ -12,7 +12,7 @@ import { knobTheme } from "./theme";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Theme theme={knobTheme}>
+    <Theme theme={knobTheme} mode="dark">
       <App />
     </Theme>
   </StrictMode>,

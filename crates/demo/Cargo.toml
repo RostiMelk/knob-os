@@ -7,7 +7,6 @@ description = "A pretend home: speakers, music, a voice and an update, so the sh
 [dependencies]
 gfx = { path = "../gfx" }
 shell = { path = "../shell" }
-sky = { path = "../sky" }
 
 [lints]
 workspace = true

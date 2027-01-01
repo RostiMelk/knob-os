@@ -60,8 +60,19 @@ pub fn decode24(w: u32) -> Option<Insn> {
         0xcc_03d4 => i(Op::Vzip8, q0, 0, qu, 0),
         0xcc_03a4 => i(Op::Vunzip8, q0, 0, qu, 0),
         0xcc_03b4 => i(Op::Vzip16, q0, 0, qu, 0),
+        0xcc_0384 => i(Op::Vunzip16, q0, 0, qu, 0),
         _ => None,
     }
+}
+
+/// `imm` is which quarter of `r` it loads, and from bit 2 on which eighth of `t`
+/// says from where.
+pub fn decode32(w: u32) -> Option<Insn> {
+    if w & 0xfe70_0f0e != 0xe070_0d0e {
+        return None;
+    }
+    let (to, which) = ((w >> 19 & 1) | (w >> 24 & 1) << 1, pick(w, [23, 12, 13]));
+    Some(Insn { op: Op::Ldxq32, len: 4, r: pick(w, [16, 17, 18]), s: (w >> 4 & 15) as u8, t: pick(w, [14, 15, 0]), imm: (to | (which as u32) << 2) as i32 })
 }
 
 pub fn lanes16(q: u128) -> [u16; 8] {
@@ -94,6 +105,12 @@ pub fn zip16(a: u128, b: u128) -> (u128, u128) {
     let (a, b) = (lanes16(a), lanes16(b));
     let at = |i: usize| if i & 1 == 0 { a[i / 2] } else { b[i / 2] };
     (from16(core::array::from_fn(at)), from16(core::array::from_fn(|i| at(i + 8))))
+}
+
+pub fn unzip16(a: u128, b: u128) -> (u128, u128) {
+    let (a, b) = (lanes16(a), lanes16(b));
+    let at = |i: usize| if i < 8 { a[i] } else { b[i - 8] };
+    (from16(core::array::from_fn(|i| at(i * 2))), from16(core::array::from_fn(|i| at(i * 2 + 1))))
 }
 
 fn split(b: [u8; 32]) -> (u128, u128) {

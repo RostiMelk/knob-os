@@ -8,9 +8,13 @@
 //! that one only shows.
 
 use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::cell::RefCell;
 
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use shell::gfx::photo::{FRONT, Front};
@@ -22,6 +26,7 @@ use crate::link::tell;
 use crate::pages::{Reply, Request, part};
 
 pub const PAGE: &str = "/photo";
+pub const PICTURE: &str = "/photo.jpg";
 /// The page keeps the JPEG below 75,000 bytes.
 pub const MOST: usize = 96 * 1024;
 
@@ -37,7 +42,18 @@ pub trait Album {
 pub struct Studio {
     /// And whether it's one to keep.
     sent: Signal<CriticalSectionRawMutex, (Vec<u8>, bool)>,
-    has_one: AtomicBool,
+    kept: Mutex<CriticalSectionRawMutex, RefCell<Option<Kept>>>,
+}
+
+/// The one they keep, for phones to see.
+#[derive(Clone)]
+pub struct Kept {
+    jpeg: Arc<[u8]>,
+    /// Another one is somewhere else.
+    pub at: String,
+    /// The color for the clock.
+    pub ink: [u8; 3],
+    pub low: bool,
 }
 
 impl Default for Studio {
@@ -48,11 +64,23 @@ impl Default for Studio {
 
 impl Studio {
     pub const fn new() -> Studio {
-        Studio { sent: Signal::new(), has_one: AtomicBool::new(false) }
+        Studio { sent: Signal::new(), kept: Mutex::new(RefCell::new(None)) }
     }
 
-    pub fn has_one(&self) -> bool {
-        self.has_one.load(Ordering::Relaxed)
+    pub fn kept(&self) -> Option<Kept> {
+        self.kept.lock(|k| k.borrow().clone())
+    }
+
+    fn keep(&self, photo: &[u8]) {
+        let Some(sent) = Sent::read(photo) else { return };
+        let mark = sent.jpeg.iter().fold(0_u32, |h, b| h.wrapping_mul(31).wrapping_add(*b as u32));
+        let kept = Kept { jpeg: sent.jpeg.into(), at: format!("{PICTURE}?{mark:08x}"), ink: [photo[1], photo[2], photo[3]], low: sent.low };
+        self.kept.lock(|k| *k.borrow_mut() = Some(kept));
+    }
+
+    /// The photo itself, without the clock.
+    pub fn picture(&self) -> Reply {
+        self.kept().map_or(Reply::Unknown, |kept| Reply::Photo(kept.jpeg))
     }
 
     pub fn answer(&self, ask: &Request) -> Reply {
@@ -124,8 +152,8 @@ pub async fn run(album: &impl Album, studio: &Studio) -> ! {
         sheets.swap(if keep { 0 } else { 1 }, 2);
         Some(photo)
     };
-    if let Some(photo) = album.load().and_then(|kept| develop(&kept, true)) {
-        studio.has_one.store(true, Ordering::Relaxed);
+    if let Some((kept, photo)) = album.load().and_then(|kept| develop(&kept, true).map(|photo| (kept, photo))) {
+        studio.keep(&kept);
         tell(Event::Photo(photo)).await;
     }
     loop {
@@ -133,7 +161,7 @@ pub async fn run(album: &impl Album, studio: &Studio) -> ! {
         if let Some(photo) = develop(&new, keep) {
             tell(if keep { Event::Photo(photo) } else { Event::Trial(photo) }).await;
             if keep {
-                studio.has_one.store(true, Ordering::Relaxed);
+                studio.keep(&new);
                 album.save(&new).await;
             }
         }

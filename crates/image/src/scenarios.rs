@@ -117,6 +117,21 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(600, PRESS), (900, DRAG_UP), (910, Up), (1400, RIGHT), (1520, RIGHT), (1600, RIGHT), (1680, RIGHT), (2100, LEFT)],
         ..BASE
     },
+    // Pulled up and let go of twice: it falls back, and it goes.
+    Scenario {
+        name: "launcher-lift", ms: 3400, from: 700, shots: &[800, 900, 1000, 1060, 2400],
+        input: &[
+            (700, Down { x: 180, y: 344 }), (720, Move { x: 180, y: 335 }), (740, Move { x: 180, y: 326 }), (760, Move { x: 180, y: 317 }), (780, Move { x: 180, y: 308 }), (800, Move { x: 180, y: 299 }), (820, Move { x: 180, y: 290 }), (840, Move { x: 180, y: 281 }), (860, Move { x: 180, y: 272 }), (880, Move { x: 180, y: 263 }), (900, Move { x: 180, y: 254 }), (920, Move { x: 180, y: 245 }), (940, Move { x: 180, y: 236 }), (960, Move { x: 180, y: 227 }), (980, Move { x: 180, y: 218 }), (1000, Move { x: 180, y: 209 }), (1020, Move { x: 180, y: 200 }), (1040, Move { x: 180, y: 191 }), (1060, Move { x: 180, y: 182 }), (1140, Move { x: 180, y: 260 }), (1200, Move { x: 180, y: 310 }), (1260, Up),
+            (1800, Down { x: 180, y: 344 }), (1900, Move { x: 180, y: 290 }), (2000, Move { x: 180, y: 210 }), (2060, Move { x: 180, y: 160 }), (2100, Up),
+        ],
+        ..BASE
+    },
+    // Icons that show how things are, after a look at the lamps and the stop.
+    Scenario {
+        name: "launcher-live", app: Lights, ms: 5200, from: 3000, shots: &[3000, 3600, 4300, 5100],
+        input: &[(1000, PRESS), (1160, DRAG_UP), (1170, Up), (1500, RIGHT), (1900, PRESS), (1960, Up), (2600, PRESS), (2760, DRAG_UP), (2770, Up), (3200, LEFT), (3900, LEFT), (4600, LEFT)],
+        ..BASE
+    },
     Scenario {
         name: "launcher-swipe", app: Spotify, ms: 2400, from: 900, shots: &[1100, 2300],
         input: &[(100, PRESS), (260, DRAG_UP), (270, Up), (1000, PRESS), (1160, DRAG_LEFT), (1170, Up)],
@@ -178,7 +193,7 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
-        name: "timer-rings", app: Timer, leap: (1000, 58_600), ms: 6200, from: 1100, shots: &[5000, 6100],
+        name: "timer-rings", app: Timer, leap: (1000, 58_600), ms: 7400, from: 1100, shots: &[5000, 5760, 6100, 7300],
         input: &[(100, Turn(-4)), (200, PRESS), (260, Up), (5600, PRESS), (5660, Up)],
         ..BASE
     },
@@ -190,8 +205,14 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     // It rings, and someone wants to sleep a little longer.
     Scenario {
-        name: "alarm-rings", data: Data::Crowded, app: Alarm, leap: (1000, 172_000), ms: 7000, from: 1100, shots: &[900, 5000, 5800, 6900],
-        input: &[(5300, down(128, 246)), (5360, Up), (6000, PRESS), (6160, DRAG_UP), (6170, Up)],
+        name: "alarm-rings", data: Data::Crowded, app: Alarm, leap: (1000, 172_000), ms: 8600, from: 1100, shots: &[900, 5000, 5440, 5800, 7400, 8500],
+        input: &[(5300, down(128, 246)), (5360, Up), (7600, PRESS), (7760, DRAG_UP), (7770, Up)],
+        ..BASE
+    },
+    // Gone as soon as a finger has stayed on it, and back again.
+    Scenario {
+        name: "alarm-delete", app: Alarm, ms: 5200, from: 300, shots: &[400, 900, 1700, 2400, 3000, 4000, 5100],
+        input: &[(500, down(180, 160)), (560, Up), (900, down(128, 246)), (960, Up), (1400, down(128, 246)), (2800, Up), (4400, PRESS), (4460, Up)],
         ..BASE
     },
     Scenario {
@@ -218,6 +239,12 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "departures", app: Departures, ms: 6200, from: 100, shots: &[400, 1900, 2700, 3600, 4400, 5300, 6100],
         input: &[(700, RIGHT), (900, RIGHT), (1200, PRESS), (1260, Up), (2100, LEFT), (2300, LEFT), (2900, PRESS), (2960, Up), (3100, down(180, 46)), (3160, Up), (3800, down(180, 160)), (3860, Up), (4600, RIGHT), (4700, RIGHT), (4800, RIGHT), (4900, SPIN), (5500, PRESS), (5560, Up)],
+        ..BASE
+    },
+    // It gets to the stop while they look, and leaves.
+    Scenario {
+        name: "departures-leaves", app: Departures, leap: (1000, 45_000), ms: 11_000, from: 3000, shots: &[3100, 6000, 7000, 8000, 10_900],
+        input: &[(500, down(180, 102)), (560, Up)],
         ..BASE
     },
     Scenario {
@@ -402,6 +429,17 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(3000, PRESS), (3100, DRAG_LEFT), (3110, Up)],
         ..BASE
     },
+    // The weather, an hour at a time into the rain and on to the next morning.
+    Scenario {
+        name: "weather", leap: (1000, 60_000), ms: 8200, from: 1300, shots: &[2300, 2700, 3200, 4700, 5600, 6400, 8100],
+        input: &[(1100, PRESS), (1200, DRAG_LEFT), (1210, Up), (3400, RIGHT), (3600, RIGHT), (3800, RIGHT), (4000, RIGHT), (4200, RIGHT), (5000, RIGHT), (5050, RIGHT), (5100, RIGHT), (5150, RIGHT), (5200, RIGHT), (5900, SPIN), (7000, SPIN)],
+        ..BASE
+    },
+    Scenario {
+        name: "weather-snow", data: Data::Crowded, leap: (1000, 60_000), ms: 7000, from: 1300, shots: &[2300, 2700, 3300, 4800, 6900],
+        input: &[(1100, PRESS), (1200, DRAG_LEFT), (1210, Up), (3500, RIGHT), (3700, RIGHT), (3900, RIGHT), (4100, RIGHT), (4300, RIGHT), (5200, SPIN), (5600, SPIN)],
+        ..BASE
+    },
     // Up to all apps and on to the clock, also over music, and back.
     Scenario {
         name: "launcher-clock", ms: 5200, from: 700, shots: &[900, 1000, 1100, 1250, 1500, 3000, 5100],
@@ -447,7 +485,42 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "idle-contour", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3400, 3700, 4500],
-        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, LEFT), (520, LEFT), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(3)), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-spotlight", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(4)), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-bloom", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3700, 4500],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(5)), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-sand", app: Settings, leap: (1500, 60_000), ms: 10_500, from: 1500, shots: &[1900, 2500, 3900, 5000, 6800, 8200],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(6)), (1100, PRESS), (1160, Up), (3300, RIGHT), (6900, LEFT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-bubble", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3500, 4500],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(7)), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-prism", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3500, 4500],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(8)), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-glance", app: Settings, leap: (1500, 60_000), ms: 4600, from: 1500, shots: &[1900, 2100, 3000, 3500, 4500],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(9)), (1100, PRESS), (1160, Up), (3300, RIGHT)],
+        ..BASE
+    },
+    Scenario {
+        name: "idle-glance-night", data: Data::Crowded, app: Settings, leap: (1500, 60_000), ms: 3000, from: 1500, shots: &[2900],
+        input: &[(60, Turn(4)), (300, down(180, 218)), (360, Up), (500, Turn(9)), (1100, PRESS), (1160, Up)],
         ..BASE
     },
     Scenario {

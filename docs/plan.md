@@ -13,7 +13,8 @@
 | Lights | Reads real lamps through a real gateway. Not tried yet: switching one |
 | Assistant | Answers recorded questions through the real OpenAI. Not tried yet: a voice in a room, and an answer on a real speaker |
 | My Knob on a home screen | The page that says the knob is out of reach works in WebKit on a computer. Not tried yet: a real phone |
-| Updates | Works on a real knob, in 37 seconds. A version that crashed and one that couldn't get online both gave way to the one before. Not tried yet: one from the real page |
+| Updates | Works on a real knob, in 37 seconds, and from the real page (0.2.0 to 0.3.0). A version that crashed and one that couldn't get online both gave way to the one before |
+| The dark look: icons like dials, ten clocks, the pages | Works in the simulator and in browsers. Not tried yet: on a real knob |
 
 ## Rust, not Blood
 
@@ -50,7 +51,7 @@ Slow one-off work is spread out. Blurring what's behind a sheet takes about 25 m
 
 ### Times
 
-Milliseconds on a real knob, from `./try-on-knob.sh measure`. There are 16.7 for each frame.
+Milliseconds on a real knob, from `./try-on-knob.sh measure`, for version 0.3.0. The look has changed since, and its times are only modeled yet. There are 16.7 for each frame.
 
 | Scenario | 95 of 100 frames within | Slowest |
 | --- | --- | --- |
@@ -99,7 +100,7 @@ This follows Pebble: one app on screen, and a small set of shared services for w
 
 Every knob gets the same firmware, plus a stored list such as `radio,sonos,timer`. Changing apps changes the list, with no reflash.
 
-The alternative is loading apps as separate files, as Flipper Zero does or through WebAssembly. That lets strangers publish apps, but it costs memory, a stable interface to maintain and a security boundary. All of it takes 3.3 MB of a 3.7 MB slot, most of that the network and the system. The page shows this before an install. When it gets tight, the station logos can still be packed, which wins about 250 KB. The manifests leave the door open for more.
+The alternative is loading apps as separate files, as Flipper Zero does or through WebAssembly. That lets strangers publish apps, but it costs memory, a stable interface to maintain and a security boundary. All of it takes 3.4 MB of a 3.7 MB slot, most of that the network and the system. The page shows this before an install. The manifests leave the door open for more.
 
 ### What's in front
 
@@ -144,11 +145,15 @@ Without a computer, the knob does it with a phone.
 
 ### My Knob
 
-What's easier on a phone is on one page there, `http://<knob>/`, laid out like a phone's own settings: the clock, its photo, brightness, motion, the main speaker, the town, and a row for each app that has something to set. Settings on the knob shows a code for it. Codes elsewhere lead right to a part, `/photo`, `/place`, `/spotify`, `/lights` or `/stops`, and every part leads back.
+What's easier on a phone is on one page there, `http://<knob>/`, laid out like a phone's own settings: the clock, chosen by its picture, brightness, motion, the main speaker, the town, and a row for each app that has something to set. Settings on the knob shows a code for it. Codes elsewhere lead right to a part, `/photo`, `/place`, `/spotify`, `/lights` or `/stops`, and every part leads back.
 
-`crates/house/src/my_knob.rs` puts it together. A change goes to the interface as if someone had made it there, so there's one place that decides and saves. App icons are the ones in the firmware, sent as bitmaps. Anyone on the home network can open it, as with a speaker's app.
+`crates/house/src/my_knob.rs` puts it together. A change goes to the interface as if someone had made it there, so there's one place that decides and saves. Anyone on the home network can open it, as with a speaker's app, and then also sees the photo behind the clock.
 
 Pages for phones share their look, `crates/house/pages/page.css`, with the one on the web, but not its code: they come from the knob. `bake` puts them together, and `docs/callback` too.
+
+**What's on the knob's screen lights the page**, on both. There's some grain in that light, and everything else is nearly black, so there's no light version. The page finds the color by itself (`web/src/light.ts`). On the knob's pages it comes with the picture of each clock (`assets/faces/on_phone.py`), or from the photo.
+
+My Knob has the knob on top. A part of it doesn't, as that looked like a page of its own: it has a bar with its name and the way back, the picture from the row that led there, and the same light, weaker.
 
 The code is black on white with a clear edge because phones have to read it. Rounder squares in its corners, or loose dots around it, made it harder to scan in simulated camera pictures.
 
@@ -219,10 +224,10 @@ The person this is for likes how the LVGL radio works day to day, so that's what
 - **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after a minute without a touch. "Idle after" in Settings makes it 15 seconds to 10 minutes, though never less than a minute if something is paused. A running timer shows instead.
 - **Holding the app in the middle of all apps** picks it up. A turn of the knob moves it, or it follows the finger while the others make room, and at the edge the row comes along. It's put down by letting go, or with a tap if they let go before moving it. The knob keeps the order. An app that's new gets the place its manifest asks for, right after the app it would follow.
 - **A swipe up from all apps** shows the clock right away. It then stays, even over music that's playing, until a tap or until something new starts.
-- **The weather moves.** Two layers of clouds drift at their own speed, faster in more wind, in front of the sun or the moon. Stars twinkle, rain and snow fall, thunder flashes. With less motion in Settings it keeps still.
-- **There are five clocks**, chosen in Settings. Quarters is the one the radio has. Track, Sunburst and Contour take after Apple's faces, and Photo shows one of their own.
+- **The weather has the next twelve hours around the edge**, each where a clock has it: yellow for sun, gray for clouds, blue and longer for rain, dots for snow. The sun or the moon is where the hour hand would be, and lights up what's behind. One line says what changes next, such as "Rain at 18:00". Turning the knob goes through the next day an hour at a time, and seven seconds later it's now again. Rain and snow move, unless there's less motion in Settings.
+- **There are eleven clocks**, chosen in Settings. Quarters is the one the radio has. Track, Sunburst and Contour take after Apple's faces, and Photo shows one of their own. In Sand, a rake goes around as the second hand and draws the lines behind it.
 - **A photo comes from a phone**, on the page `/photo`. The clock goes at the top or the bottom. At the top there's a depth effect, off until they ask for it: what stands in front in the photo also stands in front of the clock, as on an iPhone. The phone works that out in its browser, with [U²-Net](https://github.com/xuebinqin/U-2-Net) from `assets/cutout` (5 MB to load, which the browser keeps); the photo itself only goes to the knob. While someone moves it around on the phone, the knob shows it as it would look. The phone also picks a pale color for the clock out of the photo.
-- **It wakes** with a tap or three clicks of the knob. That brings back the app it was in, or all apps if they had gone there, starting at the one they used last. One click only nudges the numerals, so bumping it does nothing. A swipe sideways changes between clock and weather; up and down do what they always do.
+- **It wakes** with a tap or two clicks of the knob, though on the weather only with a tap. That brings back the app it was in, or all apps if they had gone there, starting at the one they used last. One click only nudges the numerals, so bumping it does nothing. A swipe sideways changes between clock and weather; up and down do what they always do.
 - **When something plays**, from the radio or from Spotify, it goes to that app. Nobody has to open the right one first. A TV doesn't count.
 - **The light** goes from 80% to 10% at the same moment, but not while a timer runs.
 - **The colors** follow the sun: morning, day, evening, and a dim blue at night and from 23 to 5.
@@ -250,19 +255,9 @@ Two bugs people met in the LVGL radio. The interface already handles its half, w
 - Spoken answers should go to the same speakers, the same way. The answer is always on screen too.
 - Test with one room, a group, a member that isn't the coordinator, a stereo pair and a TV speaker.
 
-## A sky that moves in every frame
-
-A picture of the whole screen takes 6 ms just to fetch, so moving two of them past each other doesn't fit in a frame. `crates/gfx/src/shape/sky.rs` does it from very little instead:
-
-- The sky behind is a color for each row, with no memory to fetch.
-- Clouds are kept at half the screen's size, a byte for each place: how thick, and how much of that is lit. Both have 16 steps, dithered, and blending between neighbors hides them. `crates/sky` makes them from noise when the weather changes, so there are no pictures in the firmware.
-- The two layers, the light and the colors are put together eight pixels at a time, and only packed into the screen's 65,536 colors at the end. That's also when it's dithered, so there are no bands.
-
-A frame of it takes about 13 ms with all the text on top.
-
 ## What's built for speed
 
-Both slots have to hold the whole firmware, 3.7 MB. Icons and pictures are packed in there, and unpacked once when the knob starts (`crates/knob/src/pictures.rs`). Drawing, scaling covers and decoding them are built to be fast; everything else to be small, in `crates/knob/Cargo.toml`. That takes half a megabyte off, and the drawing code comes out the same.
+Both slots have to hold the whole firmware, 3.7 MB. Icons, pictures and station logos are packed in there, and unpacked once when the knob starts (`crates/knob/src/pictures.rs`). Drawing, scaling covers and decoding them are built to be fast; everything else to be small, in `crates/knob/Cargo.toml`. That takes half a megabyte off, and the drawing code comes out the same.
 
 The price is that the compiler then makes big things on the stack and copies them to where they belong. The network's stack ran out that way once. So what's big and async goes through `crates/house/src/boxed.rs`, and 12 KB of that stack is never used, after signing in and loading everything. `memory`, sent over the cable, tells how much that is.
 

@@ -6,8 +6,8 @@ pub struct Step {
     pub calm: bool,
 }
 
-/// A critically damped spring: gets there fast, never overshoots, and takes a
-/// new target mid-flight without a jolt.
+/// A spring that gets there fast and takes a new target mid-flight without a
+/// jolt. It never overshoots, unless it's told to.
 #[derive(Clone, Copy)]
 pub struct Spring {
     pub at: f32,
@@ -16,11 +16,17 @@ pub struct Spring {
     pub speed: f32,
     /// Higher is snappier; it settles in about 6 / `rate` seconds.
     pub rate: f32,
+    /// How much it overshoots: 0 not at all, 1 and it never stops.
+    bounce: f32,
 }
 
 impl Spring {
     pub const fn new(at: f32, rate: f32) -> Spring {
-        Spring { at, to: at, speed: 0.0, rate }
+        Spring::bouncy(at, rate, 0.0)
+    }
+
+    pub const fn bouncy(at: f32, rate: f32, bounce: f32) -> Spring {
+        Spring { at, to: at, speed: 0.0, rate, bounce }
     }
 
     pub fn jump(&mut self, to: f32) {
@@ -30,7 +36,13 @@ impl Spring {
     }
 
     /// Returns whether it's still moving.
+    // There are dozens of these. Inlined, a frame's code no longer fits in the
+    // chip's cache.
+    #[inline(never)]
     pub fn step(&mut self, by: Step) -> bool {
+        if self.at == self.to && self.speed == 0.0 {
+            return false;
+        }
         if by.calm {
             self.jump(self.to);
             return false;
@@ -40,7 +52,7 @@ impl Spring {
         while left > 0 {
             let part = left.min(4);
             let dt = part as f32 / 1000.0;
-            let pull = self.rate * self.rate * (self.to - self.at) - 2.0 * self.rate * self.speed;
+            let pull = self.rate * self.rate * (self.to - self.at) - 2.0 * (1.0 - self.bounce) * self.rate * self.speed;
             self.speed += pull * dt;
             self.at += self.speed * dt;
             left -= part;
@@ -62,6 +74,23 @@ pub fn coast(speed: f32) -> f32 {
 /// Past an edge things follow the finger less and less.
 pub fn stretch(over: f32, size: f32) -> f32 {
     over * size * 0.55 / (size + 0.55 * over.abs())
+}
+
+pub fn sine(radians: f32) -> f32 {
+    let turn = (radians * (65536.0 / core::f32::consts::TAU)) as i32 as u16;
+    gfx::trig::sin(turn) as f32 / 16384.0
+}
+
+/// Sets off and arrives slowly, for `t` from 0 to 1.
+pub fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The same, but it sets off at once.
+pub fn out(t: f32) -> f32 {
+    let left = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - left * left * left
 }
 
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 {

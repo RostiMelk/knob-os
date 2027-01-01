@@ -1,6 +1,10 @@
-import { type Screen, Still } from "./Still";
+import { useState } from "react";
 
-const STEPS: { title: string; text: string; screen: Screen }[] = [
+import { useLights } from "./light";
+import { Ring } from "./Ring";
+import { type Shot, Still } from "./Still";
+
+const STEPS: { title: string; text: string; screen: Shot }[] = [
   {
     title: "Choose your Wi-Fi",
     text: "The knob asks for it the first time it starts. Turn to yours and tap.",
@@ -19,7 +23,7 @@ const STEPS: { title: string; text: string; screen: Screen }[] = [
   {
     title: "Try the gestures",
     text: "Up for all apps, down for a timer. The knob shows you, then you do it.",
-    screen: { scene: "setup-try", at: 8800, says: "The knob asking for a swipe down" },
+    screen: { scene: "setup-try", at: 7200, says: "The knob asking for a swipe up" },
   },
   {
     title: "Sign in to Spotify",
@@ -28,24 +32,45 @@ const STEPS: { title: string; text: string; screen: Screen }[] = [
   },
   {
     title: "Leave it alone",
-    text: "After a while it shows the time and the weather. Turn or tap to wake it.",
-    screen: { scene: "idle", at: 2500, says: "A clock" },
+    text: "After a while it shows the time and the weather. Tap to wake it. On the weather, turn to see the hours ahead.",
+    screen: { scene: "idle-bloom", at: 3000, says: "A clock" },
   },
 ];
 
+/** Everything that happens after installing, on one knob. */
 export function Guide() {
+  const [at, setAt] = useState(0);
+  const [lit, tell] = useLights();
+
   return (
     <section className="guide">
-      <h2 className="title">Then the knob takes over</h2>
-      <ol>
-        {STEPS.map(({ title, text, screen }) => (
-          <li key={title}>
-            <Still {...screen} />
-            <h3>{title}</h3>
-            <p>{text}</p>
-          </li>
-        ))}
-      </ol>
+      <div className="guide-knob lit" style={lit(String(at))}>
+        <div className="knob">
+          <Ring />
+          {STEPS.map(({ title, screen }, i) => (
+            <div key={title} className="guide-screen" data-shown={i === at} aria-hidden={i !== at}>
+              <Still {...screen} live={i === at} lights={(color) => tell(String(i), color)} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h2 className="title">Then the knob takes over</h2>
+        <ol>
+          {STEPS.map(({ title, text }, i) => (
+            <li key={title} aria-current={i === at ? "step" : undefined}>
+              <button type="button" onClick={() => setAt(i)}>
+                <h3>
+                  {i + 1}. {title}
+                </h3>
+                <div>
+                  <p>{text}</p>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
     </section>
   );
 }

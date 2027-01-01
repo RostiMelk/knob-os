@@ -1,19 +1,15 @@
 //! The time and the weather. The weather is from MET Norway (CC BY 4.0), which
 //! has it for all of the world.
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use core::net::SocketAddrV4;
 
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
-use shell::gfx::sky::{Clouds, Glow, Look};
-use shell::{Clock, DAYS, Event, Sky, USUAL_DAY, Weather};
+use shell::{Clock, DAYS, Event, HOURS, Hour, Sky, USUAL_DAY, Weather};
 
 use crate::json;
-use crate::aside::aside;
 use crate::link::{News, tell};
 use crate::net::{Ask, Net};
 use crate::place::{Place, Town};
@@ -80,16 +76,39 @@ fn round(v: f64) -> i32 {
     (if v < 0.0 { v - 0.5 } else { v + 0.5 }) as i32
 }
 
-/// The first hour of a forecast, and how warm and cold the day after it gets.
-pub fn weather(forecast: &str, minute: u16, sun: Option<(u16, u16)>) -> Option<Weather> {
+/// From a place in a forecast, what's in the sky and how much falls, as soon as
+/// it's known. The further ahead, the longer the time that's for.
+fn coming(at: &str) -> Option<(String, i32)> {
+    [("next_1_hours", 1.0), ("next_6_hours", 6.0), ("next_12_hours", 12.0)].iter().find_map(|(name, long)| {
+        let then = json::inside(at, name)?;
+        let falls = json::number(then, "precipitation_amount").unwrap_or(0.0) * 10.0 / long;
+        Some((json::text(then, "symbol_code")?, round(falls).clamp(0, 255)))
+    })
+}
+
+/// The hours of a forecast, and how warm and cold that day gets. `minute` is what
+/// clocks there say at `utc`, in seconds since 1970.
+pub fn weather(forecast: &str, minute: u16, utc: i64, sun: Option<(u16, u16)>) -> Option<Weather> {
     let hours = json::inside(forecast, "timeseries")?;
     let hours = || json::items(hours);
     let first = hours().next()?;
-    let symbol = ["next_1_hours", "next_6_hours", "next_12_hours"].iter().find_map(|n| json::text(json::inside(first, n)?, "symbol_code"))?;
-    let (sky, night) = kind(&symbol);
-    let warm = || hours().take(24).filter_map(|h| json::number(h, "air_temperature"));
+    let (sky, night) = kind(&coming(first)?.0);
+    let warm = || hours().take(HOURS).filter_map(|h| json::number(h, "air_temperature"));
     let degrees = json::number(first, "air_temperature")?;
+    // It may be from just before the hour.
+    let early = json::text(first, "time").and_then(|t| zone::moment(&t)).map_or(0, |at| at - utc.div_euclid(60) * 60);
+    let starts = (minute as i64 * 60 + early).div_euclid(3600).rem_euclid(24) as u8;
     let small = |v: f64| round(v).clamp(-99, 99) as i8;
+    let mut last = Hour { sky, degrees: small(degrees), rain: 0 };
+    let mut all = hours();
+    // One that isn't there is like the one before.
+    let hours = core::array::from_fn(|_| {
+        if let Some(hour) = all.next() {
+            let (sky, rain) = coming(hour).map_or((last.sky, last.rain as i32), |(symbol, rain)| (kind(&symbol).0, rain));
+            last = Hour { sky, rain: rain as u8, degrees: json::number(hour, "air_temperature").map_or(last.degrees, small) };
+        }
+        last
+    });
     Some(Weather {
         sky,
         night: night.unwrap_or_else(|| {
@@ -101,8 +120,10 @@ pub fn weather(forecast: &str, minute: u16, sun: Option<(u16, u16)>) -> Option<W
         low: small(warm().fold(degrees, f64::min)),
         wind: round(json::number(first, "wind_speed").unwrap_or(0.0)).clamp(0, 99) as u8,
         damp: round(json::number(first, "relative_humidity").unwrap_or(0.0)).clamp(0, 100) as u8,
+        rain: round(json::inside(first, "next_6_hours").and_then(|n| json::number(n, "precipitation_amount")).unwrap_or(0.0) * 10.0).clamp(0, 255) as u8,
         sun,
-        look: None,
+        hours,
+        starts,
     })
 }
 
@@ -146,65 +167,6 @@ pub fn sun(answer: &str) -> Option<(u16, u16)> {
     Some((of("sunrise")?, of("sunset")?)).filter(|(rise, set)| rise < set)
 }
 
-/// Memory for skies the interface may be looking at. The one before the last is
-/// free again: they change hours apart.
-#[derive(Default)]
-struct Skies {
-    places: [Option<Painting>; 2],
-    last: usize,
-    shows: Option<(Sky, bool, u8)>,
-}
-
-/// It's never given back, though it can be painted over.
-struct Painting {
-    clouds: &'static mut [Clouds; 2],
-    glow: &'static mut Glow,
-    look: Option<&'static mut Look>,
-}
-
-/// SAFETY: nobody may look at it any more by the time it changes.
-unsafe fn lend<T>(kept: &mut &'static mut T) -> &'static T {
-    unsafe { &*core::ptr::from_ref(&**kept) }
-}
-
-impl Painting {
-    fn new() -> Painting {
-        fn zeros<T>() -> &'static mut T {
-            const { assert!(align_of::<T>() <= align_of::<u128>()) };
-            // SAFETY: large enough, and clouds and light can be zeros.
-            unsafe { &mut *vec![0u128; size_of::<T>().div_ceil(16)].leak().as_mut_ptr().cast() }
-        }
-        Painting { clouds: zeros(), glow: zeros(), look: None }
-    }
-
-    fn paint(&mut self, like: Sky, night: bool, wind: u8) {
-        let [far, near] = &mut *self.clouds;
-        aside(|| sky::paint(like, night, [far, near], self.glow));
-        // SAFETY: see `Skies`.
-        let ([far, near], glow) = unsafe { (lend(&mut self.clouds), lend(&mut self.glow)) };
-        let look = sky::look(like, night, wind, [far, near], glow);
-        match &mut self.look {
-            Some(old) => **old = look,
-            none => *none = Some(Box::leak(Box::new(look))),
-        }
-    }
-}
-
-impl Skies {
-    fn get(&mut self, like: Sky, night: bool, wind: u8) -> Option<&'static Look> {
-        // A little more or less wind isn't worth starting over for.
-        let wanted = (like, night, wind / 3);
-        if self.shows != Some(wanted) {
-            self.last ^= 1;
-            self.shows = Some(wanted);
-            self.places[self.last].get_or_insert_with(Painting::new).paint(like, night, wind);
-        }
-        let look = self.places[self.last].as_mut()?.look.as_mut()?;
-        // SAFETY: as above.
-        Some(unsafe { lend(look) })
-    }
-}
-
 async fn ask_time(net: &impl Net) -> Option<i64> {
     let mut ask = [0; 48];
     // Version 4, from a client.
@@ -240,12 +202,11 @@ async fn ask_sun(net: &impl Net, (north, east): (f32, f32), date: Date, ahead: i
 
 /// Keeps telling the time, and the weather while it can be had.
 pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
-    let mut skies = Skies::default();
     // When this device was started, in ms since 1970, and when that was checked.
     let mut started: Option<(i64, Instant)> = None;
     let mut place = Place::read(memory);
     let mut here = place.zone();
-    town.show(&place.name);
+    town.show(&place);
     tell(News::Place(place.name.clone())).await;
     let mut sun_of: Option<(Date, Option<(u16, u16)>)> = None;
     let (mut look_at, mut seen_at, mut failed) = (Instant::now(), None::<Instant>, 0);
@@ -253,7 +214,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
         let now_at = Place::read(memory);
         if now_at != place {
             (here, place, sun_of, look_at) = (now_at.zone(), now_at, None, Instant::now());
-            town.show(&place.name);
+            town.show(&place);
             tell(News::Place(place.name.clone())).await;
             // The weather of another town is no weather.
             seen_at = None;
@@ -282,10 +243,9 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
             let (north, east) = place.at;
             let forecast = get(net, &format!("{FORECAST}?lat={north:.2}&lon={east:.2}")).await;
             let minute = (now.since_midnight / 60_000) as u16;
-            let found = forecast.as_ref().and_then(|f| weather(f, minute, sun_of.and_then(|s| s.1)));
-            if let Some(mut w) = found {
+            let found = forecast.as_ref().and_then(|f| weather(f, minute, utc / 1000, sun_of.and_then(|s| s.1)));
+            if let Some(w) = found {
                 town.expect(ahead(&forecast.unwrap_or_default(), &here));
-                w.look = skies.get(w.sky, w.night, w.wind);
                 tell(Event::Weather(Some(w))).await;
                 (seen_at, failed) = (Some(Instant::now()), 0);
                 look_at = Instant::now() + CHECK_SKY;

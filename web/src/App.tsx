@@ -5,7 +5,6 @@ import { type Config, type Finish, type Installed, recall, remember } from "./co
 import { Check, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { AppIcon } from "./AppIcon";
 import {
   type Answers,
   type AppManifest,
@@ -22,13 +21,14 @@ import {
 } from "./apps";
 import type { RingHandle } from "./Ring";
 import { Guide } from "./Guide";
+import { Hero } from "./Hero";
 import { Install } from "./Install";
 import { type Gesture, Knob, type KnobHandle } from "./Knob";
+import { lightOf, useLights } from "./light";
 import { Room } from "./Room";
 import { Settings } from "./Settings";
 import { COMES_WITH, pack } from "./stations";
 import { Tuner } from "./Tuner";
-import { Wall } from "./Wall";
 import { Wheel } from "./Wheel";
 
 const FINISHES: { value: Finish; label: string }[] = [
@@ -84,6 +84,10 @@ export function App() {
     if (radio) knob.current?.open(apps.indexOf(radio));
   };
 
+  const [lit, tell] = useLights();
+  /** How much of an installation is done. */
+  const [part, setPart] = useState<number>();
+
   const [says, setSays] = useState("Pick one to see it, or try it yourself");
   const [shown, setShown] = useState<Shown>();
   const shows = useRef(0);
@@ -96,7 +100,7 @@ export function App() {
     switch (what) {
       case "Turn":
         if (view === "timer") return ["Turn to set the minutes", "turn"];
-        if (view === "idle") return ["A real turn wakes it", "turn"];
+        if (view === "idle") return ["A real turn wakes the clock", "turn"];
         if (view !== "app") return ["Turn to choose one", "turn"];
         return ["Turn to browse or adjust", "turn"];
       case "Tap":
@@ -130,25 +134,21 @@ export function App() {
 
   return (
     <main data-finish={finish}>
-      <section className="hero">
-        <h1>A small OS for a round knob</h1>
-        <p>Radio and Spotify on your Sonos speakers. Timers, alarms, the weather and your next bus.</p>
-        <div className="hero-links">
-          <Button label="Choose your apps" size="lg" variant="primary" href="#apps" />
-          <Button label="See the code" size="lg" variant="secondary" href="https://github.com/RostiMelk/knob-os" />
-        </div>
-        <Wall />
-      </section>
+      <Hero />
 
       <div className="page" id="apps">
       <section className="stage" aria-label="Preview">
         <div className="device">
-          <Knob
-            ref={knob}
-            wheel={wheel}
-            modules={bits(chosen)}
-            stations={packed}
-          />
+          <div className="preview lit" style={lit("screen")}>
+            <Knob
+              ref={knob}
+              wheel={wheel}
+              modules={bits(chosen)}
+              stations={packed}
+              part={part}
+              lights={(color) => tell("screen", color)}
+            />
+          </div>
           <Wheel ref={wheel} knob={() => knob.current} />
           <div className="gestures" role="group" aria-label="Show me how to">
             {GESTURES.map((g) => (
@@ -207,6 +207,7 @@ export function App() {
           installed={installed}
           done={(now) => setAll((all) => ({ ...all, installed: now }))}
           ask={(app, install) => setAsking({ app, install })}
+          shows={setPart}
         />
       </section>
       </div>
@@ -244,6 +245,7 @@ interface RowProps {
 function AppRow({ app, chosen, choose, more }: RowProps) {
   const input = useRef<HTMLInputElement>(null);
   const on = chosen.has(app.id);
+  const [color, setColor] = useState<string>();
   const fix = on ? missing(app, chosen) : undefined;
   /** What it would take if nothing else were chosen. */
   const fallback = missing(app, new Set([app.id]));
@@ -255,9 +257,13 @@ function AppRow({ app, chosen, choose, more }: RowProps) {
   return (
     <ListItem
       className="app"
+      data-on={on}
+      style={{ "--light": color }}
       align="start"
       interactiveRef={input}
-      startContent={<AppIcon app={app} />}
+      startContent={
+        <img className="app-icon" src={app.icon} width={44} height={44} alt="" onLoad={(e) => setColor(lightOf(e.currentTarget))} />
+      }
       label={<span className="app-name">{app.name}</span>}
       description={
         /* The two share a place, so nothing moves when they swap. */

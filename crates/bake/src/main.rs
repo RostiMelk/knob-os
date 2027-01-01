@@ -16,9 +16,7 @@ use base64::Engine;
 use gfx::W;
 use gfx::font::{Drawn, pack};
 use gfx::photo::BAND;
-use gfx::sky::{ACROSS, Clouds, DOWN, Glow};
 use resvg::{tiny_skia, usvg};
-use sky::Sky;
 
 /// The shell's own icons, by what it calls them.
 const ICONS: [(&str, &str); 31] = [
@@ -67,10 +65,10 @@ const SKY: [(&str, &str); 14] = [
     ("SNOW", "cloud-snow"),
     ("FOG", "cloud-fog"),
     ("LIGHTNING", "cloud-lightning"),
-    ("SUNRISE", "sunrise"),
-    ("SUNSET", "sunset"),
+    ("MOON_FULL", "moon-full"),
     ("WIND", "wind"),
     ("DROPLETS", "droplets"),
+    ("UMBRELLA", "umbrella"),
 ];
 
 /// Where a font starts to have icons for characters.
@@ -122,12 +120,12 @@ fn main() {
     save("text_22.font", text_font(&text, 22.0, 0.0, &all));
     save("title_28.font", text_font(&title, 28.0, -0.4, &all));
     save("digits_84.font", text_font(&digits, 84.0, -3.0, "0123456789∶%"));
-    // While nothing plays: a clock face, and how warm it is outside. The
-    // larger, the lighter.
+    // While nothing plays: a clock face.
     save("numerals.font", text_font(&ttf("GoogleSansFlex-Numerals.ttf"), NUMERALS, 0.0, "12369"));
     // And the time over a photo.
     save("hours.font", text_font(&ttf("GoogleSansFlex-Hours.ttf"), 120.0, -2.4, "0123456789∶"));
-    save("degrees.font", text_font(&ttf("GoogleSansFlex-Degrees.ttf"), 132.0, -4.0, "0123456789-°"));
+    // How warm it is outside.
+    save("degrees.font", text_font(&digits, 108.0, -3.6, "0123456789-°"));
 
     for size in [18, 26, 38] {
         save(&format!("icons_{size}.font"), icon_font(&root, &ICONS, FIRST_ICON, size));
@@ -138,26 +136,25 @@ fn main() {
     names.extend(icons.map(|(code, (name, _))| format!("pub const {name}: &str = \"\\u{{{code:x}}}\";\n")));
     save("names.rs", names.into_bytes());
 
-    let (font, places) = ticks();
-    save("ticks.font", font);
-    save("ticks.rs", places.into_bytes());
-
     save("track.dial", faces::track());
     save("sunburst.dial", faces::sunburst());
     let (far, places) = faces::contour();
     save("contour.far", far);
     save("contour.rs", places.into_bytes());
+    let (font, places) = faces::bubbles(&root.join("assets/faces"));
+    save("bubble.font", font);
+    save("bubble.rs", places.into_bytes());
 
     let apps = manifest::load(&root.join("apps")).unwrap_or_else(|e| panic!("{e}"));
-    let icons: Vec<_> = apps.iter().map(|a| Picture::draw(&fs::read_to_string(a.folder.join("icon.svg")).unwrap(), 1024)).collect();
+    let drawn: Vec<_> = apps.iter().map(|a| fs::read_to_string(a.folder.join("icon.svg")).unwrap()).collect();
     save("apps.txt", manifest::texts(&apps).into_bytes());
     // For the installer page.
     let page: Vec<_> = apps
         .iter()
-        .zip(&icons)
+        .zip(&drawn)
         .map(|(a, icon)| {
             let mut app = serde_json::to_value(a).unwrap();
-            let png = base64::engine::general_purpose::STANDARD.encode(icon.shrink(PAGE_ICON).to_png());
+            let png = base64::engine::general_purpose::STANDARD.encode(Picture::draw(icon, 1024).shrink(PAGE_ICON).to_png());
             app["icon"] = format!("data:image/png;base64,{png}").into();
             app
         })
@@ -171,45 +168,37 @@ fn main() {
         all.iter().map(|path| Picture::load(path)).collect()
     };
     // One under the other: the apps in launcher order, the sounds, and what goes
-    // with songs they like. For a knob they're packed.
+    // with songs they like. And then sand, and the stations. For a knob they're
+    // packed.
+    let icons: Vec<_> = drawn.iter().map(|icon| Picture::draw(&without_live(icon), 1024)).collect();
     let mut all: Vec<u8> = icons.iter().chain(&pictures("assets/sounds")).flat_map(|p| p.shrink(TILE).to_565()).collect();
     all.extend(Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap(), TILE).to_565());
-    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
-    packed.write_all(&all).unwrap();
-    save("pictures.z", packed.finish().unwrap());
-    save("pictures.565", all);
-
+    all.extend(faces::sand(&root.join("assets/faces")));
     let folder = root.join("assets/stations");
     let mut stations: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(folder.join("stations.json")).unwrap()).unwrap();
     let mut listed = String::from("[\n");
-    for station in &mut stations {
+    for (i, station) in stations.iter_mut().enumerate() {
         let part = |name: &str| station[name].as_str().unwrap().to_string();
         let (name, url, file, color) = (part("name"), part("url"), part("logo"), part("color"));
         let path = folder.join(format!("{file}.png"));
-        save(&format!("{file}.565"), logo(&path));
+        all.extend(logo(&path));
         listed += &format!(
-            "    Station {{ name: {name:?}, url: {url:?}, logo: Image::new(TILE as u16, TILE as u16, tiles!({file:?})), color: gfx::rgb(0x{color}) }},\n"
+            "    Station {{ name: {name:?}, url: {url:?}, logo: Logo::Ours({i}), color: 0x{color} }},\n"
         );
         let png = base64::engine::general_purpose::STANDARD.encode(fs::read(&path).unwrap());
         station["logo"] = format!("data:image/png;base64,{png}").into();
     }
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    packed.write_all(&all).unwrap();
+    save("pictures.z", packed.finish().unwrap());
+    save("pictures.565", all);
     save("stations.rs", (listed + "]\n").into_bytes());
     // For the installer page, which starts out with the same ones and has to
     // spell others with the letters there are.
     let page = serde_json::json!({ "letters": EXTRA, "stations": stations });
     save("stations.json", serde_json::to_vec_pretty(&page).unwrap());
-    // On a real one they're painted when the weather changes.
     let demo = root.join("crates/demo/baked");
     fs::create_dir_all(&demo).unwrap();
-    for (name, like, night) in [("day", Sky::Partly, false), ("night", Sky::SnowShowers, true)] {
-        let mut clouds = vec![Clouds([[0; ACROSS]; DOWN]), Clouds([[0; ACROSS]; DOWN])];
-        let mut glow = Box::new(Glow([[0; _]; DOWN]));
-        let [far, near] = &mut clouds[..] else { unreachable!() };
-        sky::paint(like, night, [far, near], &mut glow);
-        let bytes = clouds.iter().flat_map(|c| c.0.as_flattened().to_vec());
-        fs::write(demo.join(format!("{name}.clouds")), bytes.collect::<Vec<_>>()).unwrap();
-        fs::write(demo.join(format!("{name}.glow")), glow.0.as_flattened()).unwrap();
-    }
 
     // Pages for phones share a style. They fetch it once, packed, and again when
     // it has another address.
@@ -235,7 +224,8 @@ fn main() {
              <meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n{style}\n"
         )
     };
-    let style = read("page.css").replace("{font}", &font("GoogleSansFlex-Page.woff2"));
+    let ring = as_url(&read("ring.svg"));
+    let style = read("page.css").replace("{ring}", &ring).replace("{font}", &font("GoogleSansFlex-Page.woff2"));
     // This one isn't on the knob, so it brings its own.
     let callback = head(&format!("<style>\n{style}</style>")) + &read("callback.html");
     fs::write(root.join("docs/callback/index.html"), callback).unwrap();
@@ -244,9 +234,23 @@ fn main() {
     let (page, script) = photo.split_once("<script>\n").unwrap();
     let script = packed("photo.js", script.trim_end().strip_suffix("</script>").unwrap().as_bytes());
     fs::write(house.join("photo.html"), format!("{page}<script src=\"{script}\"></script>\n")).unwrap();
+    let mut listed = String::from("[\n");
+    for (app, icon) in apps.iter().zip(&drawn) {
+        let name = format!("{}.svg", app.id);
+        listed += &format!("    ({:?}, include_bytes!(\"{name}.gz\")),\n", packed(&name, icon.as_bytes()));
+    }
+    fs::write(house.join("apps.rs"), listed + "]\n").unwrap();
+    let mut listed = String::from("[\n");
+    let faces = root.join("assets/faces/on-phone");
+    for (name, light) in fs::read_to_string(faces.join("lights.txt")).unwrap().lines().filter_map(|l| l.split_once(' ')) {
+        let file = format!("{}.avif", name.to_lowercase());
+        let at = packed(&file, &fs::read(faces.join(&file)).unwrap());
+        listed += &format!("    ({at:?}, \"#{light}\", include_bytes!(\"{file}.gz\")),\n");
+    }
+    fs::write(house.join("faces.rs"), listed + "]\n").unwrap();
     let icon = packed("icon.png", &svg(&read("icon.svg"), 192).encode_png().unwrap());
     let app = packed("app.json", read("app.json").replace("{icon.png}", &icon).as_bytes());
-    packed("start.html", (head("").trim_end().to_owned() + "\n" + &read("start.html").replace("{icon.png}", &icon)).as_bytes());
+    packed("start.html", (head("").trim_end().to_owned() + "\n" + &read("start.html").replace("{ring}", &ring)).as_bytes());
     let mine = read("my-knob.html").replace("{icon.png}", &icon).replace("{app.json}", &app);
     fs::write(house.join("my-knob.html"), with_icons(&root, &mine)).unwrap();
 
@@ -274,6 +278,16 @@ fn main() {
     }
 }
 
+/// For a style, without what's said about it: `assets/icons` has the license.
+fn as_url(svg: &str) -> String {
+    let svg = match (svg.find("<!--"), svg.find("-->")) {
+        (Some(from), Some(to)) => [&svg[..from], &svg[to + 3..]].concat(),
+        _ => svg.into(),
+    };
+    let svg = svg.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("url(data:image/svg+xml,{})", svg.replace('%', "%25").replace('#', "%23").replace(' ', "%20").replace('"', "%27").replace('<', "%3C").replace('>', "%3E").replace('(', "%28").replace(')', "%29"))
+}
+
 /// `{icon:moon}` becomes a picture for the style of a page.
 fn with_icons(root: &Path, page: &str) -> String {
     let mut parts = page.split("{icon:");
@@ -281,9 +295,7 @@ fn with_icons(root: &Path, page: &str) -> String {
     for part in parts {
         let (name, rest) = part.split_once('}').unwrap();
         let svg = fs::read_to_string(root.join(format!("assets/icons/{name}.svg"))).unwrap().replace("currentColor", "gray");
-        // Without the license, which `assets/icons` has.
-        let svg = svg.split_once("-->").map_or(svg.as_str(), |(_, svg)| svg).split_whitespace().collect::<Vec<_>>().join(" ");
-        out += &format!("url(data:image/svg+xml,{})", svg.replace('%', "%25").replace(' ', "%20").replace('"', "%27").replace('<', "%3C").replace('>', "%3E"));
+        out += &as_url(&svg);
         out += rest;
     }
     out
@@ -376,48 +388,6 @@ fn zones(db: &Path) -> String {
     out.iter().map(|(name, about)| format!("{name} {about}\n")).collect()
 }
 
-const TICKS: usize = 60;
-
-/// The marks around the timer, every one at its own angle: a font with a
-/// character for each, from `0` on, and where on the screen each goes.
-fn ticks() -> (Vec<u8>, String) {
-    const OUTER: f32 = 167.0;
-    const LENGTH: f32 = 23.0;
-    const WIDTH: f32 = 6.5;
-    /// Tall enough for any of them.
-    const LINE: i32 = 25;
-    let mut places = String::from("[\n");
-    let glyphs = (0..TICKS).map(|i| (b'0' + i as u8) as char).map(|c| {
-        let turn = (c as u8 - b'0') as f32 / TICKS as f32 * std::f32::consts::TAU;
-        let (dx, dy) = (turn.sin(), -turn.cos());
-        let straight = (LENGTH - WIDTH) / 2.0;
-        let middle = OUTER - LENGTH / 2.0;
-        let (cx, cy) = (180.0 + dx * middle, 180.0 + dy * middle);
-        // The smallest box around it, so that little else is redrawn with it.
-        let span = |c: f32, d: f32| {
-            let reach = d.abs() * straight + WIDTH / 2.0;
-            ((c - reach).floor() as i32, (c + reach).ceil() as i32)
-        };
-        let ((left, right), (top, bottom)) = (span(cx, dx), span(cy, dy));
-        places += &format!("    ({left}, {top}),\n");
-        let mut coverage = vec![];
-        for y in top..bottom {
-            for x in left..right {
-                let (px, py) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
-                // Distance to the line along its middle, less half its width.
-                let along = ((px * dx + py * dy).abs() - straight).max(0.0);
-                let out = along.hypot(px * dy - py * dx) - WIDTH / 2.0;
-                coverage.push(((0.5 - out).clamp(0.0, 1.0) * 255.0) as u8);
-            }
-        }
-        let (w, h) = ((right - left) as usize, (bottom - top) as usize);
-        assert!(h as i32 <= LINE);
-        Drawn { code: c, advance: w as u16 * 16, w, h, x: 0, y: 0, coverage }
-    });
-    let font = pack(LINE, glyphs.collect());
-    (font, places + "]\n")
-}
-
 /// Already the right size and on their own ground, so every pixel stays as it is.
 fn logo(path: &Path) -> Vec<u8> {
     let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).unwrap())).read_info().unwrap();
@@ -432,6 +402,18 @@ fn logo(path: &Path) -> Vec<u8> {
 struct Picture {
     size: usize,
     px: Vec<[f32; 3]>,
+}
+
+/// An app's icon without what the knob draws itself, in `App::live`.
+fn without_live(icon: &str) -> String {
+    let Some((before, live)) = icon.split_once("<g id=\"live\">") else { return icon.into() };
+    let mut open = 1;
+    let end = live.match_indices('<').find_map(|(at, _)| {
+        let tag = &live[at..];
+        open += tag.starts_with("<g ") as i32 - tag.starts_with("</g>") as i32;
+        (open == 0).then_some(at + "</g>".len())
+    });
+    [before, &live[end.unwrap()..]].concat()
 }
 
 fn svg(drawing: &str, size: usize) -> tiny_skia::Pixmap {
@@ -515,9 +497,9 @@ impl Picture {
         let mut out = vec![];
         let mut encoder = png::Encoder::new(&mut out, self.size as u32, self.size as u32);
         encoder.set_color(png::ColorType::Rgba);
-        // Cut to the same outline as on the knob.
+        // Cut to a disc, like on the knob.
         let half = self.size as f32 / 2.0;
-        let inside = |at: usize, sub: i32| ((at as f32 + (sub as f32 + 0.5) / 4.0 - half) / half).abs().powi(5);
+        let inside = |at: usize, sub: i32| ((at as f32 + (sub as f32 + 0.5) / 4.0 - half) / half).powi(2);
         let cover = |x, y| {
             let hits = (0..16).filter(|s| inside(x, s % 4) + inside(y, s / 4) <= 1.0).count();
             (hits * 255 / 16) as u8

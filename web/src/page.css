@@ -5,9 +5,12 @@
 }
 
 :root {
-  --stage-lit: light-dark(#f7f7f6, #232326);
-  --stage: light-dark(#e6e6e4, #151517);
-  --line: light-dark(#0000001a, #ffffff1f);
+  --line: #ffffff17;
+}
+@property --light {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(122 122 130);
 }
 @media (prefers-reduced-motion: no-preference) {
   html {
@@ -22,6 +25,42 @@ body {
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
 }
+main {
+  isolation: isolate;
+  overflow-x: clip;
+}
+
+/* What's on a knob's screen lights what's around it, with some grain in the
+   light and none in the dark. It gets as far as `--far` past the knob, and is
+   behind everything on the page. */
+.lit {
+  position: relative;
+  transition: --light 900ms cubic-bezier(0.3, 0.6, 0.2, 1);
+}
+.lit::before,
+.lit::after {
+  content: "";
+  position: absolute;
+  inset: var(--far);
+  z-index: -1;
+  pointer-events: none;
+}
+.lit::before {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--light) 70%, #0000),
+    color-mix(in oklab, var(--light) 37%, #0000) 42%,
+    color-mix(in oklab, var(--light) 9%, #0000) 74%,
+    #0000
+  );
+}
+.lit::after {
+  opacity: 0.3;
+  mix-blend-mode: overlay;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 180px;
+  mask: radial-gradient(closest-side, #000 30%, #0000);
+}
+
 .hidden {
   position: absolute;
   width: 1px;
@@ -33,11 +72,11 @@ body {
 }
 
 .hero {
+  --size: clamp(280px, 30vw, 440px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: clamp(56px, 9vw, 112px) 20px 0;
-  overflow: hidden;
+  padding: clamp(56px, 7vw, 96px) 20px 56px;
   text-align: center;
 }
 h1 {
@@ -60,69 +99,109 @@ h1 {
   margin-top: 28px;
 }
 
-/* Every other row sits between the knobs of the ones beside it. */
-.wall {
-  --size: clamp(132px, 15vw, 224px);
-  --gap: calc(var(--size) * 0.26);
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--size) * 0.17);
-  padding: clamp(48px, 6vw, 88px) 0 clamp(72px, 9vw, 128px);
-}
-.wall-row {
-  display: flex;
-  justify-content: center;
-  gap: var(--gap);
-}
-.wall .still {
-  flex: none;
+/* Knobs on a wheel: one in front, its neighbors smaller beside it. */
+.turntable {
+  --far: -62% -95%;
   width: var(--size);
+  height: var(--size);
+  margin-top: clamp(40px, 5vw, 64px);
 }
-.knob.still::before {
-  box-shadow:
-    1px 2px 3px #00000040,
-    6px 12px 20px #00000033,
-    14px 28px 44px #0000001f;
+.turntable .knob {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y;
+  will-change: transform;
 }
-.still .knob-glass {
-  cursor: auto;
+.turntable .knob[aria-hidden="true"] {
+  cursor: pointer;
+}
+.hero .knob-glass,
+.guide .knob-glass {
+  pointer-events: none;
+}
+.hero > .hero-name {
+  margin: 2px 0 0;
+  font-size: 15px;
 }
 
 .guide {
-  max-width: 1120px;
-  margin-inline: auto;
-  padding: clamp(72px, 9vw, 128px) 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 480px);
+  align-items: center;
+  gap: 48px clamp(48px, 9vw, 144px);
+  padding: clamp(72px, 9vw, 128px) max(20px, 50vw - 520px);
 }
-.guide .title {
-  text-align: center;
-  text-wrap: balance;
+.guide-knob {
+  --far: -62% -75%;
+  width: min(100%, 380px);
+  margin-inline: auto;
+}
+/* The knob's shadow falls behind them. */
+.guide > :last-child {
+  position: relative;
+}
+.guide-screen {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+}
+.guide-screen[data-shown="true"] {
+  opacity: 1;
 }
 .guide ol {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 64px 48px;
-  margin: 56px 0 0;
+  margin: 20px 0 0 -18px;
   padding: 0;
   list-style: none;
-  counter-reset: step;
 }
-.guide li {
-  counter-increment: step;
-  text-align: center;
-}
-.guide .still {
-  width: 220px;
-  margin: 0 auto 28px;
-}
-.guide h3::before {
-  content: counter(step) ". ";
+.guide li button {
+  display: block;
+  width: 100%;
+  padding: 11px 18px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
   color: var(--color-text-secondary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background 200ms,
+    color 200ms;
+}
+.guide li[aria-current] button {
+  background: #ffffff12;
+}
+.guide li[aria-current] button,
+.guide li button:hover {
+  color: var(--color-text-primary);
+}
+.guide li button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.guide li h3 {
+  margin: 0;
+  color: inherit;
+}
+/* Only the one that's on has its text, and it unfolds. */
+.guide li button > div {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    visibility 300ms;
+}
+.guide li[aria-current] button > div {
+  grid-template-rows: 1fr;
+  visibility: visible;
 }
 .guide li p {
-  max-width: 30ch;
-  margin: 0 auto;
+  margin: 0;
+  overflow: hidden;
   color: var(--color-text-secondary);
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 
 .page {
@@ -143,8 +222,6 @@ h1 {
   min-height: 640px;
   box-sizing: border-box;
   padding: 24px;
-  border-radius: 32px;
-  background: radial-gradient(120% 90% at 25% 0%, var(--stage-lit), var(--stage));
 }
 .device {
   flex: 1;
@@ -154,6 +231,10 @@ h1 {
   justify-content: center;
   width: min(100%, 480px, 56dvh);
   margin-inline: auto;
+}
+.preview {
+  --far: -55%;
+  width: 100%;
 }
 .wheel {
   position: relative;
@@ -174,7 +255,7 @@ h1 {
   flex: none;
   pointer-events: none;
 }
-.page .wheel button {
+.wheel > button {
   position: absolute;
   inset-block: 0;
   width: 50%;
@@ -187,22 +268,22 @@ h1 {
   color: var(--color-text-secondary);
   cursor: inherit;
 }
-.page .wheel button:active {
+.wheel > button:active {
   scale: none;
 }
-.wheel button:first-of-type {
+.wheel > button:first-of-type {
   left: 0;
 }
-.wheel button:last-of-type {
+.wheel > button:last-of-type {
   right: 0;
   justify-content: flex-end;
 }
 @media (hover: hover) {
-  .wheel button:hover {
+  .wheel > button:hover {
     color: var(--color-text-primary);
   }
 }
-.wheel button:focus-visible {
+.wheel > button:focus-visible {
   outline: 2px solid var(--color-accent);
 }
 .gestures {
@@ -295,6 +376,33 @@ h1 {
 .setup .room {
   margin-top: 32px;
 }
+.taken {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.taken > :nth-child(2) {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.taken [role="meter"] {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: min(9px, 1.2%);
+  height: 14px;
+}
+.taken i {
+  flex: 0 1 2.5px;
+  border-radius: 9px;
+  background: #ffffff2b;
+  transition: background 300ms;
+}
+.taken i[data-lit="true"] {
+  background: var(--color-text-primary);
+}
+.taken [data-tight="true"] i[data-lit="true"] {
+  background: #fbbf24;
+}
 .room h3 {
   margin: 0;
 }
@@ -307,6 +415,7 @@ h1 {
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 .setup header p {
   text-wrap: balance;
@@ -322,9 +431,53 @@ h1 {
   align-items: center;
   border-radius: 16px;
 }
+/* Lit once it's on. */
 .app-icon {
   display: block;
   margin-right: 8px;
+  border-radius: 50%;
+  transition:
+    filter 350ms,
+    box-shadow 500ms;
+}
+.app[data-on="false"] .app-icon {
+  filter: saturate(0) brightness(0.62);
+}
+.app[data-on="true"] .app-icon {
+  box-shadow: 0 0 22px -3px color-mix(in srgb, var(--light) 75%, #0000);
+}
+/* The thumb's front goes ahead of its back, so it stretches on the way. */
+.app .astryx-switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  background: #ffffff26;
+  transition: background 250ms;
+}
+.app .astryx-switch[data-checked="checked"] {
+  background: var(--light);
+}
+.app .astryx-switch .astryx-switch-thumb {
+  position: absolute;
+  inset: 3px 23px 3px 3px;
+  width: auto;
+  height: auto;
+  border-radius: 99px;
+  background: #fff;
+  transform: none;
+  opacity: 0.8;
+  transition:
+    left 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    right 340ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    opacity 200ms;
+}
+.app .astryx-switch .astryx-switch-thumb[data-checked="checked"] {
+  inset: 3px 3px 3px 23px;
+  opacity: 1;
+  transition:
+    left 340ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    right 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 200ms;
 }
 .app-end {
   display: flex;
@@ -508,7 +661,7 @@ h1 {
   height: 44px;
   border-radius: 11px;
   overflow: clip;
-  background: light-dark(#f0f0ef, #2a2a2d);
+  background: #2a2a2d;
   box-shadow: 0 0 0 1px var(--line);
 }
 .station-logo img {
@@ -524,23 +677,6 @@ h1 {
   font-size: 13px;
 }
 
-/* Fills the line above it. */
-.install-bar {
-  position: absolute;
-  inset: -1px 0 auto;
-  height: 2px;
-  opacity: 0;
-  transition: opacity 200ms ease-out;
-}
-.install-bar[data-shown="true"] {
-  opacity: 1;
-}
-.install-bar > div {
-  height: 100%;
-  background: var(--color-text-primary);
-  transform-origin: left;
-  transition: scale 200ms linear;
-}
 h3 {
   margin: 0 0 4px;
   font-size: 17px;
@@ -564,6 +700,29 @@ h3 {
   user-select: none;
   -webkit-user-select: none;
   
+}
+.marks {
+  position: absolute;
+  inset: -10%;
+  width: 120%;
+  height: 120%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 400ms;
+  pointer-events: none;
+}
+.marks[data-shown="true"] {
+  opacity: 1;
+}
+.marks path {
+  opacity: 0.18;
+  transition: opacity 300ms;
+}
+.marks path[data-lit="true"] {
+  opacity: 1;
 }
 .knob:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -666,8 +825,15 @@ main[data-finish="blue"] {
     position: static;
     height: auto;
     min-height: 0;
-    padding: max(32px, env(safe-area-inset-top)) 20px 12px;
-    border-radius: 0 0 32px 32px;
+    padding: 48px 20px 12px;
+  }
+  .guide {
+    display: block;
+    padding: 72px 20px;
+  }
+  .guide-knob {
+    width: 280px;
+    margin-bottom: 40px;
   }
   .device {
     width: min(100%, 400px);
@@ -721,8 +887,10 @@ main[data-finish="blue"] {
 }
 @media (prefers-reduced-motion: reduce) {
   .page button,
-  .plug * {
-    transition: none;
+  .page .astryx-switch-thumb,
+  .plug *,
+  .guide * {
+    transition: none !important;
   }
   .plug[data-is="flipped"] .plug-end {
     animation: none;

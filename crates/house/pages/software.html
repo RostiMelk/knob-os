@@ -1,11 +1,17 @@
 <title>Software</title>
 <style>
+.ring{position:relative;width:232px;aspect-ratio:1;margin:12px auto 8px;display:grid;place-content:center;text-align:center}
+.marks{position:absolute;inset:0;transition:--part .8s linear}
+@property --part{syntax:"<percentage>";inherits:true;initial-value:0%}
+.ring p{margin-top:6px;font-size:16px;color:#ffffffc9}
+main h2.version{font-size:54px;letter-spacing:-.045em;line-height:1;font-variant-numeric:tabular-nums}
+.says{max-width:34ch;margin:20px auto 0;text-align:center}
 .notes>li{padding:14px 18px}
 .main:disabled{opacity:.5}
 </style>
 <main>
-<h1>Version {version}</h1>
-<p>{about}</p>
+<div class="ring"><div class="marks" style="--part:{part}%"></div><h2 class="version" aria-label="Version {version}">{version}</h2><p>{state}</p></div>
+<p class="says" role="status">{about}</p>
 <button class="main" {newer}>Update</button>
 <h2 {any}>What’s new</h2>
 <ul class="rows notes" {any}>{notes}</ul>
@@ -13,21 +19,31 @@
 <p class="toast" role="alert" hidden>That didn’t reach the knob. Is your phone on its Wi-Fi?</p>
 </main>
 <script>
-const update = document.querySelector('.main'), toast = document.querySelector('.toast')
+const $ = (q) => document.querySelector(q), update = $('.main'), toast = $('.toast')
+const ask = (how, wait) => fetch('/software' + how, { cache: 'no-store', signal: AbortSignal.timeout(wait) })
 update.onclick = async () => {
   update.disabled = true
   const { ok } = await fetch('/software', { method: 'POST' }).catch(() => ({}))
   toast.hidden = ok
   update.disabled = ok
-  if (!ok) return
-  update.textContent = 'Updating'
-  document.querySelector('h1+p').textContent = 'The knob shows how far it is, and restarts by itself. Keep it plugged in.'
-  // Once it's back it has nothing newer to offer.
+  if (ok) follow()
+}
+/** Until it has restarted: then it has nothing newer to offer. */
+const follow = async () => {
+  update.hidden = true
+  $('.says').textContent = 'The knob restarts by itself. Keep it plugged in.'
+  let begun = false
   for (const until = Date.now() + 240e3; Date.now() < until; ) {
-    await new Promise((f) => setTimeout(f, 4000))
-    const now = await fetch('/software', { signal: AbortSignal.timeout(4000) }).then((a) => a.text(), () => '')
-    if (now.includes('class="main" hidden')) break
+    const { part, newer } = await ask('?so-far', 4000).then((a) => a.json()).catch(() => ({}))
+    if (newer === false || (begun && part === null)) break
+    if (part >= 0) {
+      begun = true
+      $('.ring p').textContent = part < 100 ? part + '%' : 'Restarting'
+      $('.marks').style.setProperty('--part', part + '%')
+    }
+    await new Promise((f) => setTimeout(f, 800))
   }
   location.reload()
 }
+if ({busy}) follow()
 </script>

@@ -2,6 +2,10 @@
 //! a round edge.
 
 use std::f32::consts::TAU;
+use std::path::Path;
+
+use gfx::font::{Drawn, pack};
+use gfx::{H, W};
 
 type Point = (f32, f32);
 
@@ -52,6 +56,50 @@ fn dial(all: &[Marks]) -> Vec<u8> {
     let level = |v: Option<&f32>| (v.copied().unwrap_or(0.0) * 15.0).round() as u32;
     let words = ink.chunks(QUARTER).flat_map(|row| row.chunks(8));
     words.flat_map(|eight| (0..8).map(|i| level(eight.get(i)) << (i * 4)).sum::<u32>().to_le_bytes()).collect()
+}
+
+/// A gray picture as large as the screen.
+fn gray(folder: &Path, name: &str) -> Vec<u8> {
+    let file = std::fs::File::open(folder.join(name).with_extension("png")).unwrap();
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().unwrap();
+    let mut px = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut px).unwrap();
+    assert_eq!((info.width, info.height, info.color_type), (W as u32, H as u32, png::ColorType::Grayscale), "{name}");
+    px
+}
+
+/// As `gfx::Sand` reads it: smooth, with the hours, and raked.
+pub fn sand(folder: &Path) -> Vec<u8> {
+    let kinds = ["sand", "sand-hours", "sand-raked"].map(|name| gray(folder, name));
+    let level = |px: &[u8], at: usize| {
+        let (x, y) = ((at % W as usize) as f32 + 0.5 - MID, (at / W as usize) as f32 + 0.5 - MID);
+        // Nobody sees the corners, and they'd take room.
+        if x.hypot(y) > MID + 1.0 { 0 } else { px[at] / 17 }
+    };
+    let row = W as usize;
+    let bytes = (0..H as usize).flat_map(|y| {
+        kinds.iter().flat_map(move |px| (y * row..(y + 1) * row).step_by(2).map(move |at| level(px, at) | level(px, at + 1) << 4))
+    });
+    bytes.collect()
+}
+
+/// The fat numerals as a font, the 12 in place of a 1, and where each goes.
+pub fn bubbles(folder: &Path) -> (Vec<u8>, String) {
+    let row = W as usize;
+    let mut places = String::from("[\n");
+    let drawn: Vec<_> = [("12", '1'), ("3", '3'), ("6", '6'), ("9", '9')].map(|(name, code)| {
+        let px = gray(folder, &format!("bubble-{name}"));
+        let ink = || px.iter().enumerate().filter(|(_, v)| **v > 8).map(|(i, _)| (i % row, i / row));
+        let (x0, x1) = (ink().map(|p| p.0).min().unwrap(), ink().map(|p| p.0).max().unwrap() + 1);
+        let (y0, y1) = (ink().map(|p| p.1).min().unwrap(), ink().map(|p| p.1).max().unwrap() + 1);
+        places += &format!("    ({:?}, {x0}, {y0}),\n", code.to_string());
+        let coverage = (y0..y1).flat_map(|y| px[y * row + x0..y * row + x1].to_vec()).collect();
+        Drawn { code, advance: ((x1 - x0) * 16) as u16, w: x1 - x0, h: y1 - y0, x: 0, y: 0, coverage }
+    }).into();
+    let line = drawn.iter().map(|d| d.h).max().unwrap();
+    (pack(line as i32, drawn), places + "]\n")
 }
 
 pub fn track() -> Vec<u8> {

@@ -24,7 +24,7 @@ pub enum Op {
     MoveqzS, MovnezS, MovltzS, MovgezS,
     // PIE, 128-bit
     Vld128ip, Vst128ip, Vldbc16, Vldbc16ip, Vldbc32ip, Ld128usarip, SrcQ,
-    Andq, Orq, ZeroQ, VmulU16, VmulS16, VaddsS16, VsubsS16, VminS16, Vzip8, Vunzip8, Vzip16,
+    Andq, Orq, ZeroQ, VmulU16, VmulS16, VaddsS16, VsubsS16, VminS16, Vzip8, Vunzip8, Vzip16, Vunzip16, Ldxq32,
 }
 
 /// Fields are named for their role, not their position in the encoding:
@@ -161,6 +161,7 @@ pub fn decode(pc: u32, w: u32) -> Insn {
             (15, 3) => i(Op::Nop, 2, 0, 0, 0, 0),
             _ => i(Op::Illegal, 2, 0, 0, 0, w as i32),
         },
+        14 | 15 => crate::pie::decode32(w).unwrap_or(ill),
         _ => ill,
     }
 }

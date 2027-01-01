@@ -1,8 +1,8 @@
 //! Lists.
 
-use gfx::{Align, Arc, Image, List, Rect, mix};
+use gfx::{Align, Arc, Image, List, Rect, Zoom, mix};
 
-use super::{Blank, FAINT, MID, Person, QUIET, SOFT, THIN, faces, floor, icon, veil};
+use super::{Blank, FAINT, MID, Person, QUIET, SOFT, faces, floor, icon, veil};
 use crate::anim::{Spring, Step, coast, lerp};
 use crate::assets::{self, ICONS_18, ICONS_26, TEXT_16, TEXT_18, THUMB};
 use crate::host::Haptic;
@@ -25,10 +25,11 @@ enum End {
     Nothing,
     Value(Str<48>),
     Strong(Str<48>),
-    Chosen(bool),
+    /// So far on its way from not to being it.
+    Chosen(f32),
     Playing(bool),
-    /// So far on its way from off to on, if there's something to switch.
-    Switch(Option<f32>, u16),
+    /// Its thumb on its way from off to on, if there's something to switch.
+    Switch(Option<Spring>, u16),
 }
 
 /// What's in one row of a list: `Row::new("Alarm").icon(BELL).value(..)`.
@@ -37,11 +38,15 @@ pub struct Row<'a> {
     name: &'a str,
     about: Option<Str<48>>,
     end: End,
+    /// How far from its place others have pushed it, in px.
+    aside: i32,
+    /// How far light has run from its end to the other, 0..=1.
+    wave: f32,
 }
 
 impl<'a> Row<'a> {
     pub fn new(name: &'a str) -> Row<'a> {
-        Row { lead: Lead::Nothing, name, about: None, end: End::Nothing }
+        Row { lead: Lead::Nothing, name, about: None, end: End::Nothing, aside: 0, wave: 1.0 }
     }
 
     pub fn icon(self, icon: &'static str) -> Row<'a> {
@@ -77,7 +82,19 @@ impl<'a> Row<'a> {
 
     /// One of several that can be on.
     pub fn chosen(self, on: bool) -> Row<'a> {
+        self.choosing(on as i32 as f32)
+    }
+
+    pub fn choosing(self, on: f32) -> Row<'a> {
         Row { end: End::Chosen(on), ..self }
+    }
+
+    pub fn aside(self, aside: i32) -> Row<'a> {
+        Row { aside, ..self }
+    }
+
+    pub fn wave(self, wave: f32) -> Row<'a> {
+        Row { wave, ..self }
     }
 
     /// Whether it's the one that's on.
@@ -85,9 +102,9 @@ impl<'a> Row<'a> {
         Row { end: End::Playing(on), ..self }
     }
 
-    /// A switch so far on its way from off to on. With nothing to switch, there's
+    /// A switch whose thumb is there, from off to on. With nothing to switch, there's
     /// still the room for one, so it lines up with the others.
-    pub fn switch(self, on: Option<f32>, color: u16) -> Row<'a> {
+    pub fn switch(self, on: Option<Spring>, color: u16) -> Row<'a> {
         Row { end: End::Switch(on, color), ..self }
     }
 }
@@ -215,6 +232,18 @@ impl Rows {
             let from = scroll / (all - self.fits as f32) * (1.0 - long);
             l.arc(bar(from, from + long), WHITE, 26);
         }
+        self.each_seen(count, |i, y, seen| {
+            let before = l.alpha;
+            l.alpha = (before as f32 * seen) as u8;
+            draw(l, i, y);
+            l.alpha = before;
+        });
+    }
+
+    /// Where the middle is of each one that's on screen, and how much of it can
+    /// be seen, of 1.
+    pub fn each_seen(&self, count: usize, mut each: impl FnMut(usize, i32, f32)) {
+        let scroll = self.scroll(count);
         let last = self.fits as f32 - 1.0;
         let more = (count as f32 - self.fits as f32 - scroll).clamp(0.0, 1.0);
         let less = scroll.min(1.0);
@@ -229,11 +258,7 @@ impl Rows {
             if seen <= 0.03 {
                 continue;
             }
-            let y = self.top + (slot * self.apart as f32) as i32;
-            let before = l.alpha;
-            l.alpha = (before as f32 * seen) as u8;
-            draw(l, i, y);
-            l.alpha = before;
+            each(i, self.top + (slot * self.apart as f32) as i32, seen);
         }
     }
 }
@@ -249,6 +274,7 @@ pub fn step(at: usize, by: i32, count: usize, s: &mut Services) -> Option<usize>
 
 /// `y` is its middle, and `lit` how much of the cursor is on it, of 1.
 fn draw_row(l: &mut List, y: i32, lit: f32, r: &Row) {
+    let y = y + r.aside;
     let tall = r.about.is_some();
     let (left, right) = (MID - WIDE / 2, MID + WIDE / 2);
     let (high, round) = match r.end {
@@ -258,6 +284,11 @@ fn draw_row(l: &mut List, y: i32, lit: f32, r: &Row) {
     };
     let least = if matches!(r.lead, Lead::Cover(_)) { 0.0 } else { 3.0 };
     veil(l, Rect::sized(left, y - high / 2, WIDE, high), round, lerp(least, 7.0, lit) as u32);
+    if r.wave < 1.0 {
+        let far = (r.wave * (2.0 - r.wave) * WIDE as f32) as i32 + 26;
+        let high = high.min(far);
+        veil(l, Rect { x0: right - far.min(WIDE), y0: y - high / 2, x1: right, y1: y + high - high / 2 }, round.min(high / 2), ((1.0 - r.wave) * 9.0) as u32);
+    }
     let ink = lerp(SOFT as f32, 32.0, lit) as u32;
     let x = left + draw_lead(l, left, y, ink, r);
     let room = draw_end(l, right, y, ink, right - x, r);
@@ -320,15 +351,18 @@ fn draw_end(l: &mut List, right: i32, y: i32, ink: u32, room: i32, r: &Row) -> i
             if let Some(on) = *on {
                 draw_switch(l, y, on, *color);
             }
-            room - 66
+            room - SWITCH_W - 18
         }
-        End::Chosen(true) => {
-            l.round(Rect::sized(right - 38, y - 13, 26, 26), 13, WHITE, 32);
-            icon(l, right - 25, y, ICONS_18, assets::CHECK, BLACK, 32);
-            room - 46
-        }
-        End::Chosen(false) => {
-            icon(l, right - 25, y, ICONS_26, assets::RING, WHITE, FAINT);
+        End::Chosen(on) => {
+            let x = right - 25;
+            if *on < 0.97 {
+                icon(l, x, y, ICONS_26, assets::RING, WHITE, FAINT);
+            }
+            let half = (on * 13.0 + 0.5) as i32;
+            if half > 1 {
+                l.round(Rect { x0: x - half, y0: y - half, x1: x + half, y1: y + half }, half, WHITE, 32);
+                l.zoomed(Zoom { size: (on * 256.0) as i32, x: x * 16, y: y * 16 }, |l| icon(l, MID, MID, ICONS_18, assets::CHECK, BLACK, 32));
+            }
             room - 46
         }
         End::Strong(v) => {
@@ -346,18 +380,27 @@ fn draw_end(l: &mut List, right: i32, y: i32, ink: u32, room: i32, r: &Row) -> i
     }
 }
 
-const SWITCH_X: i32 = MID + WIDE / 2 - 60;
+const SWITCH_W: i32 = 54;
+const SWITCH_X: i32 = MID + WIDE / 2 - 12 - SWITCH_W;
+
+pub const SWITCH_MID: i32 = SWITCH_X + SWITCH_W / 2;
 
 /// Whether that's on the switch at the end of a row.
 pub fn on_switch(x: i32) -> bool {
-    x > SWITCH_X - 14
+    x > SWITCH_X - 10
 }
 
-fn draw_switch(l: &mut List, y: i32, on: f32, color: u16) {
-    let on = on.clamp(0.0, 1.0);
-    let back = mix(THIN, color, (on * 32.0) as u32);
-    l.round(Rect::sized(SWITCH_X, y - 14, 48, 28), 14, back, lerp(8.0, 32.0, on) as u32);
-    l.round(Rect::sized(SWITCH_X + 3 + (on * 20.0) as i32, y - 11, 22, 22), 11, WHITE, lerp(20.0, 32.0, on) as u32);
+/// The faster its thumb goes, the longer it gets.
+fn draw_switch(l: &mut List, y: i32, thumb: Spring, color: u16) {
+    const SIZE: f32 = 24.0;
+    const ROOM: f32 = SWITCH_W as f32 - 6.0;
+    let on = thumb.at.clamp(0.0, 1.0);
+    let back = mix(WHITE, color, (on * 32.0) as u32);
+    l.round(Rect::sized(SWITCH_X, y - 15, SWITCH_W, 30), 15, back, lerp(6.0, 32.0, on) as u32);
+    let fast = (thumb.speed.abs() / 9.0).min(1.0);
+    let (wide, high) = (SIZE + fast * 13.0, (SIZE - fast * 4.0) as i32);
+    let x = SWITCH_X + 3 + (on * (ROOM - wide) + 0.5) as i32;
+    l.round(Rect::sized(x, y - high / 2, wide as i32, high), high / 2, WHITE, lerp(20.0, 32.0, on) as u32);
 }
 
 /// How wide the sign of a bus or a tram is.

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -100 200 200">
+  <!-- The blue one of web/src/Ring.tsx, as it is when nobody turns it. -->
+  <defs>
+    <linearGradient id="flat" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#4179f8"/><stop offset="1" stop-color="#3264ea"/></linearGradient>
+    <linearGradient id="bevel" x1=".3" y1="0" x2=".7" y2="1"><stop offset=".35" stop-color="#1b3a94"/><stop offset="1" stop-color="#a6cdff"/></linearGradient>
+    <linearGradient id="edge" x1=".3" y1="0" x2=".7" y2="1"><stop stop-color="#77777d"/><stop offset=".5" stop-color="#2a2a2e"/><stop offset="1" stop-color="#4a4a50"/></linearGradient>
+  </defs>
+  <path fill="#2f68df" d="M0 0L100.0 0.0 97.8 20.8z"/>
+  <path fill="#2a61dc" d="M0 0L97.8 20.8 91.4 40.7z"/>
+  <path fill="#265cda" d="M0 0L91.4 40.7 80.9 58.8z"/>
+  <path fill="#2459d8" d="M0 0L80.9 58.8 66.9 74.3z"/>
+  <path fill="#2358d8" d="M0 0L66.9 74.3 50.0 86.6z"/>
+  <path fill="#2459d8" d="M0 0L50.0 86.6 30.9 95.1z"/>
+  <path fill="#265cda" d="M0 0L30.9 95.1 10.5 99.5z"/>
+  <path fill="#2960dc" d="M0 0L10.5 99.5 -10.5 99.5z"/>
+  <path fill="#2e67de" d="M0 0L-10.5 99.5 -30.9 95.1z"/>
+  <path fill="#346ee1" d="M0 0L-30.9 95.1 -50.0 86.6z"/>
+  <path fill="#3a77e5" d="M0 0L-50.0 86.6 -66.9 74.3z"/>
+  <path fill="#4180e9" d="M0 0L-66.9 74.3 -80.9 58.8z"/>
+  <path fill="#498aed" d="M0 0L-80.9 58.8 -91.4 40.7z"/>
+  <path fill="#5093f1" d="M0 0L-91.4 40.7 -97.8 20.8z"/>
+  <path fill="#569cf5" d="M0 0L-97.8 20.8 -100.0 0.0z"/>
+  <path fill="#5ca4f8" d="M0 0L-100.0 0.0 -97.8 -20.8z"/>
+  <path fill="#61abfb" d="M0 0L-97.8 -20.8 -91.4 -40.7z"/>
+  <path fill="#65b0fd" d="M0 0L-91.4 -40.7 -80.9 -58.8z"/>
+  <path fill="#67b3ff" d="M0 0L-80.9 -58.8 -66.9 -74.3z"/>
+  <path fill="#68b4ff" d="M0 0L-66.9 -74.3 -50.0 -86.6z"/>
+  <path fill="#67b3ff" d="M0 0L-50.0 -86.6 -30.9 -95.1z"/>
+  <path fill="#65b0fd" d="M0 0L-30.9 -95.1 -10.5 -99.5z"/>
+  <path fill="#62acfb" d="M0 0L-10.5 -99.5 10.5 -99.5z"/>
+  <path fill="#5da5f9" d="M0 0L10.5 -99.5 30.9 -95.1z"/>
+  <path fill="#579ef6" d="M0 0L30.9 -95.1 50.0 -86.6z"/>
+  <path fill="#5195f2" d="M0 0L50.0 -86.6 66.9 -74.3z"/>
+  <path fill="#4a8cee" d="M0 0L66.9 -74.3 80.9 -58.8z"/>
+  <path fill="#4282ea" d="M0 0L80.9 -58.8 91.4 -40.7z"/>
+  <path fill="#3b79e6" d="M0 0L91.4 -40.7 97.8 -20.8z"/>
+  <path fill="#3570e2" d="M0 0L97.8 -20.8 100.0 -0.0z"/>
+  <circle r="98.2" fill="url(#flat)" stroke="#274fc0" stroke-width=".2"/>
+  <circle r="85.5" fill="#0a1430" stroke="url(#bevel)" stroke-width=".6"/>
+  <circle r="84.2" fill="#060607" stroke="url(#edge)" stroke-width=".4"/>
+</svg>

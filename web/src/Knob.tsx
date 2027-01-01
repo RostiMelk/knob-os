@@ -1,19 +1,14 @@
 import { type PointerEvent, type Ref, type RefObject, useEffect, useImperativeHandle, useRef } from "react";
 
 import { Emulator, type View } from "./emulator";
+import { watchLight } from "./light";
+import { Marks } from "./Marks";
 import { Ring, type RingHandle } from "./Ring";
+import { type Turning, useTurning } from "./turning";
 
 export type Gesture = "turn" | "tap" | "hold" | "up" | "down";
 
-export interface KnobHandle {
-  /** Turns it by whole clicks. */
-  turn(by: number): void;
-  /** Stops whatever is turning it. */
-  grab(): void;
-  /** Turns it by degrees, there and then. */
-  rotate(degrees: number): void;
-  /** Lets go of it at this many degrees per ms. It comes to rest in a click. */
-  release(speed: number): void;
+export interface KnobHandle extends Turning {
   /** A fingertip does this to it. Done when it's gone, or when someone cuts in. */
   show(gesture: Gesture): Promise<void>;
   view(): View;
@@ -42,8 +37,6 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 const WHEEL = 40;
 /** How long the drawn ring takes to get most of the way to where it was turned, in ms. */
 const CATCH_UP = 35;
-/** How long a flick takes to lose most of its speed, in ms. */
-const COAST = 160;
 
 interface Props {
   ref: Ref<KnobHandle>;
@@ -52,26 +45,24 @@ interface Props {
   stations?: Uint8Array;
   /** Something else that turns along. */
   wheel: RefObject<RingHandle | null>;
+  /** Gets the color its screen gives off, whenever that changes. */
+  lights: (color: string) => void;
+  /** How much of an installation is done. */
+  part?: number;
 }
 
-export function Knob({ ref, modules, stations, wheel }: Props) {
+export function Knob({ ref, modules, stations, wheel, lights, part }: Props) {
   const whole = useRef<HTMLDivElement>(null);
   const ring = useRef<RingHandle>(null);
   const glass = useRef<HTMLCanvasElement>(null);
   const emulator = useRef<Emulator>(null);
-  /** Degrees: where the ring is heading, and where it's drawn. */
-  const angle = useRef(0);
-  const drawn = useRef(0);
-  const frame = useRef(0);
   /** Where the finger on the ring is, in degrees. */
   const held = useRef<number>(null);
-  /** The part of a click it has turned so far. */
-  const clicks = useRef(0);
   const finger = useRef<HTMLDivElement>(null);
   const cutIn = useRef<() => void>(null);
   const touching = useRef(false);
-  const latest = useRef({ modules, stations });
-  latest.current = { modules, stations };
+  const latest = useRef({ modules, stations, lights });
+  latest.current = { modules, stations, lights };
 
   useEffect(() => {
     let gone = false;
@@ -97,89 +88,34 @@ export function Knob({ ref, modules, stations, wheel }: Props) {
     };
   }, []);
 
+  useEffect(() => {
+    if (glass.current) return watchLight(glass.current, (color) => latest.current.lights(color));
+  }, []);
+
   useEffect(() => emulator.current?.install(modules), [modules]);
   useEffect(() => {
     if (stations) emulator.current?.stations(stations);
   }, [stations]);
 
-  const draw = (degrees: number) => {
-    drawn.current = degrees;
-    ring.current?.face(degrees);
-    wheel.current?.face(degrees);
-  };
-
-  useEffect(() => {
-    draw(angle.current);
-    return () => cancelAnimationFrame(frame.current);
-  }, []);
-
-  /**
-   * The screen answers at once, but the ring glides: its facets are alike, so
-   * a jump of one click would look like a small step backwards.
-   */
-  const glide = () => {
-    cancelAnimationFrame(frame.current);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return draw(angle.current);
-    let last = performance.now();
-    const step = (now: number) => {
-      const left = (angle.current - drawn.current) * Math.exp(-Math.max(0, now - last) / CATCH_UP);
-      last = now;
-      if (Math.abs(left) < 0.1) return draw(angle.current);
-      draw(angle.current - left);
-      frame.current = requestAnimationFrame(step);
-    };
-    frame.current = requestAnimationFrame(step);
-  };
+  const turning = useTurning({
+    detent: DETENT,
+    catchUp: CATCH_UP,
+    draw: (degrees) => {
+      ring.current?.face(degrees);
+      wheel.current?.face(degrees);
+    },
+    click: (by) => emulator.current?.turn(by),
+  });
+  const { rotate, release } = turning;
 
   const turn = (by: number) => {
     if (by === 0) return;
     cutIn.current?.();
-    emulator.current?.turn(by);
-    angle.current = (Math.round(angle.current / DETENT) + by) * DETENT;
-    glide();
+    turning.turn(by);
   };
-
-  const stop = () => {
-    cancelAnimationFrame(frame.current);
-    angle.current = drawn.current;
-  };
-
   const grab = () => {
     cutIn.current?.();
-    stop();
-    clicks.current = 0;
-  };
-
-  const rotate = (degrees: number) => {
-    angle.current += degrees;
-    draw(angle.current);
-    clicks.current += degrees / DETENT;
-    const by = Math.trunc(clicks.current);
-    clicks.current -= by;
-    if (by) emulator.current?.turn(by);
-  };
-
-  const settle = () => {
-    const by = Math.round(clicks.current);
-    clicks.current = 0;
-    if (by) emulator.current?.turn(by);
-    angle.current = Math.round(angle.current / DETENT) * DETENT;
-    glide();
-  };
-
-  const release = (speed: number) => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return settle();
-    let last = performance.now();
-    let v = Math.max(-1, Math.min(1, speed));
-    const step = (now: number) => {
-      if (Math.abs(v) < 0.04) return settle();
-      const dt = Math.max(0, now - last);
-      last = now;
-      rotate(v * dt);
-      v *= Math.exp(-dt / COAST);
-      frame.current = requestAnimationFrame(step);
-    };
-    frame.current = requestAnimationFrame(step);
+    turning.grab();
   };
 
   const show = (gesture: Gesture) =>
@@ -205,7 +141,7 @@ export function Knob({ ref, modules, stations, wheel }: Props) {
         }
         tip.style.opacity = "0";
         cutIn.current = null;
-        if (!onGlass) settle();
+        if (!onGlass) release(0);
         done();
       };
       const step = (now: number) => {
@@ -317,6 +253,7 @@ export function Knob({ ref, modules, stations, wheel }: Props) {
       }}
     >
       <Ring ref={ring} />
+      <Marks part={part} />
       <div
         className="knob-grip"
         onPointerDown={(e) => {

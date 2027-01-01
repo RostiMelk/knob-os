@@ -3,7 +3,7 @@
 use gfx::{Align, Image, List, Rect, W};
 
 use super::{FAINT, LINE_Y, MID, QUIET, REACH, TILE_Y, TITLE_Y, caption, flicked, floor, icon, line};
-use crate::anim::{Spring, Step, coast, lerp};
+use crate::anim::{Spring, Step, coast, lerp, smooth};
 use crate::assets::{self, ICONS_26, ICONS_38, TEXT_16, THUMB, TILE, TITLE_28};
 use crate::host::Cover;
 use crate::text::{Str, fit};
@@ -234,7 +234,7 @@ impl Waits {
         let over = now.wrapping_sub(self.since) > Waits::HOPE_MS;
         let part = (now % Waits::BREATH_MS) as f32 / Waits::BREATH_MS as f32;
         let up = 1.0 - (part * 2.0 - 1.0).abs();
-        let up = if over || by.calm { 0.0 } else { up * up * (3.0 - 2.0 * up) };
+        let up = if over || by.calm { 0.0 } else { smooth(up) };
         let was = self.blank;
         self.blank = Blank { glow: lerp(4.0, 9.0, up) as u8, over };
         self.blank != was
@@ -313,7 +313,7 @@ pub fn play_badge(l: &mut List) {
 }
 
 /// Pictures give a little under the finger.
-fn pressed(size: f32, press: f32) -> f32 {
-    // Whole pixels, or every step of it would redraw the picture.
-    (size - size * 0.04 * press) as i32 as f32
+pub fn pressed(size: f32, press: f32) -> f32 {
+    // Steps finer than that would redraw the picture for nothing.
+    ((size - size * 0.04 * press) * 4.0) as i32 as f32 / 4.0
 }

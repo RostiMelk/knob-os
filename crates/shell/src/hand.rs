@@ -6,7 +6,7 @@ use crate::services::{Place, Rings};
 use crate::sheet::Page;
 use crate::stage::{self, Button};
 use crate::touch::{Swipe, Touch};
-use crate::{Input, Shell};
+use crate::{Input, Shell, View};
 
 /// How long after stopping the alarm a tap still belongs to that.
 const DEAF_MS: u32 = 500;
@@ -31,6 +31,8 @@ pub(crate) enum Grip {
     Home,
     /// Held long enough for the assistant.
     Held,
+    /// Held on something the app in front has for that.
+    Kept,
     /// Has an app picked up in the launcher.
     Carry,
 }
@@ -55,7 +57,7 @@ impl Shell {
         self.used_at = self.now;
         self.met = true;
         // Another tap at the alarm, probably.
-        let late = self.stopped_at.is_some_and(|t| self.now.wrapping_sub(t) < DEAF_MS);
+        let late = self.just_stopped() || self.answered();
         if self.setup.is_on() && !self.services.ring.is_some() {
             if late && matches!(i, Input::Down { .. }) {
                 return;
@@ -67,6 +69,7 @@ impl Shell {
         match i {
             Input::Turn(by) => self.turn(by),
             Input::Down { x, y } => {
+                self.services.finger = (x, y);
                 self.hand = Some(Hand {
                     touch: Touch::new(x, y, self.now),
                     grip: Grip::Undecided,
@@ -83,8 +86,17 @@ impl Shell {
         self.travel();
     }
 
+    fn just_stopped(&self) -> bool {
+        self.stopped_at.is_some_and(|t| self.now.wrapping_sub(t) < DEAF_MS)
+    }
+
+    /// It shows what they answered.
+    fn answered(&self) -> bool {
+        self.services.ring.is_none() && self.ringing.drawer.is_open()
+    }
+
     fn turn(&mut self, by: i32) {
-        if self.services.ring.is_some() {
+        if self.ringing.drawer.is_open() {
             return;
         }
         if self.launcher.is_open() {
@@ -97,7 +109,7 @@ impl Shell {
         } else if self.timer.drawer.is_open() && let Some(timer) = self.timer_app() {
             self.apps.get(timer).turn(by, &mut self.services);
         } else if self.idle.is_on() {
-            if self.idle.turn(by, self.now) {
+            if self.idle.turn(by, self.now, &mut self.services) {
                 // While something plays, it's the volume they're after.
                 match self.playing() {
                     Some(app) => self.open(app),
@@ -117,7 +129,7 @@ impl Shell {
         let bare = self.launcher.is_gone() && !self.idle.is_on() && self.sheet.page().is_none() && !self.timer.drawer.is_open();
         if hand.grip == Grip::Undecided && !hand.touch.still {
             let sideways = dx.abs() > dy.abs();
-            hand.grip = if self.services.ring.is_some() {
+            hand.grip = if self.services.ring.is_some() || hand.late {
                 Grip::Loose
             } else if self.launcher.carries() {
                 Grip::Carry
@@ -176,7 +188,7 @@ impl Shell {
 
     /// The finger has been there for long enough to mean something else.
     pub(crate) fn held(&mut self) {
-        if let Some(hand) = &mut self.hand
+        if let Some(mut hand) = self.hand
             && hand.grip == Grip::Undecided
             && hand.touch.held(self.now)
             && !self.services.ring.is_some()
@@ -184,16 +196,22 @@ impl Shell {
         {
             if self.launcher.is_open() {
                 hand.grip = Grip::Carry;
+                hand.from = hand.touch.at;
+                self.hand = Some(hand);
                 self.press.to = 0.0;
-                let (x, y) = hand.touch.at;
-                hand.from = (x, y);
+                let (x, y) = hand.from;
                 self.launcher.pick_up(x, y, &mut self.services);
+            } else if self.view() == View::App && !hand.late && self.apps.get(self.front).keeps(hand.from.0, hand.from.1, &self.services) {
+                hand.grip = Grip::Kept;
+                self.hand = Some(hand);
             } else if let Some(app) = self.services.modules.acting_as(Role::Assistant)
                 && self.front != app
             {
                 hand.grip = Grip::Held;
+                self.hand = Some(hand);
                 self.press.to = 0.0;
                 self.services.act(Haptic::Bump);
+                self.ringing.close();
                 self.open(app);
             }
         }
@@ -209,9 +227,13 @@ impl Shell {
                 self.stopped_at = Some(self.now);
                 self.answer(stage::on_button(x, y, &stage::ANSWERS));
             }
-            Grip::Undecided if late => {}
+            Grip::Undecided if late => {
+                if self.answered() && !self.just_stopped() {
+                    self.ringing.close();
+                }
+            }
             Grip::Undecided => self.tap(x, y),
-            Grip::Loose if self.services.ring.is_some() || self.idle.is_on() => {}
+            Grip::Loose if late || self.services.ring.is_some() || self.idle.is_on() => {}
             Grip::Loose => {
                 let Some(swipe) = touch.swipe(self.now) else { return };
                 if self.sheet.page().is_some() || self.timer.drawer.is_open() {
@@ -223,7 +245,7 @@ impl Shell {
                     self.apps.get(self.front).swipe(swipe, &mut self.services);
                 }
             }
-            Grip::Held => {}
+            Grip::Held | Grip::Kept => {}
             // Only just picked up, it waits for a turn or a finger.
             Grip::Carry if touch.still && !turned => self.launcher.leave(),
             _ => {
@@ -236,8 +258,12 @@ impl Shell {
     /// Someone tapped what rings. Whoever's still asleep doesn't aim: next to the
     /// buttons an alarm only snoozes, while a timer is done.
     fn answer(&mut self, button: Option<Button>) {
-        let wakes = self.services.is_loud() && self.rang == Rings::Alarm;
-        let snoozes = if wakes { button != Some(stage::RIGHT) } else { self.services.is_loud() && button == Some(stage::LEFT) };
+        let loud = self.services.is_loud();
+        let wakes = loud && self.ringing.what == Rings::Alarm;
+        let snoozes = if wakes { button != Some(stage::RIGHT) } else { loud && button == Some(stage::LEFT) };
+        if loud {
+            self.ringing.answered(snoozes);
+        }
         if !snoozes {
             return self.services.hush();
         }

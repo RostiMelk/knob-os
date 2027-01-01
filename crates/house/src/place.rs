@@ -3,14 +3,17 @@
 //! A phone says so: it knows its own time zone, which is named after a city, and
 //! on `/place` someone can choose another town. That page looks it up by itself.
 
+use alloc::format;
 use alloc::string::{String, ToString};
 use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
+use shell::of_sky;
 
 use crate::form::field;
+use crate::link::how_it_is_set;
 use crate::memory::{pack, unpack};
 use crate::pages::{Reply, Request, html, searching};
 use crate::zone::{self, Zone};
@@ -61,7 +64,8 @@ impl Place {
 
 /// Where phones say it.
 pub struct Town {
-    name: Mutex<CriticalSectionRawMutex, RefCell<String>>,
+    /// Its name, and its zone.
+    at: Mutex<CriticalSectionRawMutex, RefCell<[String; 2]>>,
     moved: Signal<CriticalSectionRawMutex, Place>,
     /// What the weather is going to be like there.
     ahead: Mutex<CriticalSectionRawMutex, RefCell<String>>,
@@ -75,16 +79,16 @@ impl Default for Town {
 
 impl Town {
     pub const fn new() -> Town {
-        Town { name: Mutex::new(RefCell::new(String::new())), moved: Signal::new(), ahead: Mutex::new(RefCell::new(String::new())) }
+        Town { at: Mutex::new(RefCell::new([const { String::new() }; 2])), moved: Signal::new(), ahead: Mutex::new(RefCell::new(String::new())) }
     }
 
     /// What the page says it is now.
-    pub fn show(&self, name: &str) {
-        self.name.lock(|n| *n.borrow_mut() = name.into());
+    pub fn show(&self, place: &Place) {
+        self.at.lock(|at| *at.borrow_mut() = [place.name.clone(), place.zone.clone()]);
     }
 
     pub fn name(&self) -> String {
-        self.name.lock(|n| n.borrow().clone())
+        self.at.lock(|at| at.borrow()[0].clone())
     }
 
     pub fn expect(&self, ahead: String) {
@@ -102,14 +106,16 @@ impl Town {
     pub fn answer(&self, ask: &Request) -> Reply {
         match ask.method {
             "GET" => {
-                let name = html(&self.name());
-                Reply::Page(searching(&include_str!("../pages/place.html").replace("{name}", &name)))
+                let [name, zone] = self.at.lock(|at| at.borrow().clone());
+                let sky = how_it_is_set().weather.map_or(String::new(), |w| format!("{}, {}°", of_sky(w.sky, w.night).1, w.degrees));
+                let page = include_str!("../pages/place.html").replace("{zone}", &zone).replace("{sky}", &sky).replace("{name}", &html(&name));
+                Reply::Page(searching(&page))
             }
             "POST" => {
                 let get = |name| field(ask.body, name).unwrap_or_default();
                 match Place::new(&get("name"), get("zone"), &get("north"), &get("east")) {
                     Some(place) => {
-                        self.show(&place.name);
+                        self.show(&place);
                         self.moved.signal(place);
                         Reply::See(PAGE.into())
                     }

@@ -4,16 +4,14 @@
 //! One face leaves upward and the next rises from below, top to bottom like a
 //! wave, so that no place on the screen ever shows two of them.
 
-use gfx::{Align, H, List, W};
+use gfx::{H, List};
 
 use crate::anim::{Spring, Step};
-use crate::assets::{self, DEGREES, SKY_26, TEXT_16, TEXT_22};
 use crate::faces::{self, Hours, Palette, colors};
-use crate::host::{Sky, Watch, Weather};
+use crate::ground::Ground;
 use crate::services::Services;
-use crate::stage::{self, PLAIN};
-use crate::text::Str;
-use crate::{BLACK, WHITE};
+use crate::stage::PLAIN;
+use crate::weather::Outlook;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Face {
@@ -46,8 +44,6 @@ const CHANGE_MS: u32 = (AFTER_APP_MS + ENTER_WAVE_MS + ENTER_MS) as u32;
 const WAKE_DETENTS: i32 = 2;
 const WAKE_MS: u32 = 1500;
 
-const MID: i32 = W / 2;
-
 pub struct Idle {
     face: Face,
     /// The one leaving.
@@ -64,8 +60,7 @@ pub struct Idle {
     turned: (i32, u32),
     /// What the hands point at, in ms since midnight.
     time: u32,
-    /// How long the sky has been moving.
-    sky: u32,
+    outlook: Outlook,
 }
 
 impl Idle {
@@ -80,7 +75,7 @@ impl Idle {
             hours: Hours::new(),
             turned: (0, 0),
             time: 0,
-            sky: 0,
+            outlook: Outlook::new(),
         }
     }
 
@@ -106,6 +101,9 @@ impl Idle {
         self.face = to;
         self.side = side;
         self.hours = Hours::new();
+        if to == Face::Weather {
+            self.outlook = Outlook::new();
+        }
     }
 
     /// Someone wants to see it now. It comes in as something else leaves.
@@ -114,7 +112,7 @@ impl Idle {
         self.vanish();
         self.face = if s.timer.running { Face::Timer } else { Face::Clock };
         (self.left, self.since, self.side, self.time) = (0.0, 0, 0, time);
-        let now = colors(s.preferences.watch, (time / 60_000) as u16, s.weather.and_then(|w| w.sun));
+        let now = colors(s.preferences.watch, (time / 60_000) as u16, s.weather.as_ref().and_then(|w| w.sun));
         (self.palette.0, self.palette.1) = (now, now);
         self.hours = Hours::new();
     }
@@ -137,8 +135,13 @@ impl Idle {
         }
     }
 
-    /// The knob turned. Says whether that was meant to wake it.
-    pub fn turn(&mut self, by: i32, now: u32) -> bool {
+    /// The knob turned. Says whether that was meant to wake it. The weather has
+    /// hours to go through instead.
+    pub fn turn(&mut self, by: i32, now: u32, s: &mut Services) -> bool {
+        if self.face == Face::Weather {
+            self.outlook.turn(by, self.time, s);
+            return false;
+        }
         if now.wrapping_sub(self.turned.1) > WAKE_MS {
             self.turned = (0, now);
         }
@@ -167,12 +170,12 @@ impl Idle {
             let next = match self.face {
                 _ if s.timer.running => Face::Timer,
                 Face::Clock if self.since > CLOCK_MS && s.weather.is_some() => Face::Weather,
-                Face::Weather if self.since <= WEATHER_MS && s.weather.is_some() => Face::Weather,
+                Face::Weather if (self.since <= WEATHER_MS || self.outlook.is_read()) && s.weather.is_some() => Face::Weather,
                 _ => Face::Clock,
             };
             self.go(next, 0);
         }
-        let now = colors(s.preferences.watch, (time / 60_000) as u16, s.weather.and_then(|w| w.sun));
+        let now = colors(s.preferences.watch, (time / 60_000) as u16, s.weather.as_ref().and_then(|w| w.sun));
         let (to, from, share) = &mut self.palette;
         if *to != now {
             *from = *to;
@@ -185,12 +188,11 @@ impl Idle {
         if self.face == Face::Clock && self.since > ENTER_DELAY_MS as u32 {
             busy |= self.hours.step(by, self.time);
         }
-        let drifts = self.face == Face::Weather && !by.calm && s.weather.is_some_and(|w| w.look.is_some());
-        if drifts && !covered {
-            self.sky = self.sky.wrapping_add(by.ms);
+        if self.face == Face::Weather && let Some(w) = &s.weather {
+            busy |= self.outlook.tick(by, w, self.time, self.since, covered);
         }
-        // The hands sweep.
-        busy | ((self.face == Face::Clock || drifts) && !covered)
+        let sweeps = self.face == Face::Clock && s.preferences.watch.sweeps();
+        busy | (sweeps && !covered)
     }
 
     /// How much of a face there is to see at a height on the screen, 0..=1, and
@@ -218,14 +220,14 @@ impl Idle {
         self.seen(Face::App, H / 2)
     }
 
-    /// The color behind it, unless that's the app's.
-    pub fn ground(&self, s: &Services) -> Option<u16> {
-        match self.face {
-            Face::App => None,
-            Face::Clock => Some(self.palette.0.sky),
-            Face::Weather => Some(s.weather.map_or(PLAIN, |_| s.shade)),
-            Face::Timer => Some(PLAIN),
-        }
+    /// What's behind it, unless that's the app's.
+    pub fn ground(&self, s: &Services) -> Option<Ground> {
+        Some(match self.face {
+            Face::App => return None,
+            Face::Clock => Ground::Plain(self.palette.0.sky),
+            Face::Weather => s.weather.as_ref().map_or(Ground::Plain(PLAIN), |w| self.outlook.ground(w, self.time)),
+            Face::Timer => Ground::Plain(PLAIN),
+        })
     }
 
     /// `seen` of it shows. `timer` draws that.
@@ -233,7 +235,7 @@ impl Idle {
         let was = if self.since < CHANGE_MS { self.was } else { Face::App };
         // What fills the screen goes under what leaves, as there's no seeing
         // through it.
-        let fills = self.face == Face::Weather || self.face == Face::Clock && matches!(s.preferences.watch, Watch::Sunburst | Watch::Photo);
+        let fills = self.face == Face::Clock && s.preferences.watch.fills();
         let faces = if fills { [self.face, was] } else { [was, self.face] };
         for face in faces {
             let at = |l: &mut List, y: i32| {
@@ -249,7 +251,7 @@ impl Idle {
                 }
                 Face::Weather => {
                     if let Some(w) = &s.weather {
-                        draw_weather(l, w, self.time, self.sky, at);
+                        self.outlook.draw(l, w, self.time, self.since, at);
                     }
                 }
                 Face::Timer => {
@@ -260,91 +262,5 @@ impl Idle {
         }
         l.alpha = 32;
         l.offset = (0, 0);
-    }
-}
-
-fn draw_weather(l: &mut List, w: &Weather, time: u32, sky: u32, at: impl Fn(&mut List, i32)) {
-    if let Some(look) = w.look {
-        at(l, MID);
-        l.offset = (0, 0);
-        // Clouds take their time. What falls doesn't.
-        let falls = look.falls.rain > 0 || look.falls.snow > 0;
-        l.sky(gfx::sky::Sky { look, t: if falls { sky } else { sky / 33 * 33 } }, 32);
-    }
-    let minute = (time / 60_000) as u16;
-    let mut text = Str::<24>::new();
-    text.hours(minute);
-    at(l, 50);
-    stage::line(l, 50, TEXT_22, text.as_str(), WHITE, 32);
-
-    // Only the digits are centered. The minus and the degree sign hang off
-    // either side, so that the number stays put as they come and go.
-    text.clear();
-    text.number(w.degrees.unsigned_abs() as u32);
-    let (first, last) = (text.as_str().chars().next().unwrap_or('0'), text.as_str().chars().last().unwrap_or('0'));
-    let wide = DEGREES.measure(text.as_str());
-    let left = DEGREES.ink(first).x0;
-    let right = wide - DEGREES.measure(text.as_str().get(text.as_str().len() - 1..).unwrap_or("")) + DEGREES.ink(last).x1;
-    let digit = DEGREES.ink('0');
-    let (x, y) = (MID - (left + right) / 2, 130 - (digit.y0 + digit.y1) / 2);
-    text.push("°");
-    at(l, 130);
-    // It's glass: some of the sky comes through, and it throws a soft shadow.
-    for (dy, color, alpha) in [(3, BLACK, 6), (0, WHITE, 29)] {
-        l.text_at(x, y + dy, Align::Left, DEGREES, text.as_str(), color, alpha);
-        if w.degrees < 0 {
-            let minus = DEGREES.ink('-');
-            l.text_at(MID - (right - left) / 2 - 7 - minus.x1, y + dy, Align::Left, DEGREES, "-", color, alpha);
-        }
-    }
-
-    let (icon, words) = look(w.sky, w.night);
-    let wide = TEXT_22.measure(words) + 34;
-    at(l, 206);
-    l.text_at(MID - wide / 2, 206 - 13, Align::Left, SKY_26, icon, WHITE, 32);
-    l.text_at(MID - wide / 2 + 34, 206 - TEXT_22.line_height() / 2, Align::Left, TEXT_22, words, WHITE, 32);
-
-    text.clear();
-    text.push("H:");
-    text.signed(w.high as i32);
-    text.push("°  L:");
-    text.signed(w.low as i32);
-    text.push("°");
-    at(l, 232);
-    stage::line(l, 232, TEXT_16, text.as_str(), WHITE, 32);
-
-    let mut fact = |x: i32, icon: &str, value: &str| {
-        at(l, 278);
-        stage::icon(l, x, 266, SKY_26, icon, WHITE, 32);
-        l.text_at(x, 293 - TEXT_16.line_height() / 2, Align::Center, TEXT_16, value, WHITE, 32);
-    };
-    if let Some((rise, set)) = w.sun {
-        // Whichever comes next.
-        let rises = !(rise..set).contains(&minute);
-        text.clear();
-        text.hours(if rises { rise } else { set });
-        fact(MID - 76, if rises { assets::SUNRISE } else { assets::SUNSET }, text.as_str());
-    }
-    text.clear();
-    text.number(w.wind as u32);
-    text.push(" m/s");
-    fact(if w.sun.is_some() { MID } else { MID - 44 }, assets::WIND, text.as_str());
-    fact(if w.sun.is_some() { MID + 76 } else { MID + 44 }, assets::DROPLETS, Str::<8>::percent(w.damp).as_str());
-}
-
-fn look(sky: Sky, night: bool) -> (&'static str, &'static str) {
-    match sky {
-        Sky::Clear => (if night { assets::MOON } else { assets::SUN }, if night { "Clear" } else { "Sunny" }),
-        Sky::Fair => (if night { assets::CLOUD_MOON } else { assets::CLOUD_SUN }, "Mostly clear"),
-        Sky::Partly => (if night { assets::CLOUD_MOON } else { assets::CLOUD_SUN }, "Partly cloudy"),
-        Sky::Cloudy => (assets::CLOUD, "Cloudy"),
-        Sky::Fog => (assets::FOG, "Fog"),
-        Sky::Drizzle => (assets::DRIZZLE, "Light rain"),
-        Sky::Rain => (assets::RAIN, "Rain"),
-        Sky::Showers => (assets::RAIN, "Showers"),
-        Sky::Thunder => (assets::LIGHTNING, "Thunder"),
-        Sky::Snow => (assets::SNOW, "Snow"),
-        Sky::SnowShowers => (assets::SNOW, "Snow showers"),
-        Sky::Sleet => (assets::SNOW, "Sleet"),
     }
 }

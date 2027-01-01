@@ -3,7 +3,7 @@
 
 use crate::kernels::{blend_pixels, mix};
 use crate::list::Image;
-use crate::shape::squircle::{self, Source};
+use crate::shape::squircle;
 use crate::tile::Target;
 use crate::{Rect, W};
 
@@ -92,7 +92,7 @@ pub fn draw(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, photo: &Pho
     };
     if size != WHOLE {
         let image = if size <= W * 9 { photo.half } else { photo.full };
-        return squircle::scaled(t, area, cx, cy, size, &Source::Image(image.round()), front, a);
+        return squircle::scaled(t, area, cx, cy, size, &image.round(), front, a);
     }
     for y in area.y0..area.y1 {
         let src = &photo.full.px[(y * W + area.x0) as usize..][..area.w() as usize];

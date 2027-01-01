@@ -16,13 +16,17 @@ interface Props {
   done: (installed: Installed) => void;
   /** Asks for the settings of an app, then goes on. */
   ask: (app: AppManifest, then: (answers: Answers) => void) => void;
+  /** Gets how much of it is done while it installs. */
+  shows: (part?: number) => void;
 }
 
-export function Install({ config, installed, packed, done, ask }: Props) {
+export function Install({ config, installed, packed, done, ask, shows }: Props) {
   const [plugged, setPlugged] = useState<Plugged>();
   const [state, setState] = useState<State>({ is: "ready" });
 
   useEffect(() => watch(setPlugged), []);
+  const part = state.is === "busy" ? state.part : undefined;
+  useEffect(() => shows(part), [part]);
 
   const apps = optional.filter((a) => config.apps.includes(a.id) && !a.pretends);
   const left = optional.filter((a) => config.apps.includes(a.id) && a.pretends).map((a) => a.name);
@@ -53,7 +57,7 @@ export function Install({ config, installed, packed, done, ask }: Props) {
   };
 
   // It restarts at the end, and is gone for a moment.
-  const busy = state.is === "busy";
+  const busy = part !== undefined;
   const ready = plugged && !plugged.flipped ? plugged.port : undefined;
   const [title, text] = words(state, plugged, left, installed ? `Last installed ${WHEN.format(installed.at)}.${news(config, installed)}` : undefined);
   return (
@@ -66,15 +70,12 @@ export function Install({ config, installed, packed, done, ask }: Props) {
         </div>
         <Button
           className="install-button"
-          label={busy ? `${Math.floor(state.part * 100)}%` : !ready ? "Connect" : state.is === "done" ? "Install again" : "Install"}
+          label={busy ? `${Math.floor(part * 100)}%` : !ready ? "Connect" : state.is === "done" ? "Install again" : "Install"}
           size="lg"
           variant={state.is === "done" ? "secondary" : "primary"}
           isDisabled={!supported || busy}
           onClick={() => void (ready ? start(ready, config.settings) : connect())}
         />
-        <div className="install-bar" data-shown={busy} aria-hidden>
-          <div style={{ scale: `${busy ? state.part : 0} 1` }} />
-        </div>
       </div>
     </footer>
   );

@@ -184,6 +184,12 @@ impl Cpu {
         out
     }
 
+    /// Cycles for every four bytes of code that ran.
+    pub fn profile_places(&self) -> impl Iterator<Item = (u32, u64)> {
+        let sides = self.profile.iter().flat_map(|p| [(IRAM, &p[0]), (IROM, &p[1])]);
+        sides.flat_map(|(base, counts)| (0..).step_by(4).zip(counts).filter(|(_, c)| **c > 0).map(move |(at, c)| (base + at, *c)))
+    }
+
     #[inline]
     fn locate(&self, addr: u32, len: usize) -> Option<(usize, usize)> {
         self.regions.iter().enumerate().find_map(|(i, r)| {
@@ -354,8 +360,8 @@ impl Cpu {
 
     #[inline(always)]
     fn step(&mut self, pc: u32) -> Result<u32, Fault> {
-        let i = self.fetch(pc)?;
         let before = self.cycles;
+        let i = self.fetch(pc)?;
         let mut next = pc + i.len as u32;
         let to = i.imm as u32;
         let t = self.timing;
@@ -825,6 +831,14 @@ impl Cpu {
             Op::Vzip8 => pair!(pie::zip8),
             Op::Vunzip8 => pair!(pie::unzip8),
             Op::Vzip16 => pair!(pie::zip16),
+            Op::Vunzip16 => pair!(pie::unzip16),
+            Op::Ldxq32 => {
+                let (base, index, rest) = (self.a(i.s), self.v(i.t), self.v(i.r));
+                let p = base.wrapping_add(pie::lanes16(index)[to as usize >> 2] as u32 * 4);
+                let v = u32::from_le_bytes(self.read(pc, p & !3)?);
+                let at = (to & 3) * 32;
+                self.set_q(i.r, rest & !(0xffff_ffff << at) | (v as u128) << at, t.load_use);
+            }
         }
 
         self.cycles += 1;

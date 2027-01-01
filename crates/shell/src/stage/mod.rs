@@ -16,6 +16,7 @@
 mod buttons;
 mod code;
 mod dial;
+pub mod live;
 mod numbers;
 mod rows;
 mod tiles;
@@ -27,8 +28,9 @@ pub use numbers::*;
 pub use rows::*;
 pub use tiles::*;
 
-use gfx::{Align, Arc, List, Rect, W, rgb};
+use gfx::{Align, Bow, List, Rect, W, rgb};
 
+use crate::anim::lerp;
 use crate::assets::{self, ICONS_18, TEXT_16, TEXT_22, TILE, TITLE_28};
 use crate::host::{Source, State};
 use crate::services::{Playback, Services};
@@ -48,7 +50,7 @@ pub const BAR_IN_TICKS_R: i32 = 128;
 /// Outside of the glass, for an app that needs all of it.
 pub const NO_BAR: i32 = 400;
 pub const CLOCK_Y: i32 = 172;
-const MID: i32 = W / 2;
+pub const MID: i32 = W / 2;
 pub const SHEET_RADIUS: i32 = 36;
 
 // Colors with a meaning. Everything else is white over the backdrop.
@@ -91,8 +93,8 @@ pub fn icon(l: &mut List, x: i32, y: i32, font: gfx::Font, icon: &str, color: u1
 
 /// What the tile above it is.
 pub fn caption(l: &mut List, title: &str, about: &str) {
-    line(l, TITLE_Y, TITLE_28, fit(&TITLE_28, title, 280).as_str(), WHITE, 32);
-    line(l, LINE_Y, TEXT_16, fit(&TEXT_16, about, 250).as_str(), WHITE, QUIET);
+    line(l, TITLE_Y, TITLE_28, fit(&TITLE_28, title, 256).as_str(), WHITE, 32);
+    line(l, LINE_Y, TEXT_16, fit(&TEXT_16, about, 236).as_str(), WHITE, QUIET);
 }
 
 /// What's left on the timer, under what an app shows. Says whether there is one.
@@ -159,15 +161,18 @@ pub fn battery(left: u8) -> &'static str {
     }
 }
 
-/// At the bottom of every app: swipe up from here for the others.
-/// It follows the glass, `r` px from the middle.
-pub fn bar(l: &mut List, r: i32, shown: f32) {
-    const LONG: i32 = 60;
-    let alpha = (shown * 12.0) as u32;
+/// At the bottom of every app: swipe up from here for the others. It follows the
+/// glass, `r` px from the middle, until a finger has `pulled` it up, 1 as far
+/// as it goes.
+pub fn bar(l: &mut List, r: i32, shown: f32, pulled: f32) {
+    const HALF: f32 = 30.0;
+    let alpha = (shown * lerp(12.0, 30.0, pulled.clamp(0.0, 1.0))) as u32;
     if alpha > 0 {
-        let sweep = LONG * 10430 / r;
-        let arc = Arc { outer: r * 16 + 40, inner: r * 16 - 40, start: (32768 - sweep / 2) as u16, sweep: sweep as u32 };
-        l.arc(arc, WHITE, alpha);
+        let half = lerp(HALF, HALF * 0.85, pulled);
+        let falls = half * half / (2 * r) as f32;
+        let fine = |v: f32| (v * 16.0) as i32;
+        let bow = Bow { at: (MID * 16, fine((MID + r) as f32 - falls)), half: fine(half), rise: fine(lerp(-falls, 8.0, pulled)), width: fine(lerp(5.0, 6.5, pulled)) };
+        l.bow(bow, WHITE, alpha);
     }
 }
 

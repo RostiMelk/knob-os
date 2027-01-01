@@ -2,9 +2,7 @@
 //! other. The host carries out each `Action`, and says how things are with an
 //! `Event`.
 
-use gfx::sky::Look;
 use gfx::{Code, Image};
-pub use sky::Sky;
 
 use crate::alarms::{MOST_ALARMS, Set};
 use crate::app::{Lineup, Module};
@@ -452,6 +450,33 @@ pub const RING_MS: u32 = 120_000;
 
 pub const USUAL_DAY: (u16, u16) = (6 * 60, 21 * 60);
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sky {
+    Clear,
+    Fair,
+    Partly,
+    Cloudy,
+    Fog,
+    Drizzle,
+    Rain,
+    Showers,
+    Thunder,
+    Snow,
+    SnowShowers,
+    Sleet,
+}
+
+/// How many hours a forecast is for.
+pub const HOURS: usize = 24;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Hour {
+    pub sky: Sky,
+    pub degrees: i8,
+    /// What falls during it, in 1/10 mm.
+    pub rain: u8,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Weather {
     pub sky: Sky,
@@ -463,11 +488,14 @@ pub struct Weather {
     pub wind: u8,
     /// Percent.
     pub damp: u8,
+    /// What falls in the next six hours, in 1/10 mm.
+    pub rain: u8,
     /// When it rises and sets, in minutes since midnight. Not every day has
     /// both; then it's `USUAL_DAY`.
     pub sun: Option<(u16, u16)>,
-    /// Without one it's a plain color.
-    pub look: Option<&'static Look>,
+    pub hours: [Hour; HOURS],
+    /// The hour of the day the first of those is, 0..24.
+    pub starts: u8,
 }
 
 pub const MAX_ROOMS: usize = 8;
@@ -508,12 +536,19 @@ pub enum Watch {
     Track,
     Sunburst,
     Contour,
+    Spotlight,
+    Bloom,
+    Sand,
+    Bubble,
+    Prism,
+    Glance,
     /// Over one they chose.
     Photo,
 }
 
 impl Watch {
-    pub const ALL: [Watch; 5] = [Watch::Quarters, Watch::Track, Watch::Sunburst, Watch::Contour, Watch::Photo];
+    pub const ALL: [Watch; 11] =
+        [Watch::Quarters, Watch::Track, Watch::Sunburst, Watch::Contour, Watch::Spotlight, Watch::Bloom, Watch::Sand, Watch::Bubble, Watch::Prism, Watch::Glance, Watch::Photo];
 
     /// On screen, and where it's kept.
     pub const fn name(self) -> &'static str {
@@ -522,8 +557,24 @@ impl Watch {
             Watch::Track => "Track",
             Watch::Sunburst => "Sunburst",
             Watch::Contour => "Contour",
+            Watch::Spotlight => "Spotlight",
+            Watch::Bloom => "Bloom",
+            Watch::Sand => "Sand",
+            Watch::Bubble => "Bubble",
+            Watch::Prism => "Prism",
+            Watch::Glance => "Glance",
             Watch::Photo => "Photo",
         }
+    }
+
+    /// Whether there's more behind it than one color.
+    pub fn fills(self) -> bool {
+        matches!(self, Watch::Sunburst | Watch::Bloom | Watch::Sand | Watch::Prism | Watch::Photo)
+    }
+
+    /// Whether something in it moves all the time.
+    pub fn sweeps(self) -> bool {
+        !matches!(self, Watch::Bloom | Watch::Glance)
     }
 }
 

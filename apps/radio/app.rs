@@ -1,4 +1,4 @@
-use gfx::List;
+use gfx::{List, rgb};
 
 use crate::anim::{Spring, Step};
 use crate::app::App;
@@ -117,6 +117,13 @@ impl App for AppMain {
         }
     }
 
+    fn live(&self, l: &mut List, s: &Services) {
+        // Where its station is among the others.
+        let at = AppMain::station(s).unwrap_or(s.preferences.station as usize) as i32;
+        let x = (188 * 16) + at * (77 * 16) / (s.stations.len() as i32 - 1).max(1);
+        l.bar((x, 164 * 16), (x, 182 * 16), 8 * 16 + 8, rgb(0xff4a3d), 32);
+    }
+
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
         if !AppMain::listening(s) || self.looking.is_over(s.now()) && !self.row.held() {
             self.looking.stop();
@@ -138,8 +145,8 @@ impl App for AppMain {
 
     fn draw(&self, l: &mut List, s: &Services) {
         let n = s.stations.len();
-        let logo = |i: i32| Some(s.stations[i.rem_euclid(n as i32) as usize].logo);
-        stage::tiles(l, self.row.at.at, stage::gap(self.browse.at), SMALL, s.press, logo);
+        let logo = |i: i32| Some(s.stations[i.rem_euclid(n as i32) as usize].logo());
+        stage::tiles(l, self.row.at.at, stage::gap(self.browse.at), SMALL, if self.choosing(s) { s.press } else { s.give() }, logo);
         if !self.choosing(s) {
             stage::playing(l, &s.playback);
             return stage::ways(l, s, &[STATIONS]);

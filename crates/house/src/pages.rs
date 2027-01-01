@@ -5,12 +5,12 @@ use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use embedded_io_async::{Read, Write};
 
-use shell::Module;
-use shell::gfx::Image;
+use shell::{Module, Watch};
 
 use crate::assistant::Speech;
 use crate::chime;
@@ -28,6 +28,22 @@ const FILES: [(&str, &str, &[u8]); 5] = [
     ("/app.json", "application/manifest+json", include_bytes!("../baked/app.json.gz")),
     (START, "text/html; charset=utf-8", include_bytes!("../baked/start.html.gz")),
 ];
+/// Each app's picture, and where it is, in the same way.
+const ICONS: [(&str, &[u8]); Module::ALL.len()] = include!("../baked/apps.rs");
+
+/// The clocks as they look on the knob, in the order of `Watch::ALL`, and the
+/// color of the light each gives off.
+const FACES: [(&str, &str, &[u8]); Watch::ALL.len() - 1] = include!("../baked/faces.rs");
+
+/// Where a picture of it is, and the color. There's none of a photo here.
+pub fn face(watch: Watch) -> Option<(&'static str, &'static str)> {
+    FACES.get(watch as usize).map(|face| (face.0, face.1))
+}
+
+pub fn icon(app: Module) -> &'static str {
+    ICONS[app as usize].0
+}
+
 /// What opens from a phone's home screen. Phones keep it, so that it can say
 /// that the knob is out of reach, and otherwise it leads to My Knob.
 pub const START: &str = "/start";
@@ -61,10 +77,10 @@ pub enum Reply {
     /// certain answer. This isn't it, so they show the one it leads to.
     Elsewhere(String),
     Chime,
-    /// One of `FILES`, by its kind.
+    /// The one behind the clock.
+    Photo(Arc<[u8]>),
+    /// Packed, by its kind.
     File(&'static str, &'static [u8]),
-    /// The app's. It never changes.
-    Icon(Module),
     /// From that byte on.
     Sound(Piece, usize),
     /// The assistant's, as a WAV.
@@ -77,13 +93,17 @@ pub fn page(rest: &str) -> Cow<'static, str> {
     [HEAD, rest].concat().into()
 }
 
-/// One of My Knob's, with a way back to all of it.
+/// Stands for the color the knob gives off, which only My Knob knows.
+pub const LIGHT: &str = "{lit}";
+
+/// One of My Knob's, with a bar that says which and leads back to all of it.
 pub fn part(rest: &str) -> Cow<'static, str> {
     let (title, rest) = rest.split_once("</title>").unwrap_or(("", rest));
     // One that comes back to itself doesn't move aside for itself.
     page(&format!(
         "{title}</title><script>onpagereveal=e=>{{if(document.referrer.split('?')[0]===location.href.split('?')[0])e.viewTransition?.skipTransition()}}</script>\
-         <a class=\"back\" href=\"/\">My Knob</a>{rest}"
+         <style>body{{--light:{LIGHT}}}</style><header><a class=\"back\" href=\"/\">My Knob</a><h1>{}</h1></header>{rest}",
+        title.rsplit("<title>").next().unwrap_or_default()
     ))
 }
 
@@ -107,8 +127,8 @@ impl Reply {
             Reply::See(to) => ("303 See Other", HTML, 0, Some(to)),
             Reply::Elsewhere(to) => ("302 Found", HTML, 0, Some(to)),
             Reply::Chime => ("200 OK", "audio/wav", chime::LENGTH, None),
+            Reply::Photo(jpeg) => ("200 OK", "image/jpeg", jpeg.len(), None),
             Reply::File(kind, packed) => ("200 OK", *kind, packed.len(), None),
-            Reply::Icon(app) => ("200 OK", "image/bmp", BMP + app.icon().px.len() * 2, None),
             Reply::Sound(piece, 0) => ("200 OK", "audio/mpeg", piece.length(), None),
             Reply::Sound(piece, from) => ("206 Partial Content", "audio/mpeg", piece.length() - from, None),
             Reply::Answer(speech) => ("200 OK", "audio/wav", speech.length().unwrap_or(UNKNOWN), None),
@@ -127,8 +147,7 @@ impl Reply {
         // WAV, though not for an MP3.
         let length = if length == UNKNOWN { String::new() } else { format!("Content-Length: {length}\r\n") };
         let keep = match self {
-            Reply::File(..) => "max-age=31536000, immutable",
-            Reply::Icon(_) => "max-age=604800",
+            Reply::File(..) | Reply::Photo(_) => "max-age=31536000, immutable",
             _ => "no-store",
         };
         format!(
@@ -137,20 +156,11 @@ impl Reply {
     }
 }
 
-const BMP: usize = 66;
-
-/// What comes before the pixels, which browsers then take as they are. It has to
-/// be an even number of them across.
-fn bmp(image: &Image) -> Vec<u8> {
-    let size = image.px.len() as u32 * 2;
-    let mut out = Vec::with_capacity(BMP);
-    out.extend_from_slice(b"BM");
-    // From the top down, with 16 bits each, and which of those are which color.
-    let across = [40, image.w as u32, (-(image.h as i32)) as u32, 16 << 16 | 1, 3, size, 0, 0, 0, 0, 0xf800, 0x07e0, 0x001f];
-    for part in [BMP as u32 + size, 0, BMP as u32].into_iter().chain(across) {
-        out.extend_from_slice(&part.to_le_bytes());
-    }
-    out
+fn file(path: &str) -> Option<Reply> {
+    let at_path = |at: &str| at.split('?').next() == Some(path);
+    let face = || FACES.iter().find(|face| at_path(face.0)).map(|(.., packed)| Reply::File("image/avif", packed));
+    let icon = || ICONS.iter().find(|(at, _)| at_path(at)).map(|(_, packed)| Reply::File("image/svg+xml", packed));
+    FILES.iter().find(|file| file.0 == path).map(|(_, kind, packed)| Reply::File(kind, packed)).or_else(icon).or_else(face)
 }
 
 /// Reads one question from a connection and answers it, unless they hang up or
@@ -158,8 +168,7 @@ fn bmp(image: &Image) -> Vec<u8> {
 pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> Reply) -> Result<(), T::Error> {
     let mut buf = alloc::vec![0; MOST];
     let Some(request) = read(io, &mut buf).await? else { return Ok(()) };
-    let file = FILES.iter().find(|file| file.0 == request.path);
-    let reply = file.map_or_else(|| with(&request), |(_, kind, packed)| Reply::File(kind, packed));
+    let reply = file(request.path).unwrap_or_else(|| with(&request));
     io.write_all(reply.head().as_bytes()).await?;
     if request.method != "HEAD" {
         match &reply {
@@ -181,15 +190,8 @@ pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> 
                     io.write_all(&round).await?;
                 }
             }
+            Reply::Photo(jpeg) => io.write_all(jpeg).await?,
             Reply::File(_, packed) => io.write_all(packed).await?,
-            Reply::Icon(app) => {
-                let image = app.icon();
-                io.write_all(&bmp(&image)).await?;
-                for some in image.px.chunks(1024) {
-                    let bytes: Vec<u8> = some.iter().flat_map(|px| px.to_le_bytes()).collect();
-                    io.write_all(&bytes).await?;
-                }
-            }
             Reply::Sound(piece, from) => {
                 let mut play = SHELF.play(*piece, *from);
                 let mut frame = Box::new([0; FRAME]);

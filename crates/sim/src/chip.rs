@@ -115,11 +115,17 @@ impl Chip {
         self.cpu.start_profile();
     }
 
+    /// Where the cycles go and how many per frame, for a look at the code next
+    /// to them.
+    pub fn places(&self, frames: u64) -> String {
+        self.cpu.profile_places().map(|(at, cycles)| format!("{at:08x} {}\n", cycles / frames)).collect()
+    }
+
     pub fn profile(&self, frames: u64) -> String {
         let report = self.cpu.profile_report(&self.elf);
         let total: u64 = report.iter().map(|r| r.1).sum();
         let mut out = format!("{:>8.2} ms per frame\n", total as f64 / frames as f64 / MHZ / 1000.0);
-        for (name, cycles) in report.iter().take(16) {
+        for (name, cycles) in report.iter().take(40) {
             out += &format!(
                 "{:>8.2} ms {:>5.1}%  {name}\n",
                 *cycles as f64 / frames as f64 / MHZ / 1000.0, *cycles as f64 * 100.0 / total as f64

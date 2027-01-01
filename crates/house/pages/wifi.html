@@ -1,10 +1,11 @@
 <title>Set up your knob</title>
+<style>#networks:empty{display:none}#networks svg{flex:none;width:20px;height:20px}</style>
 <div class="stage"><div id="knob" class="knob wifi"></div></div>
 <main>
 <section id="list">
 <h1>Which Wi-Fi should your knob use?</h1>
 <p id="hint">Looking for networks…</p>
-<ul id="networks"></ul>
+<ul id="networks" class="rows"></ul>
 </section>
 <section id="ask" hidden>
 <h1 id="which"></h1>
@@ -32,6 +33,7 @@ let chosen=null,asked=false,first=true
 const row=(text,bars,open,pick)=>{
  const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('span')
  s.textContent=text
+ b.className='row'
  b.append(s)
  if(bars){
   b.insertAdjacentHTML('beforeend',`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0" opacity="${bars>1?1:.25}"/><path d="M5 12.9a10 10 0 0 1 14 0" opacity="${bars>2?1:.25}"/></svg>`)

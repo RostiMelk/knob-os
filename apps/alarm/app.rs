@@ -1,17 +1,31 @@
-use gfx::{List, W};
+mod heavens;
+
+use gfx::{Burn, Glow, List, Rect, Ring, Tick, W, rgb};
 
 use crate::alarms::{Alarm, DAY, Days, MOST_ALARMS, Set};
-use crate::anim::Step;
+use crate::anim::{Step, lerp};
 use crate::app::{App, Stays};
+use crate::ground::Ground;
 use crate::host::{Haptic, Preferences};
 use crate::services::Services;
-use crate::stage::{self, FAINT, Marks, ORANGE, QUIET, Row, Rows};
+use crate::stage::{self, FAINT, ORANGE, QUIET, Roll, Row, Rows, live};
 use crate::text::{DAYS, Str};
 use crate::{WHITE, assets};
 
 const MINUTE: u32 = 60_000;
 /// How many minutes a detent is.
 const DETENT: i32 = 5;
+/// How long a finger has to stay on it to delete one, and how fast that runs
+/// out again.
+const HOLD_MS: f32 = 1150.0;
+const DRAIN_MS: f32 = 380.0;
+/// Until it catches fire, until nothing's left of it, and for how long it can be
+/// had back.
+const CATCH_MS: u32 = 350;
+const BURN_MS: u32 = 1500;
+const UNDO_MS: u32 = 4200;
+/// What its icon shows while nobody knows the time.
+const SAMPLE: u16 = 10 * 60 + 9;
 const USUAL: Alarm = Alarm { minute: 7 * 60, days: Days::ONCE, on: true };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,12 +67,19 @@ enum Page {
     One(usize),
     Set(Draft),
     Snoozed,
+    /// It was the one at that place, so many ms ago.
+    Deleted(Alarm, usize, u32),
 }
 
 pub struct AppMain {
     page: Page,
     rows: Rows,
-    marks: Marks,
+    heavens: heavens::Heavens,
+    roll: Roll,
+    /// How long a finger has been on "Delete", of what it takes.
+    held: f32,
+    /// Someone only tapped it.
+    told: bool,
 }
 
 fn count(set: &Set) -> usize {
@@ -97,7 +118,32 @@ fn minute_in(ms: u32, s: &Services) -> u16 {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, 4), marks: Marks::new() }
+        AppMain { page: Page::List, rows: Rows::new(102, 4), heavens: heavens::Heavens::new(), roll: Roll::new(), held: 0.0, told: false }
+    }
+
+    /// What it's about, if that's just one.
+    fn alarm(&self, s: &Services) -> Option<Alarm> {
+        match &self.page {
+            Page::One(i) => s.preferences.alarms.get(*i).copied().flatten(),
+            Page::Set(d) => Some(Alarm { minute: d.minute, days: Days::CHOICES[d.days], on: true }),
+            _ => None,
+        }
+    }
+
+    /// Its button says "Delete" then.
+    fn deletes(&self, s: &Services) -> bool {
+        matches!(self.page, Page::One(_)) && self.alarm(s).is_some_and(|a| !a.on)
+    }
+
+    fn delete(&mut self, i: usize, s: &mut Services) {
+        let mut set = s.preferences.alarms;
+        let Some(alarm) = set[i] else { return };
+        set[i..].rotate_left(1);
+        set[MOST_ALARMS - 1] = None;
+        keep(set, s);
+        s.act(Haptic::Bump);
+        self.held = 0.0;
+        self.page = Page::Deleted(alarm, i, 0);
     }
 
     fn save(&mut self, d: Draft, s: &mut Services) {
@@ -123,7 +169,7 @@ impl App for AppMain {
                 draft.turn(by);
                 s.act(Haptic::Tick);
             }
-            Page::One(_) | Page::Snoozed => {}
+            Page::One(_) | Page::Snoozed | Page::Deleted(..) => {}
         }
         true
     }
@@ -147,19 +193,22 @@ impl App for AppMain {
                         keep(set, s);
                     }
                     Some(_) if alarm.on => self.page = Page::Set(Draft::new(Some(i), alarm)),
-                    Some(_) => {
-                        let mut set = set;
-                        set[i..].rotate_left(1);
-                        set[MOST_ALARMS - 1] = None;
-                        keep(set, s);
-                        self.page = Page::List;
-                    }
+                    Some(_) => self.told = true,
                     None => {}
                 }
             }
             Page::Set(d @ Draft { part: Part::Hour, .. }) => self.page = Page::Set(Draft { part: Part::Minute, ..d }),
             Page::Set(d @ Draft { part: Part::Minute, .. }) => self.page = Page::Set(Draft { part: Part::Days, ..d }),
             Page::Set(d) => self.save(d, s),
+            Page::Deleted(alarm, i, _) => {
+                let mut set = set;
+                if all < MOST_ALARMS {
+                    set[i..].rotate_right(1);
+                    set[i] = Some(alarm);
+                    keep(set, s);
+                    self.page = Page::One(i);
+                }
+            }
             Page::Snoozed => {
                 let Some(answer) = stage::on_button(x, y, &stage::ANSWERS) else { return };
                 if answer == stage::RIGHT {
@@ -180,12 +229,26 @@ impl App for AppMain {
         };
     }
 
+    fn keeps(&self, x: i32, y: i32, s: &Services) -> bool {
+        self.deletes(s) && stage::on_button(x, y, &stage::ANSWERS) == Some(stage::LEFT)
+    }
+
+    fn ground(&self, s: &Services) -> Option<Ground> {
+        if self.held > 0.0 {
+            return Some(Ground::Live(warning(self.held)));
+        }
+        if let Page::Deleted(_, _, since) = self.page {
+            return Some(Ground::Live(warning(1.0 - since as f32 / CATCH_MS as f32)));
+        }
+        self.alarm(s).map(|a| if a.on { Ground::Live(self.heavens.sky()) } else { Ground::Plain(stage::PLAIN) })
+    }
+
     fn list(&mut self, s: &Services) -> Option<(&mut Rows, usize)> {
         matches!(self.page, Page::List).then_some((&mut self.rows, count(&s.preferences.alarms) + 1))
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
-        if matches!(self.page, Page::One(_) | Page::Set(_)) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
+        if matches!(self.page, Page::One(_) | Page::Set(_) | Page::Deleted(..)) { stage::BAR_IN_TICKS_R } else { stage::BAR_R }
     }
 
     fn stays(&self, _s: &Services) -> Stays {
@@ -201,22 +264,43 @@ impl App for AppMain {
         out
     }
 
+    fn live(&self, l: &mut List, s: &Services) {
+        // When it rings next, or what time it is.
+        let next = s.next_alarm().filter(|ms| *ms <= DAY);
+        let minute = s.time().map_or(SAMPLE, |_| minute_in(next.unwrap_or(0), s)) as f32;
+        let color = if next.is_some() { rgb(0xff4b88) } else { rgb(0x9a9aa2) };
+        live::hand(l, minute / 2.0, 0.0, 65.0, 22.0, color);
+        live::hand(l, minute * 6.0 % 360.0, 0.0, 94.0, 16.0, color);
+        live::disc(l, 0, 43.5, WHITE);
+    }
+
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
         if matches!(self.page, Page::Snoozed) && s.alarms.snoozed(s.now()).is_none() {
             self.page = Page::List;
         }
-        let lit = match &self.page {
-            // What's left of a day until it rings.
-            Page::One(i) => {
-                let alarm = s.preferences.alarms[*i].filter(|a| a.on);
-                let left = alarm.zip(s.week()).map_or(0, |(a, at)| a.after(at).min(DAY));
-                (left / (DAY / 480)) as f32 / 8.0
+        let mut moving = self.rows.tick(by);
+        if let Some(alarm) = self.alarm(s) {
+            moving |= self.heavens.tick(alarm.minute, by) | self.roll.hours(alarm.minute, by);
+        }
+        let deletes = self.deletes(s);
+        let (x, y) = s.finger;
+        if deletes && s.held && self.keeps(x, y, s) {
+            self.held += by.ms as f32 / HOLD_MS;
+            if self.held >= 1.0 && let Page::One(i) = self.page {
+                self.delete(i, s);
             }
-            Page::Set(Draft { part: Part::Hour, minute, .. }) => (minute / 60) as f32 * 2.5,
-            Page::Set(Draft { minute, .. }) => (minute % 60) as f32,
-            _ => 0.0,
-        };
-        self.marks.tick(lit, by) | self.rows.tick(by)
+            return true;
+        }
+        self.told &= deletes;
+        self.held = if deletes { (self.held - by.ms as f32 / DRAIN_MS).max(0.0) } else { 0.0 };
+        if let Page::Deleted(_, _, since) = &mut self.page {
+            *since += by.ms;
+            if *since > UNDO_MS {
+                self.page = Page::List;
+            }
+            return true;
+        }
+        moving | (self.held > 0.0)
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -243,12 +327,20 @@ impl App for AppMain {
             }
             Page::One(i) => {
                 let Some(alarm) = set[*i] else { return };
-                self.marks.draw(l);
+                if alarm.on {
+                    self.heavens.draw(l);
+                } else {
+                    draw_hold(l, self.held, 0.0);
+                }
                 stage::line(l, 108, assets::TEXT_16, alarm.days.name(), WHITE, QUIET);
-                stage::hours(l, stage::CLOCK_Y, alarm.minute, [if alarm.on { 32 } else { FAINT }; 2]);
-                stage::LEFT.draw(l, "", if alarm.on { "Change" } else { "Delete" }, None);
-                stage::RIGHT.draw(l, "", if alarm.on { "Turn off" } else { "Turn on" }, (!alarm.on).then_some(ORANGE));
+                stage::hours(l, stage::CLOCK_Y, alarm.minute, [if alarm.on { 32 } else { lerp(FAINT as f32, 32.0, self.held) as u32 }; 2], &self.roll);
+                stage::LEFT.draw(l, s, "", if alarm.on { "Change" } else { "Delete" }, None);
+                if self.held > 0.0 {
+                    stage::LEFT.pour(l, s, self.held, RED, "Delete");
+                }
+                stage::RIGHT.draw(l, s, "", if alarm.on { "Turn off" } else { "Turn on" }, (!alarm.on).then_some(ORANGE));
                 let says = match s.week() {
+                    _ if !alarm.on && self.told => Str::from("Hold to delete"),
                     _ if !alarm.on => return,
                     _ if !s.can_ring() => Str::from("No speaker, only buzzes"),
                     Some(at) => rings_in(alarm.after(at), s),
@@ -257,9 +349,10 @@ impl App for AppMain {
                 stage::line(l, 84, assets::TEXT_16, says.as_str(), WHITE, QUIET);
             }
             Page::Set(d) => {
-                self.marks.draw(l);
+                self.heavens.draw(l);
                 let strong = |part| if d.part == part { 32 } else { FAINT };
-                stage::hours(l, stage::CLOCK_Y, d.minute, [strong(Part::Hour), strong(Part::Minute)]);
+                stage::hours(l, stage::CLOCK_Y, d.minute, [strong(Part::Hour), strong(Part::Minute)], &self.roll);
+                stage::line(l, 108, assets::TEXT_16, part_of_day(d.minute), WHITE, QUIET);
                 if d.part == Part::Days {
                     stage::line(l, 231, assets::TEXT_22, Days::CHOICES[d.days].name(), WHITE, 32);
                 }
@@ -270,14 +363,57 @@ impl App for AppMain {
                 };
                 stage::line(l, if d.part == Part::Days { 262 } else { 231 }, assets::TEXT_16, says, WHITE, QUIET);
             }
+            Page::Deleted(alarm, _, since) => {
+                let burnt = since.saturating_sub(CATCH_MS) as f32 / (BURN_MS - CATCH_MS) as f32;
+                if *since < 420 {
+                    draw_hold(l, 1.0, *since as f32 / 420.0);
+                }
+                if burnt < 1.0 {
+                    stage::hours(l, stage::CLOCK_Y, alarm.minute, [32; 2], stage::STILL);
+                    if burnt > 0.0 {
+                        let edge = lerp(318.0, 30.0, burnt) as i32;
+                        l.burn(Rect { x0: 44, y0: 124, x1: 316, y1: 222 }, Burn { edge, wave: (*since * 24) as u16, ground: stage::PLAIN });
+                    }
+                } else {
+                    let seen = ((*since - BURN_MS) as f32 / 200.0).min((UNDO_MS - since.min(&UNDO_MS)) as f32 / 200.0).min(1.0);
+                    l.alpha = (l.alpha as f32 * seen) as u8;
+                    stage::note(l, 168, "Deleted", ["Tap to undo", ""]);
+                }
+            }
             Page::Snoozed => {
                 stage::icon(l, W / 2, 96, assets::ICONS_38, assets::BELL, WHITE, 32);
                 let mut again = Str::<32>::from("Rings again at ");
                 again.hours(minute_in(s.alarms.snoozed(s.now()).unwrap_or(0), s));
                 stage::note(l, 146, "Snoozed", [again.as_str(), ""]);
-                stage::LEFT.draw(l, "", "Alarms", None);
-                stage::RIGHT.draw(l, "", "Stop", Some(ORANGE));
+                stage::LEFT.draw(l, s, "", "Alarms", None);
+                stage::RIGHT.draw(l, s, "", "Stop", Some(ORANGE));
             }
         }
+    }
+}
+
+const RED: u16 = rgb(0xff453a);
+
+/// What's behind it while it's about to go.
+fn warning(t: f32) -> Glow {
+    Glow::halo(W / 2, 246, 320, 0x101010, 0x6a1214, t.clamp(0.0, 1.0))
+}
+
+/// The marks around it fill up, and fly off at the end.
+fn draw_hold(l: &mut List, held: f32, flown: f32) {
+    let mut ring = Ring { width: 86, ..Ring::NONE };
+    for (i, tick) in ring.ticks.iter_mut().enumerate() {
+        let (color, alpha) = if (i as f32) < held * 60.0 { (RED, 32.0) } else { (WHITE, 5.0) };
+        *tick = Tick { out: lerp(86.0, 10.0, flown) as u16, long: lerp(112.0, 20.0, flown) as u16, color, alpha: (alpha * (1.0 - flown)) as u8 };
+    }
+    l.ring(&ring, 32);
+}
+
+fn part_of_day(minute: u16) -> &'static str {
+    match minute / 60 {
+        5..10 => "In the morning",
+        10..17 => "During the day",
+        17..22 => "In the evening",
+        _ => "At night",
     }
 }

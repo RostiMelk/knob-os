@@ -15,9 +15,9 @@ use crate::departures::{self, Board};
 use crate::lights::{self, Door};
 use crate::link::{Change, Set, change, how_it_is_set, tell};
 use crate::net::{Net, Whereabouts};
-use crate::pages::{Reply, Request, html, page};
+use crate::pages::{LIGHT, Reply, Request, face, html, icon, page};
 use crate::update;
-use crate::photo::{self, Studio};
+use crate::photo::{self, Kept, Studio};
 use crate::place::{self, Town};
 use crate::qr;
 use crate::spotify::{self, Desk};
@@ -40,12 +40,19 @@ pub struct MyKnob<'a> {
 
 /// Asked by phones to see if they can reach the knob.
 const HERE: &str = "/here";
-/// What's drawn for an app, by its id.
-const ICON: &str = "/icon/";
 
 impl MyKnob<'_> {
     /// `us` is where that phone reached the knob.
     pub fn answer(&self, ask: &Request, us: Ipv4Addr) -> Reply {
+        let lit = |page: Cow<str>| page.replace(LIGHT, &self.look(how_it_is_set().preferences.watch).1).into();
+        match self.part(ask, us) {
+            Reply::Page(page) => Reply::Page(lit(page)),
+            Reply::Bad(page) => Reply::Bad(lit(page)),
+            other => other,
+        }
+    }
+
+    fn part(&self, ask: &Request, us: Ipv4Addr) -> Reply {
         match (ask.method, ask.path) {
             ("GET", PAGE) => Reply::Page(self.page()),
             ("POST", PAGE) => match self.wanted(ask.body) {
@@ -57,12 +64,10 @@ impl MyKnob<'_> {
             (_, update::PAGE) => update::answer(ask),
             (_, departures::PAGE) => self.stops.answer(ask),
             (_, lights::PAGE) => self.lights.answer(ask),
+            ("GET", photo::PICTURE) => self.photo.picture(),
             (_, photo::PAGE) => self.photo.answer(ask),
             (_, place::PAGE) => self.place.answer(ask),
-            (_, path) => match path.strip_prefix(ICON) {
-                Some(id) => Module::ALL.into_iter().find(|m| m.manifest().id == id).map_or(Reply::Unknown, |m| Reply::Icon(m)),
-                None => self.spotify.answer(ask, us),
-            },
+            _ => self.spotify.answer(ask, us),
         }
     }
 
@@ -82,15 +87,32 @@ impl MyKnob<'_> {
 
     /// The one for photos only once there's one.
     fn watches(&self) -> impl Iterator<Item = Watch> {
-        Watch::ALL.into_iter().filter(|w| *w != Watch::Photo || self.photo.has_one())
+        Watch::ALL.into_iter().filter(|w| *w != Watch::Photo || self.photo.kept().is_some())
+    }
+
+    /// Where its picture is, and the color of its light.
+    fn look(&self, watch: Watch) -> (String, String) {
+        match (face(watch), self.photo.kept()) {
+            (Some((at, light)), _) => (at.into(), light.into()),
+            (None, Some(Kept { at, ink: [r, g, b], .. })) => (at, format!("oklch(from rgb({r},{g},{b}) .6 calc(c*3) h)")),
+            (None, None) => Default::default(),
+        }
     }
 
     fn page(&self) -> Cow<'static, str> {
-        let Set { preferences: now, rooms, home, wifi, latest } = how_it_is_set();
+        let Set { preferences: now, rooms, home, wifi, latest, .. } = how_it_is_set();
         let options = |all: &mut dyn Iterator<Item = (String, String, bool)>| -> String {
             all.map(|(value, name, chosen)| format!("<option value=\"{value}\"{}>{}</option>", if chosen { " selected" } else { "" }, html(&name))).collect()
         };
-        let watches = options(&mut self.watches().map(|w| (w.name().into(), w.name().into(), w == now.watch)));
+        let kept = self.photo.kept();
+        let watches: String = self
+            .watches()
+            .map(|w| {
+                let ((at, light), name, chosen) = (self.look(w), w.name(), if w == now.watch { " checked" } else { "" });
+                format!("<label style=\"--light:{light}\"><input type=\"radio\" name=\"watch\" value=\"{name}\"{chosen}><img src=\"{at}\" alt=\"\"><span>{name}</span></label>")
+            })
+            .collect();
+        let (shows, _) = self.look(now.watch);
         let rests = options(&mut Preferences::RESTS.into_iter().map(|rest| {
             let name = match rest {
                 0..60 => format!("{rest} seconds"),
@@ -116,15 +138,15 @@ impl MyKnob<'_> {
         .map(|(app, page, now)| {
             let about = app.manifest();
             format!(
-                "<li><a class=\"row\" href=\"{page}\"><img src=\"{ICON}{}\" alt=\"\"><span>{}</span><span class=\"now\">{}</span></a></li>",
-                about.id, about.name, html(&now)
+                "<li><a class=\"row\" href=\"{page}\"><img src=\"{}\" alt=\"\"><span>{}</span><span class=\"now\">{}</span></a></li>",
+                icon(app), about.name, html(&now)
             )
         })
         .collect();
 
         let software = match latest {
-            Some(latest) if latest.version != shell::VERSION => format!("Version {} is ready", latest.version),
-            _ => format!("Version {}", shell::VERSION),
+            Some(latest) if latest.version != shell::VERSION => format!("{} is ready", latest.version),
+            _ => shell::VERSION.into(),
         };
         let hidden = |yes| if yes { "hidden" } else { "" };
         // What people typed comes last, so nothing in it is taken for a place to
@@ -137,7 +159,11 @@ impl MyKnob<'_> {
                 .replace("{rests}", &rests)
                 .replace("{light}", &now.light.to_string())
                 .replace("{calm}", if now.calm { "checked" } else { "" })
-                .replace("{photo}", if self.photo.has_one() { "Yours" } else { "None yet" })
+                .replace("{photo}", if now.watch == Watch::Photo { "photo" } else { "" })
+                .replace("{low}", if kept.as_ref().is_some_and(|k| k.low) { "low" } else { "" })
+                .replace("{ink}", &kept.as_ref().map_or(String::new(), |Kept { ink: [r, g, b], .. }| format!("rgb({r},{g},{b})")))
+                .replace("{new}", if kept.is_some() { "New photo" } else { "Photo" })
+                .replace("{face}", &shows)
                 .replace("{speakers}", hidden(rooms.is_empty()))
                 .replace("{apps}", hidden(apps.is_empty()))
                 .replace("{owned}", &apps)

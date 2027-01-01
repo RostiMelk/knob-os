@@ -2,7 +2,7 @@ use embassy_futures::block_on;
 use embedded_io_async::{ErrorType, Read, Write};
 use house::http::talk;
 use house::net::{Ask, Trouble, split};
-use house::pages::{Reply, answer};
+use house::pages::{Reply, answer, icon};
 use house::chime;
 use house::sounds::{Piece, address};
 use shell::Module;
@@ -137,15 +137,11 @@ fn a_page_finds_its_style() {
 }
 
 #[test]
-fn an_icon_is_a_picture_browsers_know() {
-    let mut wire = wire("GET /icon/lights HTTP/1.1\r\n\r\n");
-    _ = block_on(answer(&mut wire, |_| Reply::Icon(Module::Lights)));
-    let at = wire.heard.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-    let (head, bmp) = wire.heard.split_at(at);
-    let px = Module::Lights.icon().px;
-    assert!(String::from_utf8_lossy(head).contains(&format!("Content-Length: {}\r\n", bmp.len())));
-    assert_eq!((&bmp[..2], bmp.len()), (&b"BM"[..], 66 + px.len() * 2));
-    assert_eq!(bmp[66..68], px[0].to_le_bytes());
+fn an_icon_is_where_the_page_says() {
+    let mut wire = wire(&format!("GET {} HTTP/1.1\r\n\r\n", icon(Module::Lights)));
+    _ = block_on(answer(&mut wire, |_| Reply::Unknown));
+    let heard = String::from_utf8_lossy(&wire.heard);
+    assert!(heard.starts_with("HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml") && heard.contains("Content-Encoding: gzip\r\n"));
 }
 
 #[test]

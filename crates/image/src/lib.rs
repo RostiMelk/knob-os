@@ -131,6 +131,10 @@ pub extern "C" fn knob_view() -> usize {
     it().shell.view() as usize
 }
 
+/// The scenario that's on, and how far it is through its `input`.
+#[cfg(target_arch = "wasm32")]
+static mut PLAYING: (Option<&scenarios::Scenario>, usize) = (None, 0);
+
 /// The whole screen as a scenario leaves it after `ms`, or null if there's none
 /// called that. The name goes in `knob_buffer(0)`. Call it on a fresh knob.
 #[cfg(target_arch = "wasm32")]
@@ -146,10 +150,10 @@ pub extern "C" fn knob_scene(name: usize, ms: u32) -> *const u16 {
     };
     let screen = unsafe { &mut *(&raw mut SCREEN) };
     scene.start(k);
-    let mut next = 0;
+    unsafe { PLAYING = (Some(scene), 0) };
     for now in (0..=ms).step_by(scenarios::STEP_MS as usize) {
-        scene.play(now, &mut next, |input| k.shell.input(input));
-        for i in 0..k.frame(scene.clock(now)) {
+        for i in 0..knob_play(now, true) {
+            let k = it();
             let r = k.render(i);
             for (y, row) in (r.y0..r.y1).zip(k.buffer(i).chunks(r.w() as usize)) {
                 screen[(y * W + r.x0) as usize..][..row.len()].copy_from_slice(row);
@@ -157,6 +161,19 @@ pub extern "C" fn knob_scene(name: usize, ms: u32) -> *const u16 {
         }
     }
     screen.as_ptr()
+}
+
+/// Goes on with the scenario `knob_scene` started, at a moment in it. Without
+/// `hands` nobody touches it from then on.
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn knob_play(now: u32, hands: bool) -> usize {
+    let k = it();
+    let (Some(scene), next) = (unsafe { &mut *(&raw mut PLAYING) }) else { return 0 };
+    if hands {
+        scene.play(now, next, |input| k.shell.input(input));
+    }
+    k.frame(scene.clock(now))
 }
 
 #[cfg(all(target_arch = "xtensa", feature = "alone"))]

@@ -15,7 +15,7 @@ use shell::knob::Host;
 use shell::services::{MAX_NOTES, Talk};
 use shell::{
     Access, Action, Ask, Departure, Dim, Event, Haptic, Lamps, Listed, Module, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
-    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished, Watch,
+    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished, Watch, Weather,
 };
 
 use crate::assistant::{Brief, Errand, Outcome, brief, carry_out};
@@ -99,7 +99,10 @@ pub struct Set {
     pub rooms: Vec<String>,
     pub home: Option<u8>,
     pub wifi: String,
+    pub weather: Option<Weather>,
     pub latest: Option<Latest>,
+    /// How much of an update is done, while there's one.
+    pub progress: Option<u8>,
 }
 
 /// `shell::Ask`
@@ -146,7 +149,7 @@ pub struct Around {
 }
 
 static SET: Mutex<CriticalSectionRawMutex, RefCell<Set>> =
-    Mutex::new(RefCell::new(Set { preferences: Preferences::DEFAULT, rooms: Vec::new(), home: None, wifi: String::new(), latest: None }));
+    Mutex::new(RefCell::new(Set { preferences: Preferences::DEFAULT, rooms: Vec::new(), home: None, wifi: String::new(), latest: None, weather: None, progress: None }));
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
 static ORDERS: Queue<Order> = Queue::new();
 pub(crate) static WISHES: Queue<Wish> = Queue::new();
@@ -204,16 +207,24 @@ impl<T: Copy> Queue<T> {
 /// Tells the interface. Waits only while it's far behind.
 pub async fn tell(news: impl Into<News>) {
     let news = news.into();
+    note(&news);
+    NEWS.send(news).await
+}
+
+/// What pages for phones say, too.
+fn note(news: &News) {
     let set = |f: &dyn Fn(&mut Set)| SET.lock(|s| f(&mut s.borrow_mut()));
-    match &news {
+    match news {
         News::Plain(Event::Preferences(preferences)) => set(&|s| s.preferences = *preferences),
         News::Plain(Event::Home(home)) => set(&|s| s.home = *home),
+        News::Plain(Event::Weather(weather)) => set(&|s| s.weather = *weather),
+        News::Plain(Event::Updating(percent)) => set(&|s| s.progress = Some(*percent)),
+        News::Plain(Event::NotUpdated(_)) => set(&|s| s.progress = None),
         News::Rooms(names, _) => set(&|s| s.rooms = names.clone()),
         News::Wifi { name, .. } => set(&|s| s.wifi = name.clone()),
         News::Latest(latest) => set(&|s| s.latest = Some(latest.clone())),
         _ => {}
     }
-    NEWS.send(news).await
 }
 
 pub fn how_it_is_set() -> Set {
@@ -228,7 +239,9 @@ pub fn change(change: Change) -> bool {
 
 /// Tells the interface, unless it's far behind.
 pub fn mention(news: impl Into<News>) -> bool {
-    NEWS.try_send(news.into()).is_ok()
+    let news = news.into();
+    note(&news);
+    NEWS.try_send(news).is_ok()
 }
 
 /// Waits until it has heard everything.

@@ -1,66 +1,84 @@
 <title>My Knob</title>
-<link rel="apple-touch-icon" href="/icon.png?82329170">
-<link rel="manifest" href="/app.json?f2aa1ae6">
+<link rel="apple-touch-icon" href="/icon.png?71f651a3">
+<link rel="manifest" href="/app.json?4b78afe7">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="My Knob">
 <style>
-::view-transition-old(root){animation-name:off;z-index:1;box-shadow:0 0 32px #0003}
+::view-transition-old(root){animation-name:off;z-index:1;box-shadow:0 0 32px #0008}
 ::view-transition-new(root){animation-name:back;box-shadow:none}
 @keyframes off{to{translate:100% 0}}
-@keyframes back{from{translate:-28% 0;filter:brightness(.9)}}
-h1{font-size:36px}
-main{padding-top:calc(44px + env(safe-area-inset-top))}
-.rows{--from:64px;margin-top:24px}
-.rows .row{gap:14px;padding:6px 16px}
-.device .row{min-height:92px;gap:16px}
-.device .knob{flex:none;width:64px;box-shadow:inset 0 0 0 .5px #274fc0,inset 1px 1px 1px #a6cdff80,0 3px 8px #0003}
-.device .knob::after{width:22px;height:22px}
-i,.row img{position:relative;flex:none;width:34px;height:34px;border-radius:10px;background:var(--on)}
-i::before{content:"";position:absolute;inset:0;background:#fff;-webkit-mask:var(--it) center/21px no-repeat;mask:var(--it) center/21px no-repeat}
+@keyframes back{from{translate:-28% 0;filter:brightness(.7)}}
+body{--light:{lit}}
+.stage{padding-top:calc(40px + env(safe-area-inset-top))}
+.knob{width:212px}
+.knob img,.knob b{position:absolute;inset:15.4%;width:69.2%;height:69.2%;border-radius:50%}
+.knob img{animation:shown .5s}
+@keyframes shown{from{opacity:0}}
+.knob b{display:none;padding-top:21%;color:var(--ink,#fff);text-align:center;font-size:47px;line-height:1;font-weight:600;letter-spacing:-.03em}
+.knob b.low{padding-top:61%}
+.photo b{display:block}
+.knob s{position:relative;top:-.09em;text-decoration:none}
+main{padding-top:22px}
+h1{text-align:center}
+.faces{display:flex;gap:12px;margin:18px -16px 0;padding:6px 20px 8px;overflow-x:auto;scrollbar-width:none}
+.faces::-webkit-scrollbar{display:none}
+.faces>*{position:relative;flex:none;display:block;width:60px;font-size:13px;color:var(--quiet);text-align:center;text-decoration:none;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.faces input{position:absolute;inset:0;width:60px;height:60px;min-height:0;margin:0;opacity:0;cursor:pointer}
+.faces img,.faces i{display:block;width:60px;height:60px;border-radius:50%;object-fit:cover;background:#000;box-shadow:0 0 0 1px #ffffff1f;transition:scale .3s cubic-bezier(.2,.9,.3,1.2),box-shadow .2s}
+.faces i{background:var(--fill)}
+.faces i::before{background:var(--text)}
+.faces :checked~img{scale:.88;box-shadow:0 0 0 2.5px #fff}
+.faces :checked~span{color:var(--text)}
+.faces :focus-visible~img{outline:2px solid #fff;outline-offset:5px}
+.faces span{display:block;margin-top:6px}
+.rows{--in:64px;margin-top:20px}
+.rows .row{padding:6px 16px}
+i,.row img{position:relative;flex:none;width:34px;height:34px;border-radius:50%}
+i{background:radial-gradient(circle at 50% 115%,color-mix(in oklab,var(--on) 75%,#0000),#0000 85%),color-mix(in oklab,var(--on) 22%,#0b0b0c)}
+i::before{content:"";position:absolute;inset:0;background:color-mix(in oklab,var(--on,#fff) 45%,#fff);-webkit-mask:var(--it) center/19px no-repeat;mask:var(--it) center/19px no-repeat}
 .row>.now{flex:0 1 auto;color:var(--quiet)}
 .row>span:not(.now){flex:1 0 auto}
-.device .row>span{flex:1 1 0!important}
 a.row::after{content:"";flex:none;width:8px;height:8px;margin:0 3px 0 -4px;border:solid var(--quiet);border-width:2px 2px 0 0;rotate:45deg;opacity:.6}
 .keep .row{padding:0;gap:0}
 .keep button{display:flex;align-items:center;gap:14px;flex:1;min-width:0;min-height:64px;margin:0;padding:6px 0 6px 16px;border-radius:0;color:var(--text);text-align:left}
 .keep button span{flex:1;min-width:0}
 .keep button+button{flex:none;width:52px;padding:0;background:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-x%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M18%206%206%2018%27%20/%3E%20%3Cpath%20d=%27m6%206%2012%2012%27%20/%3E%20%3C/svg%3E) center/18px no-repeat}
-dialog{width:min(420px,100% - 32px);margin:auto auto max(16px,env(safe-area-inset-bottom));padding:24px;border:0;border-radius:32px;background:var(--fill);color:var(--text)}
+dialog{width:min(420px,100% - 32px);margin:auto auto max(16px,env(safe-area-inset-bottom));padding:24px;border:0;border-radius:32px;background:var(--over);color:var(--text)}
 dialog:focus{outline:0}
-dialog::backdrop{background:#0006}
+dialog::backdrop{background:#0009}
 dialog>h2{font-size:22px}
 dialog ol{margin-top:20px}
-dialog ol>li::before{background:var(--ground)}
 dialog h2 i{display:inline-block;width:24px;height:24px;vertical-align:-5px;background:none}
-dialog h2 i::before{background:var(--tint)}
 @supports not (-webkit-touch-callout:none){.apple{display:none}}
 @supports (-webkit-touch-callout:none){.other{display:none}}
-select{appearance:none;flex:0 1 auto;min-width:0;max-width:60%;min-height:44px;margin-right:-6px;padding:0 24px 0 8px;border:0;border-radius:12px;background:var(--both) right 4px center/16px no-repeat;color:var(--quiet);font:inherit;text-align:right;text-align-last:right;text-overflow:ellipsis;cursor:pointer}
-input[type=range]{appearance:none;flex:1;min-width:0;min-height:44px;padding:0;background:none;box-shadow:none;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:9px;background:linear-gradient(90deg,var(--tint) var(--at),var(--line) 0)}
-input[type=range]::-moz-range-track{height:6px;border-radius:9px;background:linear-gradient(90deg,var(--tint) var(--at),var(--line) 0)}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px #0001,0 2px 8px #0004}
-input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px #0001,0 2px 8px #0004}
-:root{--both:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-chevrons-up-down%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27m7%2015%205%205%205-5%27%20/%3E%20%3Cpath%20d=%27m7%209%205-5%205%205%27%20/%3E%20%3C/svg%3E)}
+select{appearance:none;flex:0 1 auto;min-width:0;max-width:60%;min-height:44px;margin-right:-6px;padding:0 24px 0 8px;border:0;border-radius:12px;background:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-chevrons-up-down%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27m7%2015%205%205%205-5%27%20/%3E%20%3Cpath%20d=%27m7%209%205-5%205%205%27%20/%3E%20%3C/svg%3E) right 4px center/16px no-repeat;color:var(--quiet);font:inherit;text-align:right;text-align-last:right;text-overflow:ellipsis;cursor:pointer}
+/* A mark for each step, and a tall one where it is. */
+.row>.light{position:relative;flex:1;min-width:0;height:44px;overflow:visible}
+.light::before{content:"";position:absolute;inset:15px 12.75px;background:linear-gradient(90deg,#fff var(--at),#ffffff38 0);-webkit-mask:repeating-linear-gradient(90deg,#000 0 2.5px,#0000 0 calc((100% - 2.5px)/19));mask:repeating-linear-gradient(90deg,#000 0 2.5px,#0000 0 calc((100% - 2.5px)/19))}
+.light input{appearance:none;position:relative;width:100%;min-height:44px;padding:0;border-radius:12px;background:none;cursor:pointer}
+.light input::-webkit-slider-thumb{appearance:none;width:28px;height:44px;background:linear-gradient(#fff 0 0) center/3.5px 30px no-repeat}
+.light input::-moz-range-thumb{width:28px;height:44px;border:0;background:linear-gradient(#fff 0 0) center/3.5px 30px no-repeat}
 </style>
+<div class="stage"><div class="knob {photo}"><img src="{face}" alt=""><b class="{low}" style="--ink:{ink}" aria-hidden="true"></b></div></div>
 <main>
 <h1>My Knob</h1>
-<ul class="rows device"><li><a class="row" href="/software"><div class="knob wifi"></div><span>{wifi}<small>{software}</small></span></a></li></ul>
-<ul class="rows keep" hidden><li><div class="row"><button><i style="--on:#2f60e6;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-smartphone%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Crect%20width=%2714%27%20height=%2720%27%20x=%275%27%20y=%272%27%20rx=%272%27%20ry=%272%27%20/%3E%20%3Cpath%20d=%27M12%2018h.01%27%20/%3E%20%3C/svg%3E)"></i><span>Add to home screen<small>Opens without a code</small></span></button><button aria-label="Not now"></button></div></li></ul>
+<div class="faces" role="radiogroup" aria-label="Clock">{watches}<a class="new" href="/photo"><i style="--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-plus%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M5%2012h14%27%20/%3E%20%3Cpath%20d=%27M12%205v14%27%20/%3E%20%3C/svg%3E)"></i><span>{new}</span></a></div>
+<ul class="rows keep" hidden><li><div class="row"><button><i style="--on:#5c91ff;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-smartphone%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Crect%20width=%2714%27%20height=%2720%27%20x=%275%27%20y=%272%27%20rx=%272%27%20ry=%272%27%20/%3E%20%3Cpath%20d=%27M12%2018h.01%27%20/%3E%20%3C/svg%3E)"></i><span>Add to home screen<small>Opens without a code</small></span></button><button aria-label="Not now"></button></div></li></ul>
 <ul class="rows">
-<li><label class="row"><i style="--on:light-dark(#1d1d20,#4a4a50);--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-clock%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M12%206v6l4%202%27%20/%3E%20%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%2710%27%20/%3E%20%3C/svg%3E)"></i><span>Clock</span><select name="watch">{watches}</select></label></li>
-<li><a class="row" href="/photo"><i style="--on:#c2548b;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-image%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Crect%20width=%2718%27%20height=%2718%27%20x=%273%27%20y=%273%27%20rx=%272%27%20ry=%272%27%20/%3E%20%3Ccircle%20cx=%279%27%20cy=%279%27%20r=%272%27%20/%3E%20%3Cpath%20d=%27m21%2015-3.086-3.086a2%202%200%200%200-2.828%200L6%2021%27%20/%3E%20%3C/svg%3E)"></i><span>Photo</span><span class="now">{photo}</span></a></li>
-<li><label class="row"><i style="--on:#5b57c8;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-moon%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M20.985%2012.486a9%209%200%201%201-9.473-9.472c.405-.022.617.46.402.803a6%206%200%200%200%208.268%208.268c.344-.215.825-.004.803.401%27%20/%3E%20%3C/svg%3E)"></i><span>Idle after</span><select name="rest">{rests}</select></label></li>
+<li><label class="row"><i style="--on:#f5a524;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-sun-medium%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%274%27%20/%3E%20%3Cpath%20d=%27M12%203v1%27%20/%3E%20%3Cpath%20d=%27M12%2020v1%27%20/%3E%20%3Cpath%20d=%27M3%2012h1%27%20/%3E%20%3Cpath%20d=%27M20%2012h1%27%20/%3E%20%3Cpath%20d=%27m18.364%205.636-.707.707%27%20/%3E%20%3Cpath%20d=%27m6.343%2017.657-.707.707%27%20/%3E%20%3Cpath%20d=%27m5.636%205.636.707.707%27%20/%3E%20%3Cpath%20d=%27m17.657%2017.657.707.707%27%20/%3E%20%3C/svg%3E)"></i><span class="light"><input type="range" name="light" aria-label="Brightness" min="5" max="100" step="5" value="{light}"></span></label></li>
+<li><label class="row"><i style="--on:#8b7bff;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-moon%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M20.985%2012.486a9%209%200%201%201-9.473-9.472c.405-.022.617.46.402.803a6%206%200%200%200%208.268%208.268c.344-.215.825-.004.803.401%27%20/%3E%20%3C/svg%3E)"></i><span>Idle after</span><select name="rest">{rests}</select></label></li>
+<li><label class="row"><i style="--on:#35c28a;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-wind%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M12.8%2019.6A2%202%200%201%200%2014%2016H2%27%20/%3E%20%3Cpath%20d=%27M17.5%208a2.5%202.5%200%201%201%202%204H2%27%20/%3E%20%3Cpath%20d=%27M9.8%204.4A2%202%200%201%201%2011%208H2%27%20/%3E%20%3C/svg%3E)"></i><span>Reduce motion</span><input type="checkbox" role="switch" class="switch" name="calm" {calm}></label></li>
 </ul>
 <ul class="rows">
-<li><label class="row"><i style="--on:#d98a12;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-sun-medium%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%274%27%20/%3E%20%3Cpath%20d=%27M12%203v1%27%20/%3E%20%3Cpath%20d=%27M12%2020v1%27%20/%3E%20%3Cpath%20d=%27M3%2012h1%27%20/%3E%20%3Cpath%20d=%27M20%2012h1%27%20/%3E%20%3Cpath%20d=%27m18.364%205.636-.707.707%27%20/%3E%20%3Cpath%20d=%27m6.343%2017.657-.707.707%27%20/%3E%20%3Cpath%20d=%27m5.636%205.636.707.707%27%20/%3E%20%3Cpath%20d=%27m17.657%2017.657.707.707%27%20/%3E%20%3C/svg%3E)"></i><input type="range" name="light" aria-label="Brightness" min="5" max="100" step="5" value="{light}"></label></li>
-<li><label class="row"><i style="--on:#2c8f62;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-wind%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M12.8%2019.6A2%202%200%201%200%2014%2016H2%27%20/%3E%20%3Cpath%20d=%27M17.5%208a2.5%202.5%200%201%201%202%204H2%27%20/%3E%20%3Cpath%20d=%27M9.8%204.4A2%202%200%201%201%2011%208H2%27%20/%3E%20%3C/svg%3E)"></i><span>Reduce motion</span><input type="checkbox" role="switch" class="switch" name="calm" {calm}></label></li>
-</ul>
-<ul class="rows">
-<li {speakers}><label class="row"><i style="--on:#c8452f;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-speaker%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Crect%20width=%2716%27%20height=%2720%27%20x=%274%27%20y=%272%27%20rx=%272%27%20/%3E%20%3Cpath%20d=%27M12%206h.01%27%20/%3E%20%3Ccircle%20cx=%2712%27%20cy=%2714%27%20r=%274%27%20/%3E%20%3Cpath%20d=%27M12%2014h.01%27%20/%3E%20%3C/svg%3E)"></i><span>Main speaker</span><select name="room">{rooms}</select></label></li>
-<li><a class="row" href="/place"><i style="--on:#2f6fdb;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-map-pin%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M20%2010c0%204.993-5.539%2010.193-7.399%2011.799a1%201%200%200%201-1.202%200C9.539%2020.193%204%2014.993%204%2010a8%208%200%200%201%2016%200%27%20/%3E%20%3Ccircle%20cx=%2712%27%20cy=%2710%27%20r=%273%27%20/%3E%20%3C/svg%3E)"></i><span>Location</span><span class="now">{place}</span></a></li>
+<li {speakers}><label class="row"><i style="--on:#ff6a4d;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-speaker%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Crect%20width=%2716%27%20height=%2720%27%20x=%274%27%20y=%272%27%20rx=%272%27%20/%3E%20%3Cpath%20d=%27M12%206h.01%27%20/%3E%20%3Ccircle%20cx=%2712%27%20cy=%2714%27%20r=%274%27%20/%3E%20%3Cpath%20d=%27M12%2014h.01%27%20/%3E%20%3C/svg%3E)"></i><span>Main speaker</span><select name="room">{rooms}</select></label></li>
+<li><a class="row" href="/place"><i style="--on:#4d9dff;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-map-pin%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M20%2010c0%204.993-5.539%2010.193-7.399%2011.799a1%201%200%200%201-1.202%200C9.539%2020.193%204%2014.993%204%2010a8%208%200%200%201%2016%200%27%20/%3E%20%3Ccircle%20cx=%2712%27%20cy=%2710%27%20r=%273%27%20/%3E%20%3C/svg%3E)"></i><span>Location</span><span class="now">{place}</span></a></li>
 </ul>
 <ul class="rows" {apps}>{owned}</ul>
+<ul class="rows">
+<li><a class="row" href="/software"><i style="--on:#34d15f;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-download%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M12%2015V3%27%20/%3E%20%3Cpath%20d=%27M21%2015v4a2%202%200%200%201-2%202H5a2%202%200%200%201-2-2v-4%27%20/%3E%20%3Cpath%20d=%27m7%2010%205%205%205-5%27%20/%3E%20%3C/svg%3E)"></i><span>Software</span><span class="now">{software}</span></a></li>
+<li><div class="row"><i style="--on:#6f9bff;--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-wifi%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M12%2020h.01%27%20/%3E%20%3Cpath%20d=%27M2%208.82a15%2015%200%200%201%2020%200%27%20/%3E%20%3Cpath%20d=%27M5%2012.859a10%2010%200%200%201%2014%200%27%20/%3E%20%3Cpath%20d=%27M8.5%2016.429a5%205%200%200%201%207%200%27%20/%3E%20%3C/svg%3E)"></i><span>Wi-Fi</span><span class="now">{wifi}</span></div></li>
+</ul>
 <dialog aria-labelledby="add" tabindex="-1" autofocus>
 <h2 id="add">Add to home screen</h2>
 <ol class="apple"><li><h2>Tap Share <i style="--it:url(data:image/svg+xml,%3Csvg%20class=%27lucide%20lucide-smartphone%27%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27gray%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%20%3E%20%3Cpath%20d=%27M12%202v13%27%20/%3E%20%3Cpath%20d=%27m16%206-4-4-4%204%27%20/%3E%20%3Cpath%20d=%27M4%2012v8a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2v-8%27%20/%3E%20%3C/svg%3E)"></i></h2><p>If you don’t see it, it’s behind the button with three dots.</p></li><li><h2>Choose Add to Home Screen</h2><p>It may be further down the list.</p></li></ol>
@@ -73,8 +91,25 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radiu
 const toast = document.querySelector('.toast'), light = document.querySelector('[name=light]')
 const send = (name, value) => fetch('/', { method: 'POST', body: new URLSearchParams({ [name]: value }) })
   .then((a) => a.ok, () => false).then((ok) => { toast.hidden = ok })
-document.onchange = ({ target: it }) => { if (it !== light) send(it.name, it.type === 'checkbox' ? +it.checked : it.value) }
-const fill = () => light.style.setProperty('--at', (light.value - light.min) / (light.max - light.min) * 100 + '%')
+const knob = document.querySelector('.knob'), faces = document.querySelector('.faces')
+document.onchange = ({ target: it }) => {
+  if (it === light) return
+  if (it.name === 'watch') wear(it)
+  send(it.name, it.type === 'checkbox' ? +it.checked : it.value)
+}
+/** The knob on top shows it too, and the page is lit by it. */
+const wear = (it) => {
+  const was = [...knob.querySelectorAll('img')], now = it.nextElementSibling.cloneNode()
+  knob.classList.toggle('photo', it.value === 'Photo')
+  was.at(-1).after(now)
+  document.body.style.setProperty('--light', it.parentNode.style.getPropertyValue('--light'))
+  setTimeout(() => was.forEach((old) => old.remove()), 500)
+}
+const worn = faces.querySelector(':checked')
+if (worn) faces.scrollLeft = worn.parentNode.offsetLeft - faces.clientWidth / 2 + 30
+const [hour, minute] = new Date().toTimeString().split(':')
+knob.querySelector('b').innerHTML = `${hour}<s>:</s>${minute}`
+const fill = () => light.parentNode.style.setProperty('--at', (light.value - light.min) / (light.max - light.min) * 100 + '%')
 // The knob follows along, one step at a time.
 let busy, next
 light.oninput = async () => {
@@ -85,6 +120,13 @@ light.oninput = async () => {
   busy = false
 }
 fill()
+// The picture they tap goes along to its page, and comes back from there.
+const along = (to) => {
+  const it = to && document.querySelector(`a.row[href="${new URL(to).pathname}"] img`)
+  if (it) it.style.viewTransitionName = 'app'
+}
+onpageswap = (e) => e.viewTransition && along(e.activation?.entry.url)
+onpagereveal = (e) => e.viewTransition && along(self.navigation?.activation?.from?.url)
 // Something may have been set elsewhere since.
 onpageshow = (e) => { if (e.persisted) location.reload() }
 

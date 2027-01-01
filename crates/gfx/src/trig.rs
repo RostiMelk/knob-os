@@ -36,13 +36,30 @@ pub fn direction(turn: u16) -> (i32, i32) {
     (sin(turn), -cos(turn))
 }
 
+/// Where a place is around the middle, as an angle, to a quarter of a degree.
+/// It's less than 16 away.
+pub fn turn(x: f32, y: f32) -> u16 {
+    let (wide, high) = (x.abs(), y.abs());
+    // The chip divides whole numbers itself, and others in software.
+    let (less, more) = ((wide.min(high) * 65536.0) as u32, (wide.max(high) * 65536.0) as u32);
+    if more == 0 {
+        return 0;
+    }
+    // An eighth of a circle, in parts of one.
+    let t = ((less << 12) / more) as f32 * (1.0 / 4096.0);
+    let eighth = t * (0.125 + 0.0434 * (1.0 - t));
+    let quarter = if wide <= high { eighth } else { 0.25 - eighth };
+    let half = if y <= 0.0 { quarter } else { 0.5 - quarter };
+    ((if x >= 0.0 { half } else { 1.0 - half }) * 65536.0) as i32 as u16
+}
+
 /// Square roots of numbers that change little from one to the next, found by
 /// walking on from the last.
 pub struct Root(i32);
 
 impl Root {
     pub fn new(v: i32) -> Root {
-        Root(isqrt(v.max(0) as u32) as i32)
+        Root(root(v.max(0) as u32))
     }
 
     #[inline(always)]
@@ -58,6 +75,53 @@ impl Root {
     }
 }
 
+/// `leading_zeros`, which the compiler doesn't know that the chip can do.
+#[inline(always)]
+fn zeros(v: u32) -> u32 {
+    #[cfg(target_arch = "xtensa")]
+    {
+        let n;
+        // SAFETY: it only looks at one register and sets another.
+        unsafe { core::arch::asm!("nsau {}, {}", out(reg) n, in(reg) v, options(pure, nomem, nostack)) };
+        n
+    }
+    #[cfg(not(target_arch = "xtensa"))]
+    v.leading_zeros()
+}
+
+/// Square roots of 2^24 times each, in half.
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data.trig"))]
+static ROOTS: [u16; 258] = {
+    let mut roots = [0; 258];
+    let mut i = 0;
+    while i < 258 {
+        let v = (i as u64) << 24;
+        let (mut root, mut bit) = (0u64, 1 << 17);
+        while bit > 0 {
+            if (root + bit) * (root + bit) <= v {
+                root += bit;
+            }
+            bit >>= 1;
+        }
+        roots[i] = (root >> 1) as u16;
+        i += 1;
+    }
+    roots
+};
+
+/// As good as exact, and a lot quicker.
+#[inline(always)]
+pub fn root(v: u32) -> i32 {
+    if v < 1 << 8 {
+        return isqrt(v) as i32;
+    }
+    let up = zeros(v) & !1;
+    let v = v << up;
+    let (a, b) = (ROOTS[(v >> 24) as usize] as u32, ROOTS[(v >> 24) as usize + 1] as u32);
+    ((a + ((b - a) * (v >> 8 & 0xffff) >> 16)) >> (up / 2)) as i32 * 2
+}
+
+/// Exact, for tables.
 pub const fn isqrt(v: u32) -> u32 {
     if v == 0 {
         return 0;

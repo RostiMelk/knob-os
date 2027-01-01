@@ -15,14 +15,14 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::Duration;
 use shell::gfx::rgb;
-use shell::{MAX_LEAVING, MAX_NEXT, MAX_STOPS};
+use shell::{MAX_LEAVING, MAX_NEXT, MAX_STOPS, Module};
 
 use crate::assistant::pick;
 use crate::form::field;
 use crate::link::{News, asked, tell};
 use crate::memory::{pack, unpack};
 use crate::net::{Ask, Net};
-use crate::pages::{Reply, Request, html, searching};
+use crate::pages::{Reply, Request, html, icon, searching};
 use crate::{Key, Memory, json};
 
 pub const PAGE: &str = "/stops";
@@ -96,11 +96,12 @@ impl Board {
     pub fn answer(&self, ask: &Request) -> Reply {
         match (ask.method, ask.path) {
             ("GET", PAGE) => {
-                let row = |s: &Stop| format!("<li><div class=\"row\"><span>{}</span><button class=\"out\" name=\"remove\" value=\"{}\">Remove</button></div></li>", html(&s.name), s.id);
+                let row = |s: &Stop| format!("<li><div class=\"row\"><span>{}</span><button name=\"remove\" value=\"{}\">Remove</button></div></li>", html(&s.name), s.id);
                 let (rows, count) = self.with(|all| (all.iter().map(row).collect::<String>(), all.len()));
                 let hidden = |yes| if yes { "hidden" } else { "" };
                 Reply::Page(searching(
                     &include_str!("../pages/stops.html")
+                        .replace("{icon}", icon(Module::Departures))
                         .replace("{stops}", &rows)
                         .replace("{none}", hidden(count == 0))
                         .replace("{full}", hidden(count == MAX_STOPS))

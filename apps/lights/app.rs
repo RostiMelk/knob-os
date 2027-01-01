@@ -1,10 +1,12 @@
-use gfx::{List, Shine, W, rgb};
+use gfx::glow::blend;
+use gfx::{Glow, H, List, W, rgb};
 
 use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
+use crate::ground::Ground;
 use crate::host::{Action, Dim, Event, Haptic, Lamp, Lamps, MAX_LAMPS};
 use crate::services::{Place as Goes, Services};
-use crate::stage::{self, Button, NOTE_Y, Row, Rows};
+use crate::stage::{self, Button, NOTE_Y, Row, Rows, live};
 use crate::text::{Str, fit};
 use crate::{WHITE, assets};
 
@@ -31,10 +33,12 @@ struct Place {
     inside: bool,
     /// How much light it gives, 0 to 1, on its way to what it should be.
     shines: Spring,
+    /// The thumb of its switch.
+    thumb: Spring,
 }
 
 impl Place {
-    const NONE: Place = Place { name: Str::new(), on: false, level: None, color: 0, there: false, all: false, inside: false, shines: Spring::new(0.0, 16.0) };
+    const NONE: Place = Place { name: Str::new(), on: false, level: None, color: 0, there: false, all: false, inside: false, shines: Spring::new(0.0, 16.0), thumb: Spring::bouncy(0.0, 15.0, 0.35) };
 
     fn says(&self) -> Str<48> {
         match self {
@@ -49,35 +53,40 @@ impl Place {
         if self.on { self.level.unwrap_or(100) } else { 0 }
     }
 
-    /// `strong` is how bright the light gets where it's the brightest.
-    fn shine(&self, strong: f32) -> Shine {
+    /// On its way to how it should look.
+    fn aim(&mut self) {
+        self.shines.to = match self.percent() {
+            0 => 0.0,
+            level => lerp(LEAST, 1.0, level as f32 / 100.0),
+        };
+        self.thumb.to = self.on as i32 as f32;
+    }
+
+    /// It shines from the top, dark enough to read on.
+    fn glow(&self) -> Glow {
+        const STRONG: f32 = 0.6;
         let lit = self.shines.at.clamp(0.0, 1.0);
         // It comes on from what it looks like when it's off.
         let on = (lit / LEAST).min(1.0);
-        let (pale, deep) = (mixed(self.color, 0xffffff, 0.3), deep(self.color));
-        let core = mixed(deep, pale, lit * strong);
-        Shine {
-            core: mixed(OFF.core, mixed(0, core, lerp(0.7, 1.0, lit) * strong), on),
-            edge: mixed(OFF.edge, mixed(0, deep, lerp(0.12, 0.8, lit) * strong), on),
-        }
+        let (pale, deep) = (blend(self.color, 0xffffff, 0.3), deep(self.color));
+        let core = blend(0, blend(deep, pale, lit * STRONG), lerp(0.7, 1.0, lit) * STRONG);
+        let edge = blend(0, deep, lerp(0.12, 0.8, lit) * STRONG * 0.6);
+        Glow::halo(W / 2, W / 4, W, blend(OFF, edge, on), blend(OFF, core, on), 1.0)
     }
 }
 
-const OFF: Shine = Shine { core: 0x2a2a2d, edge: 0x1a1a1c };
+const OFF: u32 = 0x1a1a1c;
+/// With all of them off.
+const GROUND: u32 = 0x101010;
 /// How much the dimmest lamp shines.
 const LEAST: f32 = 0.2;
-
-fn mixed(from: u32, to: u32, t: f32) -> u32 {
-    let part = |shift: u32| (lerp((from >> shift & 255) as f32, (to >> shift & 255) as f32, t) as u32) << shift;
-    part(16) | part(8) | part(0)
-}
 
 /// What a color becomes where there's less of it. Lamps say how white they are
 /// in pale colors, and those would only turn gray.
 fn deep(color: u32) -> u32 {
     let [r, g, b] = [16, 8, 0].map(|shift| (color >> shift & 255) as i32);
     let white = g >= 0xc0 && b >= 0x60 && r + 16 >= b && (r - g).abs() < 64;
-    if white { mixed(0x9dbcff, 0xff9838, ((r - b + 10) as f32 / 90.0).clamp(0.0, 1.0)) } else { color }
+    if white { blend(0x9dbcff, 0xff9838, ((r - b + 10) as f32 / 90.0).clamp(0.0, 1.0)) } else { color }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -172,12 +181,13 @@ impl AppMain {
             let name = Str::from(lamp.name);
             // Most of the time it's where it was.
             let was = before[..known].get(i).filter(|p| p.name == name).or(before[..known].iter().find(|p| p.name == name));
-            let shines = was.map_or(Spring::new(0.0, 16.0), |p| p.shines);
+            let Place { shines, thumb, .. } = *was.unwrap_or(&Place::NONE);
             let Lamp { on, level, color, there, all, inside, .. } = *lamp;
-            *to = Place { name, on, level, color, there, all, inside, shines };
-            to.shines.to = shines_at(to);
+            *to = Place { name, on, level, color, there, all, inside, shines, thumb };
+            to.aim();
             if first {
                 to.shines.jump(to.shines.to);
+                to.thumb.jump(to.thumb.to);
             }
         }
         // Someone may have named another one, before the one they look at.
@@ -255,44 +265,54 @@ impl AppMain {
                 Dim::To(_) if some_on && !place.on => {}
                 Dim::To(level) => (place.on, place.level) = (true, place.level.map(|_| level)),
             }
-            place.shines.to = shines_at(place);
+            place.aim();
         }
         if let Some(room) = self.above(i) {
             let on = self.listed(Some(room)).any(|i| self.places[i].on);
             self.places[room].on = on;
-            self.places[room].shines.to = shines_at(&self.places[room]);
+            self.places[room].aim();
         }
         s.act(Action::Lamp(i as u8, dim));
     }
 
     fn row(&self, i: usize) -> Row<'_> {
         let place = &self.places[i];
-        let on = place.there.then(|| (place.shines.at / LEAST).min(1.0));
-        Row::new(place.name.as_str()).about(place.says()).switch(on, rgb(mixed(deep(place.color), 0xffffff, 0.12)))
+        Row::new(place.name.as_str()).about(place.says()).switch(place.there.then_some(place.thumb), rgb(blend(deep(place.color), 0xffffff, 0.12)))
     }
 
-    fn draw_light(&self, l: &mut List, i: usize) {
+    /// What the switches that are on throw on the glass, from where they are.
+    fn spill(&self, rows: &Rows, room: Option<usize>) -> Glow {
+        let (mut all, mut height, mut color) = (0.0, 0.0, 0);
+        let count = self.rows(room);
+        rows.each_seen(count, |n, y, seen| {
+            let Some(i) = self.listed(room).nth(n) else { return };
+            let place = &self.places[i];
+            let lit = place.shines.at.clamp(0.0, 1.0) * seen;
+            if lit > 0.0 {
+                all += lit;
+                height += lit * y as f32;
+                color = blend(color, deep(place.color), lit / all);
+            }
+        });
+        if all < 0.01 {
+            return Glow::plain(GROUND);
+        }
+        let strong = all / (all + 0.9);
+        Glow::halo(stage::SWITCH_MID, (height / all) as i32, 230, blend(GROUND, blend(0, color, 0.13), strong), color, strong * 0.72)
+    }
+
+    fn draw_light(&self, l: &mut List, s: &Services, i: usize) {
         let place = &self.places[i];
-        // It shines from the top, dark enough to read on.
-        l.shine(W * 8, W * 4, W * 16 * 9 / 5, place.shine(0.6), 32);
         stage::ticks(l, place.shines.at.min(1.0) * place.percent() as f32 * 0.6, WHITE, 32);
         stage::line(l, 94, assets::TEXT_22, fit(&assets::TEXT_22, place.name.as_str(), 210).as_str(), WHITE, 32);
         stage::line(l, 156, if place.on { assets::DIGITS_84 } else { assets::TITLE_28 }, place.says().as_str(), WHITE, 32);
         stage::line(l, 212, assets::TEXT_16, if place.on { "Tap to switch off" } else { "Tap to switch on" }, WHITE, stage::SOFT);
         if self.holds(i) {
-            LEFT.draw(l, assets::BACK, "Back", None);
-            RIGHT.draw(l, "", "Lamps", None);
+            LEFT.draw(l, s, assets::BACK, "Back", None);
+            RIGHT.draw(l, s, "", "Lamps", None);
         } else {
-            ALONE.draw(l, assets::BACK, "Back", None);
+            ALONE.draw(l, s, assets::BACK, "Back", None);
         }
-    }
-}
-
-/// Even the dimmest looks lit.
-fn shines_at(place: &Place) -> f32 {
-    match place.percent() {
-        0 => 0.0,
-        level => lerp(LEAST, 1.0, level as f32 / 100.0),
     }
 }
 
@@ -432,6 +452,19 @@ impl App for AppMain {
         out
     }
 
+    fn live(&self, l: &mut List, _s: &Services) {
+        // How bright it is on average where there's light.
+        let lit = || self.places[..self.count].iter().filter(|p| p.on && p.there && !p.all);
+        let (all, n) = lit().fold((0, 0), |(all, n), p| (all + p.percent() as u32, n + 1));
+        let here = self.how == How::Here;
+        let color = rgb(if here && n == 0 { 0x6b5a34 } else { 0xffe27a });
+        live::disc(l, -22, 128.0, color);
+        l.bar((W * 8, (H / 2 + 3) * 16), (W * 8, (H / 2 + 31) * 16), 51 * 16, color, 32);
+        if here {
+            live::dial(l, all as f32 / n.max(1) as f32 / 100.0, rgb(0xff7a1a), rgb(0xffd75a), rgb(0xffc42e));
+        }
+    }
+
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
         let now = s.now();
         if self.asked.is_none_or(|t| now.wrapping_sub(t) > FRESH_MS) {
@@ -440,13 +473,19 @@ impl App for AppMain {
         }
         let mut moving = self.rooms.tick(by) | self.lamps.tick(by);
         for place in &mut self.places[..self.count] {
-            moving |= place.shines.step(by);
+            moving |= place.shines.step(by) | place.thumb.step(by);
         }
         moving
     }
 
-    fn ground(&self, _s: &Services) -> Option<u16> {
-        Some(if self.scans() { PAPER.around } else { stage::PLAIN })
+    fn ground(&self, _s: &Services) -> Option<Ground> {
+        match self.page {
+            _ if self.scans() => Some(Ground::Plain(PAPER.around)),
+            _ if self.how != How::Here || self.count == 0 => Some(Ground::Plain(stage::PLAIN)),
+            Page::Dim(i) => Some(Ground::Live(self.places[i].glow())),
+            Page::Room(i) => Some(Ground::Live(self.spill(&self.lamps, Some(i)))),
+            Page::Rooms | Page::Scan => Some(Ground::Live(self.spill(&self.rooms, None))),
+        }
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -472,11 +511,11 @@ impl App for AppMain {
             });
         };
         match self.page {
-            Page::Dim(i) => self.draw_light(l, i),
+            Page::Dim(i) => self.draw_light(l, s, i),
             Page::Rooms => list(l, "Lights", &self.rooms, None),
             Page::Room(i) => {
                 list(l, self.places[i].name.as_str(), &self.lamps, Some(i));
-                stage::back(l);
+                stage::back(l, s);
             }
             Page::Scan => stage::scan(l, code, PAPER, "Scan to arrange rooms", "From your phone", NEEDS),
         }

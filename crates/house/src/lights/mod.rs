@@ -16,13 +16,13 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
-use shell::{Dim, MAX_LAMPS};
+use shell::{Dim, MAX_LAMPS, Module};
 
 use crate::form::field;
 use crate::link::{Bulbs, News, Wish, WISHES, tell};
 use crate::memory::{pack, unpack};
 use crate::net::{Net, Trouble, Whereabouts, Wire};
-use crate::pages::{Reply, Request, part};
+use crate::pages::{Reply, Request, icon, part};
 use crate::{Key, Memory, json};
 use coap::{Client, Method};
 
@@ -320,6 +320,7 @@ impl Door {
                 };
                 Reply::Page(part(
                     &include_str!("../../pages/lights.html")
+                        .replace("{icon}", icon(Module::Lights))
                         .replace("{tries}", if how == How::Tries { "<meta http-equiv=\"refresh\" content=\"1\">" } else { "" })
                         .replace("{busy}", hidden(how == How::Tries))
                         .replace("{done}", hidden(how == How::Knows))

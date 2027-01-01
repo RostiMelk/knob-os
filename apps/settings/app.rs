@@ -1,8 +1,9 @@
 use gfx::{Align, List, W, Zoom, rgb};
 
-use crate::anim::Step;
+use crate::anim::{Spring, Step};
 use crate::app::{App, Stays};
 use crate::faces::{self, Hours};
+use crate::ground::Ground;
 use crate::host::{Action, Event, Haptic, Order, Power, Preferences, Setback, Watch};
 use crate::services::{Place, Services};
 use crate::stage::{self, Button, Carousel, Row, Rows};
@@ -73,6 +74,8 @@ pub struct AppMain {
     /// The clocks to choose from. They go round.
     clocks: Carousel,
     hours: Hours,
+    /// How far out the two beside it still are. They come in once it's there.
+    beside: Spring,
 }
 
 /// How wide the clock in the middle is, how high, and how far the next one.
@@ -108,7 +111,15 @@ fn clock(i: i32) -> Watch {
 
 impl AppMain {
     pub const fn new() -> AppMain {
-        AppMain { page: Page::List, rows: Rows::new(102, FIT), rooms: Rows::new(122, 3), notes: NOTES, clocks: Carousel::new(), hours: Hours::new() }
+        AppMain {
+            page: Page::List,
+            rows: Rows::new(102, FIT),
+            rooms: Rows::new(122, 3),
+            notes: NOTES,
+            clocks: Carousel::new(),
+            hours: Hours::new(),
+            beside: Spring::new(0.0, 14.0),
+        }
     }
 
     fn row(item: Item, s: &Services) -> Row<'static> {
@@ -178,6 +189,7 @@ impl AppMain {
             Item::Clock => {
                 self.clocks.jump(s.preferences.watch as i32);
                 self.hours = Hours::new();
+                self.beside.at = 1.0;
                 self.page = Page::Clock;
             }
             Item::Motion => s.prefer(Preferences { calm: !s.preferences.calm, ..s.preferences }),
@@ -195,9 +207,9 @@ fn says_what(s: &Services) -> bool {
     s.system.setback.is_none() && notes(s).next().is_some()
 }
 
-fn answers(l: &mut List, go: &str) {
-    stage::LEFT.draw(l, "", "Later", None);
-    stage::RIGHT.draw(l, "", go, Some(stage::GREEN));
+fn answers(l: &mut List, s: &Services, go: &str) {
+    stage::LEFT.draw(l, s, "", "Later", None);
+    stage::RIGHT.draw(l, s, "", go, Some(stage::GREEN));
 }
 
 impl App for AppMain {
@@ -245,6 +257,7 @@ impl App for AppMain {
             }
             Page::Clock => {
                 self.clocks.by(by);
+                self.hours.nudge(by);
                 s.act(Haptic::Tick);
             }
             Page::Scan | Page::Town | Page::Phone | Page::Offer | Page::Update => {}
@@ -329,8 +342,8 @@ impl App for AppMain {
         }
     }
 
-    fn ground(&self, _s: &Services) -> Option<u16> {
-        matches!(self.page, Page::Scan | Page::Town | Page::Phone).then_some(PAPER.around)
+    fn ground(&self, _s: &Services) -> Option<Ground> {
+        matches!(self.page, Page::Scan | Page::Town | Page::Phone).then_some(Ground::Plain(PAPER.around))
     }
 
     fn bar_at(&self, _s: &Services) -> i32 {
@@ -363,6 +376,7 @@ impl App for AppMain {
         let mut busy = self.rows.tick(by) | self.rooms.tick(by) | self.notes.tick(by);
         if self.page == Page::Clock {
             self.clocks.step(by);
+            self.beside.step(by);
             self.hours.step(by, s.time().unwrap_or(0));
             // Their hands move.
             busy = true;
@@ -391,11 +405,12 @@ impl App for AppMain {
                 let all = Preferences::RESTS.len();
                 stage::ticks(l, ((rest(s) + 1) * 60 / all) as f32, WHITE, 32);
                 let (number, unit) = spoken(s.preferences.rest);
-                stage::amount(l, number, unit);
+                stage::amount(l, number, unit, stage::STILL);
                 stage::line(l, 231, assets::TEXT_16, "Until the clock comes up", WHITE, stage::QUIET);
             }
             Page::Clock => {
-                for (i, _, x, size) in stage::places(self.clocks.at.at, CLOCK_GAP, CLOCK, 0.72) {
+                let gap = CLOCK_GAP + self.beside.at * 90.0;
+                for (i, _, x, size) in stage::places(self.clocks.at.at, gap, CLOCK, 0.72) {
                     let zoom = Zoom { size: size as i32 * 256 / W, x: (x * 16.0) as i32, y: CLOCK_Y * 16 };
                     faces::draw_small(clock(i), l, s, &self.hours, zoom);
                 }
@@ -407,7 +422,7 @@ impl App for AppMain {
                 };
                 stage::caption(l, now.name(), about);
                 if now == Watch::Photo && s.photo.is_some() {
-                    CHANGE.draw(l, "", "Change photo", None);
+                    CHANGE.draw(l, s, "", "Change photo", None);
                 }
             }
             Page::Scan if s.trial.is_some() => faces::draw_trial(l, s, &self.hours),
@@ -420,8 +435,8 @@ impl App for AppMain {
                 title.push(s.system.update.as_str());
                 if says_what(s) {
                     stage::line(l, 132, assets::TITLE_28, title.as_str(), WHITE, 32);
-                    WHAT.draw(l, "", "What\u{2019}s new", None);
-                    return answers(l, "Update");
+                    WHAT.draw(l, s, "", "What\u{2019}s new", None);
+                    return answers(l, s, "Update");
                 }
                 let (lines, go) = match s.system.setback {
                     None => (["Keep the knob plugged in", "until it has restarted"], "Update"),
@@ -429,7 +444,7 @@ impl App for AppMain {
                     Some(Setback::Undone) => (["It didn\u{2019}t work last time", "so this version came back"], "Try again"),
                 };
                 stage::note(l, 132, title.as_str(), lines);
-                answers(l, go);
+                answers(l, s, go);
             }
             Page::Notes => {
                 let of = if s.system.update.is_empty() { VERSION } else { s.system.update.as_str() };

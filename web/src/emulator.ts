@@ -17,6 +17,7 @@ interface Exports {
   knob_stations(): void;
   knob_view(): number;
   knob_scene(name: number, ms: number): number;
+  knob_play(ms: number, hands: boolean): number;
 }
 
 /** In the order of `shell::View`. */
@@ -45,29 +46,16 @@ const pixels = (memory: WebAssembly.Memory, at: number, width: number, height: n
   return image;
 };
 
-/** The screen as one of `crates/image/src/scenarios.rs` leaves it after `ms`. */
-export async function scene(name: string, ms: number): Promise<ImageData> {
-  const knob = (await WebAssembly.instantiate(await compiled)).exports as unknown as Exports;
-  const bytes = new TextEncoder().encode(name);
-  new Uint8Array(knob.memory.buffer, knob.knob_buffer(0)).set(bytes);
-  const at = knob.knob_scene(bytes.length, ms);
-  if (!at) throw new Error(`There is no scenario called ${name}`);
-  return pixels(knob.memory, at, 360, 360);
-}
+const fresh = async () => (await WebAssembly.instantiate(await compiled)).exports as unknown as Exports;
 
-/** One knob: the firmware's own interface code, drawing into a canvas. */
-export class Emulator {
-  private readonly started = performance.now();
+/** The firmware's own interface code, drawing into a canvas. */
+abstract class Running {
   private frame = 0;
 
-  private constructor(private readonly knob: Exports) {}
+  protected constructor(protected readonly knob: Exports) {}
 
-  static async start(modules: number, calm: boolean): Promise<Emulator> {
-    const instance = await WebAssembly.instantiate(await compiled);
-    const knob = instance.exports as unknown as Exports;
-    knob.knob_start(HOME, modules, calm, FIRST);
-    return new Emulator(knob);
-  }
+  /** Works out the next frame, and returns how many tiles it has. */
+  protected abstract next(now: number): number;
 
   run(screen: CanvasRenderingContext2D) {
     const next = () => {
@@ -83,11 +71,59 @@ export class Emulator {
 
   private draw(screen: CanvasRenderingContext2D) {
     const k = this.knob;
-    const tiles = k.knob_frame(performance.now() - this.started);
+    const tiles = this.next(performance.now());
     for (let i = 0; i < tiles; i++) {
       const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = new Int32Array(k.memory.buffer, k.knob_render(i), 4);
       screen.putImageData(pixels(k.memory, k.knob_buffer(i), x1 - x0, y1 - y0), x0, y0);
     }
+  }
+
+}
+
+/** One of `crates/image/src/scenarios.rs`. */
+export class Scene extends Running {
+  private last = 0;
+
+  private constructor(
+    knob: Exports,
+    /** The screen as it is to begin with. */
+    readonly image: ImageData,
+    private at: number,
+    private readonly hands: boolean,
+  ) {
+    super(knob);
+  }
+
+  /** As it is after `ms`. `run` goes on from there, with `hands` the way the scenario does. */
+  static async open(name: string, ms: number, hands = false): Promise<Scene> {
+    const knob = await fresh();
+    const bytes = new TextEncoder().encode(name);
+    new Uint8Array(knob.memory.buffer, knob.knob_buffer(0)).set(bytes);
+    const at = knob.knob_scene(bytes.length, ms);
+    if (!at) throw new Error(`There is no scenario called ${name}`);
+    return new Scene(knob, pixels(knob.memory, at, 360, 360), ms, hands);
+  }
+
+  /** It waits while nobody runs it. */
+  protected next(now: number) {
+    this.at += Math.min(now - this.last, 50);
+    this.last = now;
+    return this.knob.knob_play(this.at, this.hands);
+  }
+}
+
+/** One that does what people do to it. */
+export class Emulator extends Running {
+  private readonly started = performance.now();
+
+  static async start(modules: number, calm: boolean): Promise<Emulator> {
+    const knob = await fresh();
+    knob.knob_start(HOME, modules, calm, FIRST);
+    return new Emulator(knob);
+  }
+
+  protected next(now: number) {
+    return this.knob.knob_frame(now - this.started);
   }
 
   turn(by: number) {

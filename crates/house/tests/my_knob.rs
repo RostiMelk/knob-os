@@ -41,16 +41,14 @@ fn every_part_is_reached_from_it_and_leads_back() {
     let parts = Parts::default();
     let all = parts.with("spotify,podcasts,lights,departures");
     let page = see(&all, "/");
-    let links: Vec<_> = page.split("class=\"row\" href=\"/").skip(1).map(|l| format!("/{}", l.split('"').next().unwrap())).collect();
-    assert_eq!(links, ["/software", "/photo", "/place", "/spotify", "/lights", "/stops"]);
+    let links: Vec<_> = page.split("<a class=\"").skip(1).map(|l| l.split('"').nth(2).unwrap()).collect();
+    assert_eq!(links, ["/photo", "/place", "/spotify", "/lights", "/stops", "/software"]);
     for link in links {
-        assert!(see(&all, &link).contains("href=\"/\""), "{link} is a dead end");
+        assert!(see(&all, link).contains("href=\"/\""), "{link} is a dead end");
     }
     // Nobody has to set up what isn't there.
     let some = see(&parts.with("radio,podcasts"), "/");
     assert!(some.contains("href=\"/spotify\"") && some.contains("Podcasts") && !some.contains("href=\"/lights\""));
-    assert_eq!(ask(&all, "GET", "/icon/lights", ""), Reply::Icon(Module::Lights));
-    assert_eq!(ask(&all, "GET", "/icon/nothing", ""), Reply::Unknown);
 }
 
 #[test]
@@ -58,7 +56,7 @@ fn it_says_how_things_are() {
     let parts = Parts::default();
     let knob = parts.with("departures");
     ask(&knob, "POST", "/stops", "id=NSR%3AStopPlace%3A1&name=Torget+%3Cb%3E");
-    parts.4.show("Bergen");
+    ask(&knob, "POST", "/place", "name=Bergen&zone=Europe%2FOslo&north=60.39&east=5.32");
     let page = see(&knob, "/");
     assert!(page.contains("Torget &lt;b&gt;") && page.contains("Bergen") && page.contains(shell::VERSION));
     assert!(page.contains("value=\"Quarters\"") && !page.contains("value=\"Photo\""), "there's no photo to show");
@@ -91,7 +89,7 @@ fn what_is_set_on_a_phone_is_set_on_the_knob() {
     assert_eq!(shell.services.take_action(), None::<Action>);
     // It also says so to the next phone, and is kept.
     let page = see(&knob, "/");
-    for part in ["value=\"35\"", "value=\"Contour\" selected", "value=\"300\" selected", "role=\"switch\" class=\"switch\" name=\"calm\" checked", "Home<small>"] {
+    for part in ["value=\"35\"", "value=\"Contour\" checked", "value=\"300\" selected", "role=\"switch\" class=\"switch\" name=\"calm\" checked", "Home</span>"] {
         assert!(page.contains(part), "{part}");
     }
     assert_eq!(block_on(house::link::preferred()), wanted);
@@ -101,16 +99,20 @@ fn what_is_set_on_a_phone_is_set_on_the_knob() {
     }
 
     // A new version is offered there too, and it's only installed from there.
-    assert!(see(&knob, "/").contains(&format!("Version {}", shell::VERSION)));
+    assert!(see(&knob, "/").contains(shell::VERSION));
     assert!(matches!(ask(&knob, "POST", "/software", ""), Reply::Bad(_)));
     block_on(tell(News::Latest(Latest { version: "99.0.0".into(), notes: vec!["Dogs & cats".into()] })));
     front.tick(&mut shell, 48);
-    assert!(see(&knob, "/").contains("Version 99.0.0 is ready"));
+    assert!(see(&knob, "/").contains("99.0.0 is ready"));
     let page = see(&knob, "/software");
     assert!(page.contains("<li>Dogs &amp; cats</li>") && page.contains("class=\"main\" >"));
     assert_eq!(ask(&knob, "POST", "/software", ""), Reply::Json("{}".into()));
+    let so_far = || knob.answer(&Request { method: "GET", path: "/software", query: "so-far", body: "", bytes: &[], from: 0 }, US);
+    assert_eq!(so_far(), Reply::Json("{\"part\":null,\"newer\":true}".into()));
     front.tick(&mut shell, 64);
     assert_eq!((shell.front(), shell.services.system.progress), (Module::Settings, Some(0)));
+    house::link::mention(Event::Updating(40));
+    assert_eq!(so_far(), Reply::Json("{\"part\":40,\"newer\":true}".into()));
     assert_eq!(block_on(house::link::wanted()), Want::Update);
 
     // Codes lead to it.

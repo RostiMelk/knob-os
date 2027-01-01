@@ -4,12 +4,11 @@
 
 use shell::assets::liked_songs;
 use shell::knob::Host;
-use shell::gfx::sky::{Clouds, Glow, Look};
 use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
     Codes,
-    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Setback, Shell,
+    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Setback, Shell,
     Show, Sky, Source, State, THUMB, TILE, Unfinished, Weather, first_song,
 };
 
@@ -158,20 +157,6 @@ const BY_PHONE: &[(u32, Step)] =
     &[(600, Step::Code), (5000, Step::Phone), (9000, Step::Joining), (11_500, Step::Joined)];
 const KNOWN: &[(u32, Step)] = &[(2200, Step::Joined)];
 
-/// What `sky::paint` made of them. On a real one it does that when the weather changes.
-macro_rules! painted {
-    ($name:literal) => {
-        // SAFETY: any bytes are clouds, or light.
-        unsafe { core::mem::transmute(*include_bytes!(concat!("../baked/", $name))) }
-    };
-}
-
-static DAY_CLOUDS: [Clouds; 2] = painted!("day.clouds");
-static DAY_GLOW: Glow = painted!("day.glow");
-static DAY: Look = sky::look(Sky::Partly, false, 4, [&DAY_CLOUDS[0], &DAY_CLOUDS[1]], &DAY_GLOW);
-static NIGHT_CLOUDS: [Clouds; 2] = painted!("night.clouds");
-static NIGHT_GLOW: Glow = painted!("night.glow");
-static NIGHT: Look = sky::look(Sky::SnowShowers, true, 14, [&NIGHT_CLOUDS[0], &NIGHT_CLOUDS[1]], &NIGHT_GLOW);
 static COVERS: &[u16] = pixels!("../baked/covers.565");
 static THUMBS: &[u16] = pixels!("../baked/thumbs.565");
 static SHOW_COVERS: &[u16] = pixels!("../baked/shows.565");
@@ -197,14 +182,37 @@ fn art(i: usize) -> Option<Image> {
     cover(i)?.large
 }
 
+/// Rain from six to nine.
+const GETS_WET: [Hour; HOURS] = hours(&[
+    (7, Sky::Partly, 0), (8, Sky::Partly, 0), (8, Sky::Fair, 0), (7, Sky::Cloudy, 0), (6, Sky::Cloudy, 0), (6, Sky::Drizzle, 5), (5, Sky::Rain, 24), (5, Sky::Rain, 12),
+    (4, Sky::Partly, 0), (4, Sky::Fair, 0), (3, Sky::Clear, 0), (3, Sky::Clear, 0), (2, Sky::Clear, 0), (2, Sky::Clear, 0), (2, Sky::Clear, 0), (2, Sky::Fair, 0),
+    (2, Sky::Fair, 0), (2, Sky::Partly, 0), (3, Sky::Partly, 0), (3, Sky::Clear, 0), (4, Sky::Clear, 0), (6, Sky::Clear, 0), (8, Sky::Clear, 0), (9, Sky::Clear, 0),
+]);
+const SNOWED_IN: [Hour; HOURS] = hours(&[
+    (-24, Sky::SnowShowers, 14), (-24, Sky::Snow, 30), (-25, Sky::Snow, 41), (-25, Sky::Snow, 22), (-26, Sky::SnowShowers, 9), (-26, Sky::Cloudy, 0), (-27, Sky::Partly, 0), (-27, Sky::Clear, 0),
+    (-27, Sky::Clear, 0), (-27, Sky::Clear, 0), (-26, Sky::Clear, 0), (-25, Sky::Fair, 0), (-23, Sky::Fair, 0), (-21, Sky::Partly, 0), (-19, Sky::Partly, 0), (-18, Sky::Cloudy, 0),
+    (-18, Sky::Cloudy, 0), (-19, Sky::Snow, 8), (-20, Sky::Snow, 20), (-21, Sky::Snow, 20), (-22, Sky::Snow, 12), (-22, Sky::Cloudy, 0), (-23, Sky::Cloudy, 0), (-23, Sky::Clear, 0),
+]);
+
+const fn hours(all: &[(i8, Sky, u8); HOURS]) -> [Hour; HOURS] {
+    let mut hours = [Hour { sky: Sky::Clear, degrees: 0, rain: 0 }; HOURS];
+    let mut i = 0;
+    while i < HOURS {
+        let (degrees, sky, rain) = all[i];
+        hours[i] = Hour { sky, degrees, rain };
+        i += 1;
+    }
+    hours
+}
+
 const MILD: Weather = Weather {
-    sky: Sky::Partly, night: false, degrees: 7, high: 9, low: 2, wind: 4, damp: 71,
-    sun: Some((9 * 60 + 18, 15 * 60 + 21)), look: Some(&DAY),
+    sky: Sky::Partly, night: false, degrees: 7, high: 9, low: 2, wind: 4, damp: 71, rain: 23,
+    sun: Some((9 * 60 + 18, 15 * 60 + 21)), hours: GETS_WET, starts: 13,
 };
 /// As cold and as wordy as it gets.
 const HARSH: Weather = Weather {
-    sky: Sky::SnowShowers, night: true, degrees: -24, high: -18, low: -27, wind: 14, damp: 100,
-    sun: Some((9 * 60 + 18, 15 * 60 + 21)), look: Some(&NIGHT),
+    sky: Sky::SnowShowers, night: true, degrees: -24, high: -18, low: -27, wind: 14, damp: 100, rain: 184,
+    sun: Some((9 * 60 + 18, 15 * 60 + 21)), hours: SNOWED_IN, starts: 22,
 };
 
 /// Line, where to, its color, and in how many minutes the next ones leave.
@@ -250,6 +258,8 @@ const LONG_LAMPS: [Lamp; MAX_LAMPS] = [lamp("Reading lamp by the window upstairs
 
 fn leaving(shell: &mut Shell, stop: u8) {
     let Some(now) = shell.services.time() else { return };
+    // The same ones whenever it asks, so that they get here.
+    let now = now - (now + 60_000) % (5 * 60_000);
     let lines: &[Line] = if stop == 0 { &AT_HOME } else { &DOWNTOWN };
     let mut all = [Departure { line: "", to: "", color: 0, ink: 0xffff, at: [None; MAX_NEXT] }; DOWNTOWN.len()];
     for (leaves, (line, to, color, next)) in all.iter_mut().zip(lines) {

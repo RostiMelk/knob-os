@@ -4,6 +4,7 @@ use crate::WHITE;
 use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_38, TEXT_16};
+use crate::ground::Ground;
 use crate::host::{Account, Action, Event, Haptic, MAX_EPISODES, MAX_SHOWS, MAX_UNFINISHED, Order, Source, State};
 use crate::services::Services;
 use crate::stage::{self, Carousel, Looking, NEAR, Row, Rows, SMALL, Tile, Waits, Way};
@@ -114,6 +115,8 @@ pub struct AppMain {
     refused: bool,
     /// How far they jumped in what plays, in seconds, and when.
     jumped: (i32, u32),
+    /// The arrow for that gives way.
+    kick: Spring,
     /// For covers.
     waits: Waits,
 }
@@ -140,6 +143,7 @@ impl AppMain {
             rows: Rows::new(122, 4),
             refused: false,
             jumped: (0, 0),
+            kick: Spring::bouncy(0.0, 20.0, 0.5),
             waits: Waits::new(),
         }
     }
@@ -326,6 +330,7 @@ impl App for AppMain {
                 let by = if side < 0 { -15 } else { 30 };
                 let so_far = if s.now().wrapping_sub(self.jumped.1) < JUMPED_MS { self.jumped.0 } else { 0 };
                 self.jumped = (so_far + by, s.now());
+                self.kick.speed = by.signum() as f32 * 320.0;
                 s.act(Order::Jump(by));
                 s.act(Haptic::Tick);
             } else {
@@ -403,11 +408,11 @@ impl App for AppMain {
             self.jumped.0 = 0;
         }
         let blank = self.waits.tick(self.bare(s), by, s.now());
-        self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | self.looking.is_on() | jumped | blank
+        self.kick.step(by) | self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | self.looking.is_on() | jumped | blank
     }
 
-    fn ground(&self, s: &Services) -> Option<u16> {
-        self.signs_in(s).then_some(PAPER.around)
+    fn ground(&self, s: &Services) -> Option<Ground> {
+        self.signs_in(s).then_some(Ground::Plain(PAPER.around))
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -434,7 +439,7 @@ impl App for AppMain {
             return stage::caption(l, title, about);
         }
         let on = self.choice.points_at();
-        stage::tiles(l, self.choice.at.at, stage::gap(browse), SMALL, s.press, |i| {
+        stage::tiles(l, self.choice.at.at, stage::gap(browse), SMALL, if choosing { s.press } else { s.give() }, |i| {
             if !choosing && i == on {
                 return Some(self.waits.tile(p.art));
             }
@@ -493,9 +498,11 @@ impl AppMain {
     fn draw_jumps(&self, l: &mut List, shown: f32) {
         let alpha = (stage::SOFT as f32 * shown.clamp(0.0, 1.0)) as u32;
         for (x, glyph, by) in [(MID - 112, assets::BACKWARD, "15"), (MID + 112, assets::FORWARD, "30")] {
+            let pushed = self.jumped.0 != 0 && (self.jumped.0 > 0) == (x > MID);
+            let x = x + if pushed { self.kick.at as i32 } else { 0 };
             // Pressed, it says how far they got.
             let mut so_far = Str::<8>::new();
-            if (self.jumped.0 > 0) == (x > MID) && self.jumped.0 != 0 {
+            if pushed {
                 so_far.number(self.jumped.0.unsigned_abs());
             }
             stage::icon(l, x, stage::TILE_Y, ICONS_38, glyph, WHITE, alpha);

@@ -1,13 +1,15 @@
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { useEffect, useState } from "react";
 
 import { firmwareSize, SLOT } from "./flasher";
+import { Row } from "./Marks";
 import { MOST } from "./stations";
 
 const MB = new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const inMB = (bytes: number) => MB.format(bytes / 1e6);
 /** From here on it's nearly full. */
 const TIGHT = 0.95;
+/** As many as the knob has around its screen. */
+const MARKS = 60;
 
 interface Props {
   /** How many there are, if the knob gets any. */
@@ -22,22 +24,17 @@ export function Room({ stations }: Props) {
   return (
     <section className="group room" aria-labelledby="room">
       <h3 id="room">Space on the knob</h3>
-      <Bar label="System and apps" taken={firmware ?? 0} most={SLOT} says={firmware ? `${inMB(firmware)} of ${inMB(SLOT)} MB` : ""} />
-      {stations !== undefined && <Bar label="Stations" taken={stations} most={MOST} says={`${stations} of ${MOST}`} />}
+      <Row
+        label="System and apps"
+        says={firmware ? `${inMB(firmware)} of ${inMB(SLOT)} MB` : ""}
+        lit={Math.round(((firmware ?? 0) / SLOT) * MARKS)}
+        of={MARKS}
+        tight={(firmware ?? 0) >= SLOT * TIGHT}
+      />
+      {stations !== undefined && (
+        <Row label="Stations" says={`${stations} of ${MOST}`} lit={stations} of={MOST} tight={stations >= MOST * TIGHT} />
+      )}
       <p>Every app fits. They’re all on the knob, so switching one off doesn’t free up space.</p>
     </section>
-  );
-}
-
-function Bar({ label, taken, most, says }: { label: string; taken: number; most: number; says: string }) {
-  return (
-    <ProgressBar
-      label={label}
-      value={taken}
-      max={most}
-      hasValueLabel
-      formatValueLabel={() => says}
-      variant={taken >= most * TIGHT ? "warning" : "neutral"}
-    />
   );
 }

@@ -1,13 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
   <defs>
-    <linearGradient id="paper" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d9e2f4"/></linearGradient>
-    <linearGradient id="ring" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#5c91ff"/><stop offset="1" stop-color="#2657dc"/></linearGradient>
-    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#24262c"/><stop offset="1" stop-color="#08080a"/></linearGradient>
+    <radialGradient id="light"><stop stop-color="#2f6bf0" stop-opacity=".95"/><stop offset=".55" stop-color="#2450c8" stop-opacity=".5"/><stop offset="1" stop-color="#1b3a94" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ring" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#68a4ff"/><stop offset="1" stop-color="#2358d8"/></linearGradient>
   </defs>
-  <path fill="url(#paper)" d="M0 0h192v192H0z"/>
-  <ellipse cx="96" cy="108" rx="66" ry="64" fill="#3a4f86" opacity=".22"/>
-  <circle cx="96" cy="96" r="68" fill="url(#ring)"/>
-  <circle cx="96" cy="96" r="56" fill="url(#glass)"/>
+  <path fill="#0a0a0b" d="M0 0h192v192H0z"/>
+  <circle cx="96" cy="96" r="124" fill="url(#light)"/>
+  <circle cx="96" cy="96" r="66" fill="url(#ring)"/>
+  <circle cx="96" cy="96" r="55" fill="#08080a"/>
   <g fill="none" stroke-width="8" stroke-linecap="round">
     <path stroke="#fff" opacity=".18" d="M71.3 120.7A35 35 0 1 1 120.700 120.700"/>
     <path stroke="#fff" d="M71.300 120.7A35 35 0 0 1 113.500 65.700"/>

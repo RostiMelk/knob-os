@@ -5,6 +5,7 @@ use gfx::{H, List, W, Web, mix, rgb};
 use crate::anim::{Spring, Step, fade, lerp};
 use crate::app::{App, Stays};
 use crate::assets::{TEXT_16, TEXT_22, TITLE_28};
+use crate::ground::Ground;
 use crate::host::{Haptic, Preferences};
 use crate::services::Services;
 use crate::stage::{self, ORANGE, QUIET, SOFT};
@@ -369,8 +370,8 @@ impl App for AppMain {
         !by.calm || plays
     }
 
-    fn ground(&self, _s: &Services) -> Option<u16> {
-        Some(THEMES[self.theme][0])
+    fn ground(&self, _s: &Services) -> Option<Ground> {
+        Some(Ground::Plain(THEMES[self.theme][0]))
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -429,7 +430,7 @@ impl AppMain {
                 best(&mut line, s);
             }
             stage::line(l, 108, TEXT_16, line.as_str(), if self.record { ORANGE } else { WHITE }, if self.record { 32 } else { QUIET });
-            stage::amount(l, self.seconds(), "s");
+            stage::amount(l, self.seconds(), "s", stage::STILL);
             stage::line(l, 231, TEXT_16, "Tap to play again", WHITE, QUIET);
         } else {
             stage::line(l, 146, TITLE_28, "Slip", WHITE, 32);

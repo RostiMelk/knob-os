@@ -1,7 +1,7 @@
 //! An app is a folder in `apps/`:
 //!
 //! - `app.toml`: this manifest
-//! - `icon.svg`: square and opaque; the knob rounds its corners
+//! - `icon.svg`: square and opaque; everything cuts it to a disc
 //! - `app.rs`: a `pub struct AppMain` that implements `App`, unless the app
 //!   has no screen
 //!

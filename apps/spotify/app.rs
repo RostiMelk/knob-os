@@ -4,6 +4,7 @@ use crate::WHITE;
 use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_26};
+use crate::ground::Ground;
 use crate::host::{Account, Action, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
 use crate::services::{Place, Services};
 use crate::stage::{self, Carousel, FAR, Looking, NEAR, Person, Row, Rows, SMALL, Tile, Waits};
@@ -170,6 +171,7 @@ impl AppMain {
     /// The song is on its way: the row has moved there already.
     fn skipped(&mut self, by: i32, s: &mut Services) {
         s.act(Order::Skip(by));
+        s.playback.skips(by < 0);
         self.asked = (self.asked.0 + by, s.now());
     }
 
@@ -261,13 +263,13 @@ impl AppMain {
         }
     }
 
-    fn draw_people(&self, l: &mut List) {
+    fn draw_people(&self, l: &mut List, s: &Services) {
         if let Page::Person(i) = self.page {
             let person = &self.people[i];
             stage::title(l, person.name.as_str());
             stage::tiles(l, 0.0, FAR, SMALL, 0.0, |i| (i == 0).then_some(Tile::People(core::slice::from_ref(person))));
-            stage::LEFT.draw(l, "", "Back", None);
-            return stage::RIGHT.draw(l, "", "Sign out", None);
+            stage::LEFT.draw(l, s, "", "Back", None);
+            return stage::RIGHT.draw(l, s, "", "Sign out", None);
         }
         stage::title(l, "Signed in");
         self.rows.draw(l, self.rows(), |i| match self.people().get(i) {
@@ -529,8 +531,8 @@ impl App for AppMain {
         self.row.step(by) | self.choice.step(by) | self.browse.step(by) | self.rows.tick(by) | waits | self.looking.is_on() | blank
     }
 
-    fn ground(&self, s: &Services) -> Option<u16> {
-        self.signs_in(s).then_some(PAPER.around)
+    fn ground(&self, s: &Services) -> Option<Ground> {
+        self.signs_in(s).then_some(Ground::Plain(PAPER.around))
     }
 
     fn draw(&self, l: &mut List, s: &Services) {
@@ -541,7 +543,7 @@ impl App for AppMain {
             return stage::sign_in(l, codes.spotify, PAPER, self.account, if self.adding { "Tap to go back" } else { "for your playlists" });
         }
         if self.page != Page::Music {
-            return self.draw_people(l);
+            return self.draw_people(l, s);
         }
         if self.account == Account::Busy && !AppMain::listening(s) {
             stage::countdown(l, s);
@@ -552,7 +554,7 @@ impl App for AppMain {
         let browse = self.browse.at;
         if self.count > 0 && (choosing || browse > 0.02) {
             let on = self.choice.points_at();
-            stage::tiles(l, self.choice.at.at, stage::gap(browse), SMALL, s.press, |i| {
+            stage::tiles(l, self.choice.at.at, stage::gap(browse), SMALL, if choosing { s.press } else { s.give() }, |i| {
                 Some(if !choosing && i == on { self.waits.tile(p.art) } else { self.choice(i, s) })
             });
             if choosing {
@@ -566,7 +568,7 @@ impl App for AppMain {
             stage::tile(l, s.press, Module::Spotify.icon());
             return stage::caption(l, "Nothing playing", s.offline().unwrap_or("Start something on your phone"));
         }
-        stage::tiles(l, self.row.at.at, FAR, SMALL, s.press, |i| Some(self.song(i, s)));
+        stage::tiles(l, self.row.at.at, FAR, SMALL, s.give(), |i| Some(self.song(i, s)));
         if !self.row.held() {
             draw_skips(l, 1.0 - (self.row.at.at - self.row.at.to).abs() * 8.0);
         }

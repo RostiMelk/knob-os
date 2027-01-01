@@ -6,13 +6,12 @@ mod rings;
 pub use playback::*;
 pub use rings::*;
 
-use gfx::sky::Look;
+use gfx::Rect;
 
 use crate::alarms::{Alarms, DAY, WEEK};
 use crate::app::{Module, Modules, Shows};
 use crate::assets::STATIONS;
 use crate::host::*;
-use crate::stage::PLAIN;
 use crate::stations::Station;
 use crate::text::Str;
 use crate::VERSION;
@@ -78,13 +77,14 @@ pub struct Services {
     pub clock: Option<Clock>,
     told_at: u32,
     pub weather: Option<Weather>,
+    /// In how many minutes the next one leaves from their stop, and at which
+    /// minute of the day.
+    pub leaves: Option<(u32, u16)>,
     pub photo: Option<Photo>,
     /// Shows in place of that while someone tries it.
     pub trial: Option<Photo>,
     /// None until there's a network.
     pub codes: Option<Codes>,
-    /// What its picture looks like from afar.
-    pub shade: u16,
     pub queue: Queue,
     /// Where the app in front wants to go.
     pub go: Option<Place>,
@@ -92,6 +92,12 @@ pub struct Services {
     pub covered: bool,
     /// How far the finger has pushed in what's on screen, 0..=1.
     pub press: f32,
+    /// Where that is, or was.
+    pub finger: (i32, i32),
+    /// It hasn't moved since.
+    pub held: bool,
+    /// How far what plays has its cover come out, 0..=1.
+    pub beat: f32,
     now: u32,
     actions: [Option<Action>; QUEUE],
 }
@@ -111,14 +117,17 @@ impl Services {
             clock: None,
             told_at: 0,
             weather: None,
+            leaves: None,
             photo: None,
             trial: None,
             codes: None,
-            shade: PLAIN,
             queue: Queue::EMPTY,
             go: None,
             covered: false,
             press: 0.0,
+            finger: (0, 0),
+            held: false,
+            beat: 0.0,
             now: 0,
             actions: [None; QUEUE],
         }
@@ -126,6 +135,13 @@ impl Services {
 
     pub fn now(&self) -> u32 {
         self.now
+    }
+
+    /// How far a finger has pushed in what's in `rect`.
+    pub fn pushed(&self, rect: Rect) -> f32 {
+        let (x, y) = self.finger;
+        let on = (rect.x0 - 6..rect.x1 + 6).contains(&x) && (rect.y0 - 12..rect.y1 + 12).contains(&y);
+        if on { self.press } else { 0.0 }
     }
 
     /// Milliseconds since midnight.
@@ -233,6 +249,7 @@ impl Services {
                 p.by = Str::from(by);
                 p.art = art;
                 p.songs = p.songs.wrapping_add(1);
+                p.arrived();
                 p.turn(state, now, stations);
             }
             // They've given up on it already.
@@ -259,7 +276,7 @@ impl Services {
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
             Event::NotUpdated(setback) => (self.system.progress, self.system.setback) = (None, Some(setback)),
             Event::Time(clock) => (self.clock, self.told_at) = (Some(clock), now),
-            Event::Weather(None) => self.weather = None,
+            Event::Weather(weather) => self.weather = weather,
             Event::Photo(photo) => (self.photo, self.trial) = (Some(photo), None),
             Event::Trial(photo) => self.trial = Some(photo),
             Event::Codes(codes) => self.codes = Some(codes),
@@ -269,10 +286,6 @@ impl Services {
             Event::Songs { first, of, songs } => self.queue.holds(first, of, songs),
             Event::SongCover(i, cover) => self.queue.cover(i, cover),
             Event::Refused => p.turn(State::Stopped, now, stations),
-            Event::Weather(Some(w)) => {
-                self.shade = w.look.map_or(gfx::rgb(if w.night { 0x1a2440 } else { 0x3a76b6 }), Look::shade);
-                self.weather = Some(w);
-            }
             // These are for setup, and for the apps they're about.
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
             Event::Stops(_) | Event::Leaving(..) => {}

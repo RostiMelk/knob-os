@@ -18,7 +18,6 @@ log = { version = "0.4", default-features = false }
 qrcodegen-no-heap = "1.8"
 sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 shell = { path = "../shell" }
-sky = { path = "../sky" }
 # Without `scaled`, which the compiler for the knob's chip crashes on.
 zune-jpeg = { version = "0.5", default-features = false }
 

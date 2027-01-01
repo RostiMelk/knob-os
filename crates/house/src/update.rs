@@ -15,7 +15,7 @@ use embassy_time::{Duration, Instant, Timer};
 use sha2::{Digest, Sha256};
 use shell::{Event, Setback, VERSION};
 
-use crate::link::{self, Change, Latest, News, Want, change, how_it_is_set, tell};
+use crate::link::{self, Change, Latest, News, Want, change, how_it_is_set, tell, Set};
 use crate::net::{Ask, Net, piecemeal};
 use crate::pages::{Reply, Request, html, part};
 use crate::{Key, Memory};
@@ -121,21 +121,29 @@ impl Release {
 
 /// What the latest one brings, and a way to it.
 pub fn answer(ask: &Request) -> Reply {
-    let latest = how_it_is_set().latest;
+    let Set { latest, progress, .. } = how_it_is_set();
     if ask.method == "POST" {
         let done = latest.is_some_and(|l| l.version != VERSION) && change(Change::Update);
         return if done { Reply::Json("{}".into()) } else { Reply::Bad("There\u{2019}s nothing to install.".into()) };
     }
     let newer = latest.as_ref().is_some_and(|l| l.version != VERSION);
+    if ask.query == "so-far" {
+        let part = progress.map_or("null".into(), |p| format!("{p}"));
+        return Reply::Json(format!("{{\"part\":{part},\"newer\":{newer}}}"));
+    }
+    let known = latest.is_some();
     let Latest { version, notes } = latest.unwrap_or_else(|| Latest { version: VERSION.into(), notes: Vec::new() });
     let about = match newer {
-        true => format!("Ready to install. The knob has version {VERSION}."),
+        true => format!("The knob has {VERSION} now."),
         false => "The knob looks for a new version about once a day.".into(),
     };
     let rows: String = notes.iter().map(|note| format!("<li>{}</li>", html(note))).collect();
     let hidden = |yes| if yes { "hidden" } else { "" };
     let page = include_str!("../pages/software.html")
         .replace("{version}", &version)
+        .replace("{state}", if newer { "is ready" } else if known { "is the latest" } else { "is installed" })
+        .replace("{part}", if newer { "0" } else { "100" })
+        .replace("{busy}", if progress.is_some() { "true" } else { "false" })
         .replace("{about}", &about)
         .replace("{newer}", hidden(!newer))
         .replace("{any}", hidden(notes.is_empty()))

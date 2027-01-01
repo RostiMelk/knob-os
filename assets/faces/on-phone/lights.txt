@@ -1,0 +1,10 @@
+Quarters 75e175
+Track 7a7a82
+Sunburst 7a7a82
+Contour e1cba9
+Spotlight 7a7a82
+Bloom 0068e1
+Sand e1b05c
+Bubble 0053e1
+Prism e18e42
+Glance 7a7a82

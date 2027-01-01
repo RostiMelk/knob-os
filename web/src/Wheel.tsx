@@ -1,7 +1,8 @@
 import { type Ref, useImperativeHandle, useRef } from "react";
 
-import { DETENT, type KnobHandle } from "./Knob";
+import { DETENT } from "./Knob";
 import type { RingHandle } from "./Ring";
+import type { Turning } from "./turning";
 
 const WIDTH = 240;
 const RADIUS = WIDTH / 2;
@@ -15,7 +16,7 @@ const turned = (px: number) => (-px / RADIUS) * (180 / Math.PI);
 
 interface Props {
   ref: Ref<RingHandle>;
-  knob: () => KnobHandle | null;
+  knob: () => Turning | null;
 }
 
 /**

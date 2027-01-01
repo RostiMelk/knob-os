@@ -22,6 +22,7 @@ pub mod assets;
 mod color;
 mod drawer;
 mod faces;
+mod ground;
 mod hand;
 mod host;
 mod idle;
@@ -29,6 +30,7 @@ pub mod knob;
 mod launcher;
 mod paint;
 mod rest;
+mod ringing;
 pub mod services;
 mod setup;
 mod sheet;
@@ -38,18 +40,21 @@ pub mod stations;
 mod text;
 mod timer;
 mod touch;
+mod weather;
 
 pub use gfx;
 use gfx::rgb;
 
-use anim::{Spring, Step, fade};
+use anim::{Spring, Step};
 pub use app::{Lineup, MODULES, Module, Modules, lineup};
 use app::{Apps, Role};
 pub use assets::{THUMB, TILE};
-use drawer::Drawer;
-use hand::Hand;
+use ground::{Backdrop, Ground};
+use hand::{Grip, Hand};
 pub use host::*;
-use services::{Place, Rings, Services};
+pub use weather::look as of_sky;
+use ringing::Ringing;
+use services::{Place, Services};
 pub use setup::ADDRESS;
 use sheet::Page;
 use stage::Dial;
@@ -103,9 +108,7 @@ pub struct Shell {
     rise: Spring,
     press: Spring,
     dial: Dial,
-    /// Behind everything: the color it's turning into, the one it was, and how
-    /// far it's come.
-    backdrop: (u16, u16, Spring),
+    backdrop: Backdrop,
     /// Whether the bar at the bottom shows, and when someone last did something.
     bar: Spring,
     used_at: u32,
@@ -125,10 +128,7 @@ pub struct Shell {
     /// They were in all apps before that.
     home: bool,
     light: Spring,
-    /// What rings, over everything.
-    alarm: Drawer,
-    /// What rang last.
-    rang: Rings,
+    ringing: Ringing,
     stopped_at: Option<u32>,
     hand: Option<Hand>,
     /// Set before `tick`: frosted glass can be shown without a delay. Sheets
@@ -145,9 +145,9 @@ impl Shell {
             front: modules.first(),
             before: None,
             rise: Spring::new(1.0, 36.0),
-            press: Spring::new(0.0, 50.0),
+            press: Spring::bouncy(0.0, 36.0, 0.4),
             dial: Dial::new(),
-            backdrop: (stage::PLAIN, stage::PLAIN, Spring::new(1.0, 16.0)),
+            backdrop: Backdrop::new(stage::PLAIN),
             bar: Spring::new(1.0, 14.0),
             used_at: 0,
             hinted: false,
@@ -161,8 +161,7 @@ impl Shell {
             wanted: false,
             home: false,
             light: Spring::new(Preferences::DEFAULT.light as f32, 5.0),
-            alarm: Drawer::from_bottom(),
-            rang: Rings::Timer,
+            ringing: Ringing::new(),
             stopped_at: None,
             hand: None,
             glass: true,
@@ -346,47 +345,44 @@ impl Shell {
         self.apps.get(self.front).plays(&self.services)
     }
 
+    /// What's behind everything now.
+    fn settle(&mut self, by: Step) -> bool {
+        let s = &self.services;
+        let app = self.apps.get(self.front);
+        let own = if self.setup.is_on() { Some(Ground::Plain(setup::PAPER.around)) } else { self.idle.ground(s).or_else(|| app.ground(s)) };
+        // The color of what starts comes out of its cover.
+        let with = (own.is_none() && s.playback.state.is_on() && self.launcher.is_gone() && self.rise.at == 1.0).then_some(s.playback.tint);
+        self.backdrop.tick(own.unwrap_or_else(|| s.playback.ground()), with, by)
+    }
+
     /// Moves time on to `now` ms. Says whether anything is still moving; if
     /// not, the caller can sleep until the next input, event or second.
     pub fn tick(&mut self, now: u32) -> bool {
         let by = Step { ms: now.wrapping_sub(self.now).min(100), calm: self.services.preferences.calm };
         self.now = now;
         self.held();
+        self.services.held = self.hand.is_some_and(|hand| hand.touch.still && !hand.late && matches!(hand.grip, Grip::Undecided | Grip::Kept));
 
         let rang = self.services.ring.is_some();
         self.services.tick(now);
         let ringing = self.services.ring.is_some();
-        if let Some(ring) = &self.services.ring {
-            self.rang = ring.what;
+        let mut busy = false;
+        if ringing {
             self.timer.close();
-            self.alarm.open();
-        } else {
-            self.alarm.close();
         }
+        busy |= self.ringing.tick(by, self.glass, self.services.ring.as_ref());
         // A finger that was already down isn't an answer to the alarm.
         if ringing && !rang && let Some(hand) = self.hand.take() {
             self.press.to = 0.0;
             self.let_go(hand.grip, 0.0, 0.0);
         }
         self.follow();
-        let mut busy = self.press.step(by);
+        let left = self.left();
+        busy |= self.press.step(by);
         busy |= self.rest(by);
         self.services.press = self.press.at;
-        let (to, from, share) = &mut self.backdrop;
-        let tint = if self.setup.is_on() {
-            setup::PAPER.around
-        } else {
-            let s = &self.services;
-            self.idle.ground(s).or_else(|| self.apps.get(self.front).ground(s)).unwrap_or(s.playback.tint)
-        };
-        if *to != tint {
-            *from = fade(*from, *to, share.at * 2.0 - 1.0);
-            *to = tint;
-            share.jump(0.0);
-            share.to = 1.0;
-        }
-        let settling = share.step(by);
-        self.services.covered = self.view() != View::App || self.covered() || ringing;
+        let settling = self.settle(by);
+        self.services.covered = self.view() != View::App || self.covered() || self.ringing.drawer.is_open();
         busy |= self.apps.get(self.front).tick(by, &mut self.services) | settling;
         busy |= self.hand.is_none() && self.travel();
         busy |= self.launcher.tick(by, &mut self.services);
@@ -405,9 +401,10 @@ impl Shell {
         // It's there at once, and goes slowly.
         self.bar.rate = if used { 30.0 } else { 10.0 };
         busy |= self.bar.step(by);
-        busy |= self.alarm.tick(by, self.glass);
         let around = self.plays() && self.launcher.away() < 0.95 && self.rise.at == 1.0;
-        busy |= self.dial.tick(by, around, self.launcher.is_gone(), &self.services);
+        let watched = self.hand.is_none() && (!left || !matches!(self.services.system.power, Power::Battery(_)));
+        busy |= self.dial.tick(by, around, self.launcher.is_gone(), watched, &self.services);
+        self.services.beat = self.dial.bop();
         self.services.playback.turning = self.dial.turned;
         if !busy && !self.hinted && !by.calm && now.wrapping_sub(self.used_at) > HINT_MS && self.view() == View::App {
             self.hinted = true;
