@@ -267,7 +267,7 @@ fn what_did_not_stay_is_not_tried_again_by_itself() {
 fn whoever_skips_versions_reads_what_those_brought_too() {
     let page = page("99.0.0");
     let about = |version: &str| {
-        let past = "past=98.1.0 Second\npast=98.1.0 Third\npast=98.0.0 Fourth\npast=0.0.1 Long known\n";
+        let past = format!("past=98.1.0 Second\npast=98.1.0 Third\npast=98.0.0 Fourth\npast={} Long known\n", shell::VERSION);
         let text = text(version, &firmware(), &maker());
         let about = format!("{}{past}", text.rsplit_once("signature=").unwrap().0);
         let signature: String = maker().sk.sign(&about, None)[..].iter().map(|b| format!("{b:02x}")).collect();

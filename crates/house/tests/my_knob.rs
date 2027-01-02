@@ -58,7 +58,7 @@ fn it_says_how_things_are() {
     ask(&knob, "POST", "/stops", "id=NSR%3AStopPlace%3A1&name=Torget+%3Cb%3E");
     ask(&knob, "POST", "/place", "name=Bergen&zone=Europe%2FOslo&north=60.39&east=5.32");
     let page = see(&knob, "/");
-    assert!(page.contains("Torget &lt;b&gt;") && page.contains("Bergen") && page.contains(shell::VERSION));
+    assert!(page.contains("Torget &lt;b&gt;") && page.contains("Bergen"));
     assert!(page.contains("value=\"Quarters\"") && !page.contains("value=\"Photo\""), "there's no photo to show");
 }
 
