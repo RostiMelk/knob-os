@@ -455,7 +455,7 @@ h1 {
   transition: background 250ms;
 }
 .app .astryx-switch[data-checked="checked"] {
-  background: var(--light);
+  background: #34a853;
 }
 .app .astryx-switch .astryx-switch-thumb {
   position: absolute;
