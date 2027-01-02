@@ -1,7 +1,7 @@
 //! What an app's icon shows as things are right now, as large as the screen.
 //! `assets/app-icons/draw.py` has the rest of it.
 
-use gfx::{Align, H, List, MARKS, Rect, Ring, Tick, W, Zoom, trig};
+use gfx::{Align, Arc, H, List, MARKS, Rect, Ring, Tick, W, Zoom, trig};
 
 use super::MID;
 use crate::WHITE;
@@ -13,6 +13,8 @@ use crate::text::Str;
 const R: f32 = 149.0;
 /// And from the edge, for a `Tick`.
 const OUT: u16 = (((W / 2) as f32 - R) * 8.0) as u16;
+/// A dial, as in `draw.py`.
+const WIDE: i32 = 29;
 /// Each mark of it, in degrees.
 const STEP: f32 = 360.0 / MARKS as f32;
 /// Where a dial that's open at the bottom starts, and how far it goes.
@@ -44,14 +46,22 @@ pub fn disc(l: &mut List, down: i32, wide: f32, color: u16) {
 /// at the end.
 pub fn dial(l: &mut List, share: f32, from: u16, to: u16, mark: u16) {
     let end = share.clamp(0.0, 1.0) * ALL;
-    let mut ring = Ring { turn: (START * 65536.0 / 360.0) as i32 as u16, width: 29 * 16, joined: true, ..Ring::NONE };
-    for (i, tick) in ring.ticks.iter_mut().enumerate() {
-        let far = i as f32 * STEP;
-        // What's left of a step is under the mark.
-        let alpha = if far + STEP <= end { 32 } else { 0 };
-        *tick = Tick { out: OUT, long: 0, color: fade(from, to, (far / end.max(1.0)).min(1.0)), alpha };
+    let start = (START * 65536.0 / 360.0) as i32 as u16;
+    if l.alpha < 32 {
+        // The pieces of a ring show through each other while it comes and goes.
+        let half = WIDE * 8;
+        let (outer, inner) = (R as i32 * 16 + half, R as i32 * 16 - half);
+        l.arc(Arc { outer, inner, start, sweep: (end * 65536.0 / 360.0) as u32 }, fade(from, to, 0.5), 32);
+    } else {
+        let mut ring = Ring { turn: start, width: WIDE * 16, joined: true, ..Ring::NONE };
+        for (i, tick) in ring.ticks.iter_mut().enumerate() {
+            let far = i as f32 * STEP;
+            // What's left of a step is under the mark.
+            let alpha = if far + STEP <= end { 32 } else { 0 };
+            *tick = Tick { out: OUT, long: 0, color: fade(from, to, (far / end.max(1.0)).min(1.0)), alpha };
+        }
+        l.ring(&ring, 32);
     }
-    l.ring(&ring, 32);
     dot(l, at(START + end, R), 41.0, WHITE);
     dot(l, at(START + end, R), 17.0, mark);
 }

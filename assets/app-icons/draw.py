@@ -126,15 +126,11 @@ class Icon:
         return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>{self.defs}</defs>{self.body}</svg>\n'
 
 def radio(i):
-    # Which station it's on.
-    dark='#5d0a1f'
-    i.grain()
-    i.lift(line('M322 380L694 190',30,WHITE),circle(706,184,32,WHITE),dark=.3)
-    i.lift(box(512,568,648,420,100,WHITE),down=14,blur=22,dark=.45)
-    i.add(*(circle(*(c+368-512 if k==0 else c+584-512 for k,c in enumerate(at(a*60/max(r,1),r*46))),17,dark) for r in range(3) for a in range(r*6 or 1)))
-    i.add(box(644,492,288,112,40,dark),*(line(f'M{534+k*44} 480V504',12,WHITE,.5) for k in range(6)))
-    i.lift(circle(584,668,50,i.color),circle(714,668,50,i.color),down=5,blur=8,dark=.3)
-    i.live(lambda: i.add(line('M666 466V518',24,i.color)))
+    # A mast, and a scale with a needle at the station it's on.
+    i.grain(); i.add(*(spoke(-135+k*7.5,418 if k%4 else 384,462,14 if k%4 else 20,WHITE,.32 if k%4 else .75) for k in range(37)))
+    i.lift(line('M366 728L512 360L658 728',60,WHITE),line('M585 544L405.4 628.6L658 728',46,WHITE),blur=16,dark=.3)
+    i.lift(circle(512,350,74,i.light),down=5,dark=.35)
+    i.live(lambda: i.lift(spoke(37.5,340,470,34,i.color),down=5,blur=10,dark=.5))
 
 def sonos(i):
     i.grain(); i.add(arc(-135,135,WHITE,alpha=.13)); i.along(-135,-10); i.number('24')

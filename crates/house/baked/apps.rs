@@ -1,5 +1,5 @@
 [
-    ("/radio.svg?e6414ecf", include_bytes!("radio.svg.gz")),
+    ("/radio.svg?12277695", include_bytes!("radio.svg.gz")),
     ("/sonos.svg?b1496302", include_bytes!("sonos.svg.gz")),
     ("/spotify.svg?d08fda5a", include_bytes!("spotify.svg.gz")),
     ("/podcasts.svg?73c2a4bc", include_bytes!("podcasts.svg.gz")),
