@@ -137,8 +137,12 @@ impl Shell {
         self.wanted &= self.idle.is_on();
         let may = s.clock.is_some() && !self.setup.is_on() && (self.wanted || !s.playback.shows() && stays != Stays::On);
         let quiet = s.rest_ms().max(if s.playback.state == State::Paused { PAUSED_MS } else { 0 });
-        let rests = may && (self.idle.is_on() || left && !covered && !s.ring.is_some() && self.now.wrapping_sub(s.playback.quiet_since) > quiet);
+        let back = self.to_rest.take();
+        let rests = may && (self.idle.is_on() || back.is_some() || left && !covered && !s.ring.is_some() && self.now.wrapping_sub(s.playback.quiet_since) > quiet);
         let covered = covered || self.hand.is_some();
+        if rests && let Some(home) = back {
+            self.home = home;
+        }
         // A launcher that's all there has taken its place.
         if self.launcher.is_open() && self.hand.is_none() && self.launcher.away() > 0.95 {
             self.idle.vanish();

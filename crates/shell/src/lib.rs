@@ -133,6 +133,10 @@ pub struct Shell {
     wanted: bool,
     /// They were in all apps before that.
     home: bool,
+    /// The assistant was asked from the clock, and `home` was this.
+    asked_at_rest: Option<bool>,
+    /// The same once it's done: back to the clock.
+    to_rest: Option<bool>,
     light: Spring,
     /// It restarted with nobody there, and stays dark until the clock is up.
     dark: bool,
@@ -171,6 +175,8 @@ impl Shell {
             idle: idle::Idle::new(),
             wanted: false,
             home: false,
+            asked_at_rest: None,
+            to_rest: None,
             light: Spring::new(Preferences::DEFAULT.light as f32, 5.0),
             dark: false,
             unattended: false,
@@ -324,8 +330,14 @@ impl Shell {
         let Some(place) = self.services.go.take() else { return false };
         match place {
             Place::Back => {
-                if let Some(back) = self.before.filter(|app| self.services.modules.has(*app)) {
-                    self.open(back);
+                let asked = self.services.modules.acting_as(Role::Assistant) == Some(self.front);
+                if asked {
+                    self.to_rest = self.asked_at_rest.take();
+                }
+                // Music they asked for comes before where they were.
+                let plays = self.playing().filter(|_| asked && core::mem::take(&mut self.called));
+                if let Some(to) = plays.or(self.before).filter(|app| self.services.modules.has(*app)) {
+                    self.open(to);
                 }
             }
             Place::Networks => {

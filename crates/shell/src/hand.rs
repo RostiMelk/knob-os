@@ -216,6 +216,7 @@ impl Shell {
                 self.press.to = 0.0;
                 self.services.act(Haptic::Bump);
                 self.ringing.close();
+                self.asked_at_rest = self.idle.is_on().then_some(self.home);
                 self.open(app);
             }
         }

@@ -630,6 +630,38 @@ fn the_assistant_goes_away_by_itself_and_only_listens_when_asked() {
 }
 
 #[test]
+fn asked_from_the_clock_the_assistant_goes_back_to_it() {
+    let asked = |meanwhile: Option<Event>| {
+        let mut h = Hand::new("radio,sonos,assistant,departures");
+        h.shell.event(Event::Time(LUNCH));
+        h.shell.open(Module::Departures);
+        h.wait(300_000);
+        assert_eq!(h.shell.view(), View::Idle);
+        h.hold();
+        assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Assistant));
+        h.shell.event(Event::Reply("Done"));
+        meanwhile.into_iter().for_each(|e| h.shell.event(e));
+        h.wait(5000);
+        h
+    };
+    let mut h = asked(None);
+    assert_eq!((h.shell.view(), h.shell.light()), (View::Idle, 80));
+    h.tap();
+    h.wait(500);
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Departures), "where they were");
+    let h = asked(Some(ON_AIR));
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio), "what they asked for");
+
+    let mut h = Hand::new("radio,sonos,assistant,departures");
+    h.shell.open(Module::Departures);
+    h.hold();
+    h.shell.event(ON_AIR);
+    h.shell.event(Event::Reply("Done"));
+    h.wait(5000);
+    assert_eq!(h.shell.front(), Module::Radio, "from an app, too");
+}
+
+#[test]
 fn leaving_the_assistant_calls_off_what_was_asked() {
     for away in [-100, 100] {
         let mut h = Hand::new("radio,sonos,assistant");
