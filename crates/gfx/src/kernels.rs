@@ -303,14 +303,15 @@ impl Across {
 /// As many neighbors as there are in a `Line`, without what's past its end.
 const PAIRS: usize = 384;
 
-/// Every pixel of a row with the one after it.
+/// Every pixel of a row with the one after it. Only what `resample` has just
+/// put there is ever read.
 #[repr(C, align(16))]
-pub struct Pairs(#[cfg(target_arch = "xtensa")] [u32; PAIRS]);
+pub struct Pairs(#[cfg(target_arch = "xtensa")] core::mem::MaybeUninit<[u32; PAIRS]>);
 
 impl Pairs {
     #[inline(always)]
     pub fn new() -> Pairs {
-        Pairs(#[cfg(target_arch = "xtensa")] [0; PAIRS])
+        Pairs(#[cfg(target_arch = "xtensa")] core::mem::MaybeUninit::uninit())
     }
 }
 
@@ -322,8 +323,8 @@ pub fn resample(out: &mut Line, to: core::ops::Range<usize>, row: &Line, of: cor
     assert!(to.start <= to.end && to.end <= BLOCKS && of.start <= of.end && of.end <= PAIRS / 8);
     #[cfg(target_arch = "xtensa")]
     unsafe {
-        knob_pair(pairs.0.as_mut_ptr().add(of.start * 8), row.0.as_ptr().add(of.start * 8), of.len());
-        knob_resample(out.0.as_mut_ptr().add(to.start * 8), pairs.0.as_ptr(), across.0.as_ptr().add(to.start), to.len(), &constants(1));
+        knob_pair(pairs.0.as_mut_ptr().cast::<u32>().add(of.start * 8), row.0.as_ptr().add(of.start * 8), of.len());
+        knob_resample(out.0.as_mut_ptr().add(to.start * 8), pairs.0.as_ptr().cast(), across.0.as_ptr().add(to.start), to.len(), &constants(1));
     };
     #[cfg(not(target_arch = "xtensa"))]
     for (out, from) in out.0.chunks_exact_mut(8).zip(&across.0).take(to.end).skip(to.start) {

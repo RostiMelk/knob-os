@@ -194,8 +194,10 @@ pub struct Modules(u32);
 
 impl Modules {
     pub const ALL: Modules = Modules::from_bits(u32::MAX);
-    /// All that do what they say.
-    pub const FINISHED: Modules = Modules::from_bits(!PRETENDS);
+    /// Without those that only some people have a use for.
+    pub const LISTED: Modules = Modules::from_bits(!UNLISTED);
+    /// Of these, all that do what they say.
+    pub const FINISHED: Modules = Modules::from_bits(!UNLISTED & !PRETENDS);
 
     /// Bits follow launcher order, which changes between versions: don't
     /// store them, store `ids`.

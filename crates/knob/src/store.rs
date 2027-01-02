@@ -40,7 +40,8 @@ const STATIONS: u32 = 0xf0_0000;
 const PHOTO: u32 = 0xfc_0000;
 const PHOTO_ROOM: u32 = 0x2_0000;
 /// What people type there for each app, in the manifests' own words.
-const TYPED: [(&str, Key); 2] = [("spotify.client_id", Key::SpotifyApp), ("assistant.api_key", Key::Openai)];
+const TYPED: [(&str, Key); 3] =
+    [("spotify.client_id", Key::SpotifyApp), ("assistant.api_key", Key::Openai), ("coffee.token", Key::Sanity)];
 const SPACE: esp_nvs::Key = named("knob");
 
 const fn named(name: &str) -> esp_nvs::Key {

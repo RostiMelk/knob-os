@@ -30,7 +30,7 @@ use house::sounds::SHELF;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
 use shell::app::Role;
-use shell::{Modules, Seek, Station};
+use shell::{Module, Modules, Seek, Station};
 use static_cell::StaticCell;
 
 use crate::ears::Ears;
@@ -97,6 +97,9 @@ pub fn run(wifi: WIFI<'static>, store: Store, other: Other, modules: Modules, st
         spawner.spawn(playlists(web, store, &DESK).unwrap());
         spawner.spawn(departures(web, store, &BOARD).unwrap());
         spawner.spawn(lights(web, store, &DOOR).unwrap());
+        if modules.has(Module::Coffee) {
+            spawner.spawn(coffee(web, store).unwrap());
+        }
         let name: &str = Box::leak(name::of(mac).into_boxed_str());
         spawner.spawn(small_things(web, store, other, name).unwrap());
         if modules.acting_as(Role::Assistant).is_some() {
@@ -140,6 +143,12 @@ async fn playlists(web: Web, store: &'static Store, desk: &'static Desk) {
 async fn departures(web: Web, store: &'static Store, board: &'static Board) {
     let web = Patient(&web);
     boxed(|| house::departures::run(&web, store, board)).await
+}
+
+#[embassy_executor::task]
+async fn coffee(web: Web, store: &'static Store) {
+    let web = Patient(&web);
+    boxed(|| house::coffee::run(&web, store, || Rng::new().random())).await
 }
 
 #[embassy_executor::task]

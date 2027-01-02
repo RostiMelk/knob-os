@@ -1,6 +1,6 @@
 //! What stands in a row to turn through: covers, icons and people.
 
-use gfx::{Align, Image, List, Rect, W};
+use gfx::{Align, Image, List, Rect, W, rgb};
 
 use super::{FAINT, LINE_Y, MID, QUIET, REACH, TILE_Y, TITLE_Y, caption, flicked, floor, icon, line};
 use crate::anim::{Spring, Step, coast, lerp, smooth};
@@ -30,11 +30,14 @@ pub fn caption_by(l: &mut List, title: &str, about: &str, people: &[Person], who
 /// Someone at home.
 #[derive(Clone, Copy)]
 pub struct Person {
-    pub name: Str<24>,
+    pub name: Str<48>,
     pub picture: Option<Cover>,
     /// Behind the first letter of the name, without a picture.
     pub color: u16,
 }
+
+/// For those, one after the other.
+pub const COLORS: [u16; 5] = [rgb(0xE0568B), rgb(0x3D7DE0), rgb(0xE08A2E), rgb(0x7C5CE0), rgb(0x2FA37C)];
 
 /// Next to each other, all in 1/16 px: the middle of the first one is at `x`
 /// and `y`, and the next one's is `step` further.
@@ -47,12 +50,17 @@ pub(super) fn faces<'a>(l: &mut List, (mut x, y): (i32, i32), size: i32, step: i
                 let r = size >> 5;
                 l.round(Rect::sized((x >> 4) - r, (y >> 4) - r, r * 2 + 1, r * 2 + 1), r, person.color, alpha);
                 let name = person.name.as_str();
-                let first = &name[..name.chars().next().map_or(0, char::len_utf8)];
+                let first = &name[..name.chars().next().filter(|_| size > 20 * 16).map_or(0, char::len_utf8)];
                 icon(l, x >> 4, y >> 4, if size > THUMB * 16 { TITLE_28 } else { TEXT_16 }, first, WHITE, alpha);
             }
         }
         x += step;
     }
+}
+
+/// One of them, around `x` and `y`, in px.
+pub fn face(l: &mut List, person: &Person, x: f32, y: f32, size: f32, alpha: u32) {
+    faces(l, ((x * 16.0) as i32, (y * 16.0) as i32), (size * 16.0) as i32, 0, core::iter::once(person), alpha);
 }
 
 /// Between covers while choosing one, and while the neighbors of what plays

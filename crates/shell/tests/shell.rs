@@ -5,8 +5,8 @@ use shell::gfx::{Align, Code, Image, List, Photo, Rect};
 use shell::stations::{self, LINES, LOGO, MOST_STATIONS};
 use shell::{
     Codes,
-    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Order, Own, Playlist, Power, Preferences,
-    Progress, Seek, Setback, Shell, Show, Sky, Sound, Source, State, Station, Unfinished, View, Watch, Weather, first_song,
+    Access, Account, Action, Ask, Clock, Coffee, Colleague, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Input, Lamp, Lamps, Listed, MAX_SONGS, Module, Modules, Network, Office, Order, Own, Playlist, Power, Preferences,
+    Progress, Seek, Setback, Shell, Show, Sky, Sound, Source, State, Station, Tally, Token, Unfinished, View, Watch, Weather, first_song,
 };
 
 fn hash(words: &str) -> u32 {
@@ -173,7 +173,7 @@ fn removing_the_app_in_front_leaves_it() {
 #[test]
 fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
     let after = |app, dy, ms| {
-        let mut h = Hand::new("radio,sonos,spotify,podcasts,ambiance,timer,alarm,departures,lights,slip,assistant");
+        let mut h = Hand::new("radio,sonos,spotify,podcasts,ambiance,timer,alarm,departures,lights,slip,coffee,assistant");
         h.shell.open(app);
         h.wait(300);
         h.drag_from(330, dy, ms);
@@ -659,6 +659,38 @@ fn asked_from_the_clock_the_assistant_goes_back_to_it() {
     h.shell.event(Event::Reply("Done"));
     h.wait(5000);
     assert_eq!(h.shell.front(), Module::Radio, "from an app, too");
+}
+
+#[test]
+fn opened_from_all_apps_the_assistant_goes_back_to_them() {
+    let asked = |then: fn(&mut Hand)| {
+        let mut h = Hand::new("radio,sonos,assistant,departures");
+        h.shell.open(Module::Radio);
+        h.all_apps();
+        let at = |h: &Hand, app| h.shell.services.apps().position(|a| a == app).unwrap() as i32;
+        let by = at(&h, Module::Assistant) - at(&h, Module::Radio);
+        h.shell.input(Input::Turn(by));
+        h.wait(600);
+        h.tap();
+        assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Assistant));
+        then(&mut h);
+        h.wait(5000);
+        h
+    };
+    let h = asked(|h| h.shell.event(Event::Reply("Done")));
+    assert_eq!((h.shell.view(), h.shell.front()), (View::Launcher, Module::Assistant), "answered");
+    let mut h = asked(|h| h.drag(0, 100, 150));
+    assert_eq!((h.shell.view(), h.shell.front()), (View::Launcher, Module::Assistant), "never mind");
+    h.shell.open(Module::Departures);
+    h.hold();
+    h.shell.event(Event::Reply("Done"));
+    h.wait(5000);
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Departures), "from an app, back to that");
+    let h = asked(|h| {
+        h.shell.event(ON_AIR);
+        h.shell.event(Event::Reply("Done"));
+    });
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio), "what they asked for");
 }
 
 #[test]
@@ -3089,4 +3121,135 @@ fn at_home_the_light_is_that_of_the_app_in_the_middle() {
     assert!(light(&mut h) != radio);
     h.shell.input(Input::Turn(-1));
     assert!(light(&mut h) == radio);
+}
+
+const fn colleague(id: u32, name: &str, pots: u16, cups: u16, streak: u16) -> Colleague<'_> {
+    Colleague { id, name, tally: Some(Tally { pots, cups, balance: pots as i16 * 4 - cups as i16, streak, at_risk: false }) }
+}
+
+const TEAM: [Colleague; 4] = [colleague(7, "Amal", 1, 1, 0), colleague(8, "Ben", 0, 9, 0), colleague(9, "Cleo", 5, 2, 3), colleague(10, "Dag", 0, 0, 0)];
+
+fn office<'a>(which: Option<u8>, people: &'a [Colleague<'a>]) -> Event<'a> {
+    Event::Colleagues(Office { which, token: Token::Fine, waiting: 0, people: Some(people) })
+}
+
+fn at_the_office() -> Hand {
+    let mut h = Hand::new("radio,coffee");
+    h.shell.event(office(Some(0), &TEAM));
+    h.shell.open(Module::Coffee);
+    h.wait(300);
+    assert_eq!(h.actions(), [Action::Coffee(Coffee::Look(2))], "that of who leads");
+    h
+}
+
+fn turn(h: &mut Hand, by: i32) {
+    h.shell.input(Input::Turn(by));
+    h.wait(600);
+}
+
+fn logs(h: &mut Hand) -> Vec<Coffee> {
+    let coffee = |a| if let Action::Coffee(c) = a { Some(c) } else { None };
+    h.actions().into_iter().filter_map(coffee).filter(|c| !matches!(c, Coffee::Look(_))).collect()
+}
+
+#[test]
+fn someone_says_what_they_drank_and_takes_it_back() {
+    let mut h = at_the_office();
+    assert!(says(&mut h, "Heroes") && says(&mut h, "Cleo leads"));
+    turn(&mut h, 1);
+    assert!(says(&mut h, "Amal") && says(&mut h, "In credit"));
+    turn(&mut h, 1);
+    assert!(says(&mut h, "Ben") && says(&mut h, "Mega freeloader"));
+    h.tap();
+    turn(&mut h, -2);
+    assert!(says(&mut h, "One cup"));
+    h.tap();
+    assert_eq!(logs(&mut h), [Coffee::Log { who: 8, pots: 0 }]);
+    h.wait(3500);
+    h.tap_on("Undo");
+    assert_eq!(logs(&mut h), [Coffee::Undo]);
+    h.wait(600);
+    h.tap();
+    turn(&mut h, 6);
+    assert!(says(&mut h, "Two pots"));
+    h.wait(1500);
+    assert_eq!(logs(&mut h), [Coffee::Log { who: 8, pots: 2 }], "they needn't say that they're done");
+    h.wait(7000);
+    assert!(!says(&mut h, "Undo") && says(&mut h, "Ben"), "it's on its way by then");
+}
+
+#[test]
+fn a_streak_that_grew_is_what_they_hear() {
+    let mut h = at_the_office();
+    turn(&mut h, 3);
+    assert!(says(&mut h, "3 days in a row"));
+    h.tap();
+    turn(&mut h, 3);
+    h.tap();
+    h.shell.event(office(Some(0), &[colleague(7, "Amal", 1, 1, 0), colleague(9, "Cleo", 6, 2, 4)]));
+    h.wait(1000);
+    assert!(says(&mut h, "Day 4 in a row!"));
+    h.wait(7000);
+    assert!(says(&mut h, "Cleo"), "and they're still there when others come and go");
+}
+
+#[test]
+fn nothing_counts_that_nobody_poured() {
+    let mut h = at_the_office();
+    turn(&mut h, 1);
+    h.tap();
+    h.wait(300);
+    assert!(says(&mut h, "Turn"));
+    turn(&mut h, 2);
+    h.wait(5200);
+    assert!(!says(&mut h, "Turn") && says(&mut h, "Amal"));
+    assert_eq!(logs(&mut h), []);
+}
+
+#[test]
+fn a_tap_on_the_edge_leads_to_who_is_there() {
+    let mut h = at_the_office();
+    // The fourth of five places, a little to the left of the bottom.
+    h.tap_at(90, 318);
+    h.wait(900);
+    assert!(says(&mut h, "Cleo"));
+}
+
+#[test]
+fn heroes_come_in_order_and_a_tap_leads_to_them() {
+    let mut h = at_the_office();
+    h.tap();
+    for (name, worth) in [("Cleo", "+18"), ("Amal", "+3"), ("Ben", "-9")] {
+        h.wait(600);
+        assert!(says(&mut h, name) && says(&mut h, worth));
+        h.shell.input(Input::Turn(1));
+    }
+    h.wait(600);
+    assert!(says(&mut h, "Change office"), "those who had none aren't there");
+    turn(&mut h, 1);
+    h.tap();
+    h.wait(900);
+    assert!(says(&mut h, "3 days in a row"));
+}
+
+#[test]
+fn the_knob_has_to_know_which_office_it_is_in() {
+    let mut h = Hand::new("radio,coffee");
+    h.shell.event(Event::Colleagues(Office { which: None, token: Token::Fine, waiting: 0, people: None }));
+    h.shell.open(Module::Coffee);
+    h.wait(300);
+    h.tap_on("London");
+    assert_eq!(logs(&mut h), [Coffee::Office(2)]);
+    h.shell.event(office(Some(2), &TEAM));
+    h.wait(300);
+    turn(&mut h, 1);
+    h.tap();
+    turn(&mut h, 9);
+    assert!(says(&mut h, "One pot"), "they make one at a time there");
+}
+
+#[test]
+fn only_who_asks_for_it_gets_the_coffee() {
+    assert!(Modules::ALL.has(Module::Coffee));
+    assert!(!Modules::LISTED.has(Module::Coffee) && !Modules::FINISHED.has(Module::Coffee));
 }

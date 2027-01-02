@@ -25,7 +25,7 @@ pub enum Face {
 const CLOCK_MS: u32 = 20_000;
 const WEATHER_MS: u32 = 10_000;
 
-const EXIT_MS: f32 = 160.0;
+const EXIT_MS: f32 = 130.0;
 /// How much later the bottom of the screen follows the top.
 const EXIT_WAVE_MS: f32 = 100.0;
 const EXIT_SHIFT: f32 = -10.0;

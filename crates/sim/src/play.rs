@@ -92,7 +92,7 @@ pub fn play(args: &[String]) -> Result<(), String> {
         saved: 0,
     };
     let words: Vec<&str> = steps.iter().flat_map(|s| s.split_whitespace()).collect();
-    let (mut data, mut apps, mut i) = (Data::Normal, Modules::ALL, 0);
+    let (mut data, mut apps, mut i) = (Data::Normal, Modules::LISTED, 0);
     while let Some((&how, &what)) = words.get(i).zip(words.get(i + 1)) {
         match how {
             "home" => {

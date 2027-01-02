@@ -222,7 +222,6 @@ impl Shell {
         self.services.act(Haptic::Bump);
         self.ringing.close();
         if self.front != app || self.view() != View::App {
-            self.asked_at_rest = self.idle.is_on().then_some(self.home);
             self.open(app);
         }
         self.apps.get(app).hold(true, &mut self.services);

@@ -28,6 +28,7 @@ pub enum Action {
     Lamps,
     /// The one in that place of those.
     Lamp(u8, Dim),
+    Coffee(Coffee),
     /// Remember these.
     Prefer(Preferences),
     /// Someone looks at the settings. If there's a newer version, say so in
@@ -103,6 +104,20 @@ pub enum Dim {
     On,
     /// Percent. It's off at 0.
     To(u8),
+}
+
+/// Who made coffee at the office, and who drank it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Coffee {
+    /// Someone looks at the one in that place of `Event::Colleagues`. Say how
+    /// things are in that, and then send faces, the nearest first.
+    Look(u8),
+    /// The knob is in this one of `OFFICES`.
+    Office(u8),
+    /// The one with that number made so many pots, or had a cup if that's 0.
+    Log { who: u32, pots: u8 },
+    /// Never mind the last of those.
+    Undo,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -224,6 +239,9 @@ pub enum Event<'a> {
     /// From that one, or nothing if nobody could say.
     Leaving(u8, Option<&'a [Departure<'a>]>),
     Lamps(Lamps<'a>),
+    Colleagues(Office<'a>),
+    /// Of the one with that number.
+    Portrait(u32, Cover),
     /// Where the weather and the time are from.
     Place(&'a str),
     Photo(Photo),
@@ -272,6 +290,72 @@ pub struct Lamp<'a> {
     /// It's in the room above it.
     pub inside: bool,
 }
+
+/// Where there's a coffee machine with a knob.
+pub struct Site {
+    pub name: &'static str,
+    /// As in the IANA time zone database.
+    pub zone: &'static str,
+    /// The most one person makes at a time.
+    pub pots: u8,
+}
+
+pub const OFFICES: [Site; 3] = [
+    Site { name: "Oslo", zone: "Europe/Oslo", pots: 2 },
+    Site { name: "San Francisco", zone: "America/Los_Angeles", pots: 2 },
+    Site { name: "London", zone: "Europe/London", pots: 1 },
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Token {
+    Missing,
+    /// It doesn't get them in.
+    Refused,
+    Fine,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Office<'a> {
+    /// Its place in `OFFICES`, once they've said.
+    pub which: Option<u8>,
+    pub token: Token,
+    /// How much of what they logged couldn't be sent so far.
+    pub waiting: u8,
+    /// By name, or nothing until someone has said.
+    pub people: Option<&'a [Colleague<'a>]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Colleague<'a> {
+    /// Stays with them wherever they go.
+    pub id: u32,
+    pub name: &'a str,
+    /// Nothing until it has been counted.
+    pub tally: Option<Tally>,
+}
+
+/// This year's.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Tally {
+    pub pots: u16,
+    pub cups: u16,
+    /// What they made, in cups, less what they drank. See `worth`.
+    pub balance: i16,
+    /// On how many weekdays in a row they made some.
+    pub streak: u16,
+    /// That's over unless they do today.
+    pub at_risk: bool,
+}
+
+impl Tally {
+    /// How many cups that many pots at once are worth. The second is hardly any
+    /// more trouble.
+    pub const fn worth(pots: u8) -> i16 {
+        if pots == 0 { -1 } else { 2 + 2 * pots as i16 }
+    }
+}
+
+pub const MAX_COLLEAGUES: usize = 96;
 
 /// How far they are with signing in to Spotify.
 #[derive(Clone, Copy, PartialEq, Debug)]

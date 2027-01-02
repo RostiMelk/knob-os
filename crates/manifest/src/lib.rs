@@ -41,6 +41,10 @@ pub struct Manifest {
     /// not on knobs.
     #[serde(default)]
     pub pretends: bool,
+    /// Only some people have a use for it. The page shows it to those whose link
+    /// asks for it, and it's off unless someone chose it.
+    #[serde(default)]
+    pub unlisted: bool,
     /// Without one it isn't in the launcher: it only gives other apps something.
     #[serde(default = "yes")]
     pub screen: bool,

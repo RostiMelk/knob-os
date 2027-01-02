@@ -39,6 +39,7 @@ pub use shape::flower::{self, Flower, Petal};
 pub use shape::glow::{self, Glow};
 pub use shape::mark::Mark;
 pub use shape::photo::{self, Photo};
+pub use shape::pour::{Pour, Wave};
 pub use shape::ring::{MARKS, Ring, Tick};
 pub use shape::sand::{self, Sand};
 pub use shape::shade::{Metal, Shade};

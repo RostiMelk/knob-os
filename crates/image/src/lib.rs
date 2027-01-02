@@ -183,3 +183,34 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     #[allow(clippy::empty_loop)]
     loop {}
 }
+
+/// For the lists apps ask for once and keep. Nothing is ever given back.
+#[cfg(all(target_arch = "xtensa", feature = "alone"))]
+mod heap {
+    use core::alloc::{GlobalAlloc, Layout};
+    use core::cell::UnsafeCell;
+
+    const ROOM: usize = 16 * 1024;
+
+    #[repr(align(16))]
+    struct Heap(UnsafeCell<([u8; ROOM], usize)>);
+    // One task owns it; see the module docs.
+    unsafe impl Sync for Heap {}
+
+    #[global_allocator]
+    static HEAP: Heap = Heap(UnsafeCell::new(([0; ROOM], 0)));
+
+    unsafe impl GlobalAlloc for Heap {
+        unsafe fn alloc(&self, what: Layout) -> *mut u8 {
+            let (room, used) = unsafe { &mut *self.0.get() };
+            let from = used.next_multiple_of(what.align().min(16));
+            if what.align() > 16 || from + what.size() > ROOM {
+                return core::ptr::null_mut();
+            }
+            *used = from + what.size();
+            unsafe { room.as_mut_ptr().add(from) }
+        }
+
+        unsafe fn dealloc(&self, _: *mut u8, _: Layout) {}
+    }
+}

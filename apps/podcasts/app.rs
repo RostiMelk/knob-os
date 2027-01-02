@@ -1,3 +1,5 @@
+use alloc::vec::Vec;
+
 use gfx::{Image, List, W, rgb};
 
 use crate::WHITE;
@@ -107,8 +109,7 @@ pub struct AppMain {
     moved: bool,
     /// Which show the list is of, and what's on it once that's here.
     of: usize,
-    episodes: [Episode; MAX_EPISODES],
-    listed: Option<usize>,
+    listed: Vec<Episode>,
     /// Nobody could say what's on it.
     lost: bool,
     rows: Rows,
@@ -137,8 +138,7 @@ impl AppMain {
             led: false,
             moved: false,
             of: 0,
-            episodes: [NO_EPISODE; MAX_EPISODES],
-            listed: None,
+            listed: Vec::new(),
             lost: false,
             rows: Rows::new(122, 4),
             refused: false,
@@ -223,16 +223,14 @@ impl AppMain {
 
     /// Asks for all of that show. The latest is known already.
     fn list(&mut self, of: usize, s: &mut Services) {
-        (self.of, self.page, self.listed, self.lost) = (of, Page::Episodes, None, false);
+        (self.of, self.page, self.lost) = (of, Page::Episodes, false);
+        self.listed.clear();
         self.rows.jump(0);
         s.act(Action::Episodes(self.shows[self.of].id));
     }
 
     fn listed(&self) -> &[Episode] {
-        match self.listed {
-            Some(n) => &self.episodes[..n],
-            None => core::slice::from_ref(&self.shows[self.of].latest),
-        }
+        if self.listed.is_empty() { core::slice::from_ref(&self.shows[self.of].latest) } else { &self.listed }
     }
 }
 
@@ -274,8 +272,8 @@ impl App for AppMain {
             Event::Episodes(id, all) if id == self.shows[self.of].id => {
                 self.lost = all.is_none();
                 if let Some(all) = all.filter(|all| !all.is_empty()) {
-                    self.listed = Some(all.len().min(MAX_EPISODES));
-                    self.episodes.iter_mut().zip(all).for_each(|(to, e)| *to = Episode::from(e));
+                    self.listed.clear();
+                    self.listed.extend(all.iter().take(MAX_EPISODES).map(Episode::from));
                 }
             }
             Event::Unfinished(all) => {
@@ -481,10 +479,10 @@ impl AppMain {
     fn draw_episodes(&self, l: &mut List, s: &Services) {
         let all = self.listed();
         let show = &self.shows[self.of];
-        let hint = match self.listed {
+        let hint = match self.listed.len() {
             _ if self.lost => Str::from("Spotify didn\u{2019}t answer"),
-            None => Str::from("Looking for more"),
-            Some(n) => stage::place(self.rows.at().min(n - 1), n),
+            0 => Str::from("Looking for more"),
+            n => stage::place(self.rows.at().min(n - 1), n),
         };
         stage::heading(l, show.title.as_str(), hint.as_str());
         let p = &s.playback;

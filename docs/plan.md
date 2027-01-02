@@ -12,9 +12,10 @@
 | Spotify sign-in and playlists | Signing in works with a real account. Not tried yet: what was played lately, and playing a playlist, an album or Liked Songs on a real speaker |
 | Lights | Reads real lamps through a real gateway. Not tried yet: switching one |
 | Assistant | Answers recorded questions through the real OpenAI. Not tried yet: a voice in a room, and an answer on a real speaker |
+| Coffee | Works in the simulator, and its questions to Sanity on made-up answers. Not tried yet: a real token |
 | My Knob on a home screen | The page that says the knob is out of reach works in WebKit on a computer. Not tried yet: a real phone |
 | Updates | Works on a real knob, in 37 seconds, and from the real page (0.2.0 to 0.3.0). A version that crashed and one that couldn't get online both gave way to the one before |
-| The dark look: icons like dials, ten clocks, the pages | Works in the simulator and in browsers. Not tried yet: on a real knob |
+| The dark look: icons on black, ten clocks, the pages | Works in the simulator and in browsers. Not tried yet: on a real knob |
 
 ## Rust, not Blood
 
@@ -85,7 +86,7 @@ The design is the LVGL radio's, so both feel like one product. Every screen is b
 - Tiles have an iOS icon's outline. Rows are pills, and round marks show what's chosen.
 - Volume runs around the edge from lower left to lower right. The timer and updates use sixty marks.
 - The background belongs to what's on the screen. Music has the color of its cover, every other app a dark shade of the `color` in its `app.toml`.
-- Home is black, with a light from below in the color of the app in the middle. Icons are lit the same way and fade into the black around them.
+- Home is black, with a light from below in the color of the app in the middle. Icons are lit the same way and fade into the black around them. Each is one large thing, from the app's own screens where there is one, and some have a face. Never a filled disc: its edge is too hard.
 
 The font differs. The radio uses Apple's San Francisco, which can't be released with this. This uses Google Sans Flex, with rounded numerals for the big times.
 
@@ -115,6 +116,8 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - A timer or an alarm nobody answers sounds for ten minutes.
 - Departures asks [Entur](https://developer.entur.org) only while someone looks at it. A phone chooses the stops, on a page the knob serves at `/stops`; the phone searches for them itself.
 - Ambiance plays recordings of rain, waves, surf, a stream, wind and a fireplace, all in the public domain. Each is a two-minute loop, on the same page as the installer. The knob fetches one when it's first played, keeps it until another is, and serves it to the speaker as a single MP3 that's as long as someone chose, up to eight hours. It turns the loudness down inside the MP3 itself, without decoding it, so it fades out by itself. It needs the internet to start, and has to stay on Wi-Fi all night.
+- Coffee keeps score of who makes the coffee at an office, with the same log as the old `kaffi` app. Everyone has a place around the edge, by name, so a person learns where they are. Turning right pours a pot, left is a cup, and it's sent seven seconds later, for until then it can be undone. What can't be sent is kept in flash. It reads Sanity with one token that someone pastes into the page: nothing in the firmware or the repo gives access.
+- An app with `unlisted = true` in its `app.toml` is only on the page for those whose address names it: `?apps=radio,coffee`. That hides it, and keeps nobody from it.
 - Slip is a game for the ring: walls close in on six sides, and a click moves the arrow one side. It waits while anything is over it, and there's always a way through. A test plays 200 rounds of four minutes to make sure.
 - Lights talks to IKEA's older gateway, TRÅDFRI, over the home network (CoAP over DTLS). Someone types the code on the gateway's sticker on the knob's page `/lights`, once; the knob trades it for a key of its own and forgets it. HomeKit would reach more lamps, but a gateway that's in someone's Apple Home already doesn't let anyone else in. The newer DIRIGERA doesn't speak this.
 - Lights opens on the rooms, each with a switch. A room opens to dim it all at once, and from there to the lamps in it. Dimming leaves off what is, and switching a room back on brings back what was on.

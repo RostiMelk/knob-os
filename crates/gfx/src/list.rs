@@ -13,6 +13,7 @@ use crate::shape::dial::Dial;
 use crate::shape::glow::{Glow, blend};
 use crate::shape::mark::Mark;
 use crate::shape::photo::Photo;
+use crate::shape::pour::{Placed, Pour};
 use crate::shape::flower::Flower;
 use crate::shape::sand::Sand;
 use crate::shape::ring::Ring;
@@ -83,6 +84,9 @@ pub enum Shape {
     Shade { shade: Shade, at: (i32, i32), r: Option<i32>, over: Option<u16> },
     /// `List::glow_at` has it, in 1/16 px. All of the screen, or what's in `cut`.
     Glow { slot: u8, hash: u32, cut: Option<Cut> },
+    /// The same below a surface. Its color is that of the rim.
+    /// There's room for one, which `List::the_pour` has.
+    Pour { slot: u8, hash: u32, surface: u32, cut: Option<Cut> },
     /// As `Glow`, and there's room for one, which `List::the_sand` has.
     Sand { hash: u32, cut: Option<Cut> },
     /// Light that only shows through text, placed as `SmallText` is.
@@ -174,6 +178,7 @@ pub struct List {
     web: Web,
     flower: Flower,
     sand: Option<Sand>,
+    pour: Placed,
     glows: [Glow; MAX_GLOWS],
     glow_count: usize,
     rings: [Ring; MAX_RINGS],
@@ -221,6 +226,7 @@ impl List {
             web: Web::NONE,
             flower: Flower::NONE,
             sand: None,
+            pour: Placed::NONE,
             glows: [Glow::NONE; MAX_GLOWS],
             glow_count: 0,
             rings: [Ring::NONE; MAX_RINGS],
@@ -281,6 +287,10 @@ impl List {
             Some(sand) => sand,
             None => unreachable!(),
         }
+    }
+
+    pub(crate) fn the_pour(&self) -> &Placed {
+        &self.pour
     }
 
     pub(crate) fn glow_at(&self, slot: u8) -> &Glow {
@@ -429,6 +439,24 @@ impl List {
         let whole = core::mem::replace(&mut self.alpha, 32);
         self.push(Shape::Glow { slot, hash, cut }, 0, alpha, bounds);
         self.alpha = whole;
+        self.glow_count += (self.len > before) as usize;
+    }
+
+    /// Light that stands in the screen, `glow` being all of it.
+    pub fn pour(&mut self, pour: Pour, glow: &Glow, rim: u16, alpha: u32) {
+        let (_, y) = self.place(W * 8, pour.y);
+        let pour = Placed::new(pour, self.place(W * 8, 0).0, y, self.zoom.size);
+        let bounds = pour.bounds();
+        if bounds.intersect(Rect::SCREEN).is_empty() {
+            return;
+        }
+        if self.cmds().iter().any(|c| matches!(c.shape, Shape::Pour { .. })) {
+            return full();
+        }
+        let Some((slot, hash)) = self.take_glow(glow) else { return };
+        self.pour = pour;
+        let (before, cut) = (self.len, self.cut());
+        self.push(Shape::Pour { slot, hash, surface: pour.hash(), cut }, rim, alpha, bounds);
         self.glow_count += (self.len > before) as usize;
     }
 

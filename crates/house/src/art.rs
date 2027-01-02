@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use shell::Cover;
 use shell::gfx::{BAYER, Image, rgb};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -48,27 +49,49 @@ impl Frame {
     }
 }
 
-/// The covers of everything there is to choose from.
-#[derive(Default)]
-pub struct Shelf(Vec<(String, Frame)>);
+/// The covers of everything there is to choose from, or everyone's faces.
+pub struct Shelf {
+    all: Vec<(String, Vec<Frame>)>,
+    sides: &'static [usize],
+}
+
+impl Default for Shelf {
+    fn default() -> Shelf {
+        Shelf { all: Vec::new(), sides: &[SIZE] }
+    }
+}
 
 impl Shelf {
+    /// Has them as small as in a list, too.
+    pub fn of_faces() -> Shelf {
+        Shelf { sides: &[SIZE, THUMB], ..Shelf::default() }
+    }
+
     /// Keeps the cover in a JPEG, in place of one that isn't `wanted`.
     pub fn put(&mut self, name: &str, jpeg: &[u8], wanted: &[&str]) -> Option<Image> {
         let picture = decode(jpeg)?;
-        let free = self.0.iter().position(|(n, _)| !wanted.contains(&n.as_str()));
+        let free = self.all.iter().position(|(n, _)| !wanted.contains(&n.as_str()));
         let i = free.unwrap_or_else(|| {
-            self.0.push((String::new(), Frame::new(SIZE)));
-            self.0.len() - 1
+            self.all.push((String::new(), self.sides.iter().map(|side| Frame::new(*side)).collect()));
+            self.all.len() - 1
         });
-        let (n, frame) = &mut self.0[i];
+        let (n, frames) = &mut self.all[i];
         *n = name.into();
-        picture.shrink(frame);
-        Some(frame.image())
+        frames.iter_mut().for_each(|frame| picture.shrink(frame));
+        self.find(name)
+    }
+
+    fn sizes(&self, name: &str) -> Option<&[Frame]> {
+        self.all.iter().find(|(n, _)| n == name).map(|(_, frames)| frames.as_slice())
     }
 
     pub fn find(&self, name: &str) -> Option<Image> {
-        self.0.iter().find(|(n, _)| n == name).map(|(_, frame)| frame.image())
+        self.sizes(name)?.first().map(Frame::image)
+    }
+
+    pub fn face(&self, name: &str) -> Option<Cover> {
+        let [large, small] = self.sizes(name)? else { return None };
+        Some(Cover { small: small.image(), large: Some(large.image()) })
     }
 }
 

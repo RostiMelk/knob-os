@@ -121,8 +121,8 @@ impl App for AppMain {
         let t = &s.timer;
         // What's left, or how long it would be.
         let minutes = if t.running { t.left.div_ceil(MINUTE) } else { self.minutes(s) as u32 };
-        live::dots(l, minutes as usize, ORANGE);
-        live::minutes(l, minutes, rgb(0xffd06a));
+        live::minutes(l, minutes as usize, rgb(0xffd9a0));
+        live::number(l, minutes, 185, 1.84, WHITE);
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {

@@ -53,7 +53,7 @@ pub struct System {
 /// Something of the shell's that an app has a way to.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Place {
-    /// The app they came from, if there is one.
+    /// Where they came from: an app, all of them or the clock.
     Back,
     Networks,
     Speakers,
@@ -320,7 +320,7 @@ impl Services {
             // These are for setup, and for the apps they're about.
             Event::Networks(_) | Event::Welcome(_) | Event::Setup(_) => {}
             Event::Stops(_) | Event::Leaving(..) => {}
-            Event::Lamps(_) => {}
+            Event::Lamps(_) | Event::Colleagues(_) | Event::Portrait(..) => {}
             Event::Shows(_) | Event::ShowCover(..) | Event::Episodes(..) | Event::Unfinished(_) => {}
             Event::Account(_) | Event::Playlists { .. } | Event::Cover(..) | Event::Face(..) => {}
         }

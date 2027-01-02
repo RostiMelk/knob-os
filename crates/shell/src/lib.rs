@@ -15,6 +15,8 @@
 //! follows it exactly and leaves at its speed. Things leave faster than they
 //! arrive, and two screens are never drawn on top of each other.
 
+extern crate alloc;
+
 pub mod alarms;
 pub mod anim;
 pub mod app;
@@ -102,6 +104,16 @@ const BAR_MS: u32 = 2500;
 /// A flick this fast counts however short it is, in px per second.
 const FLICK: f32 = 300.0;
 
+/// What they saw when the app in front came up.
+#[derive(Clone, Copy)]
+enum From {
+    App,
+    /// All apps.
+    Home,
+    /// The clock, and `home` was this.
+    Rest { home: bool },
+}
+
 pub struct Shell {
     pub services: Services,
     apps: Apps,
@@ -133,9 +145,8 @@ pub struct Shell {
     wanted: bool,
     /// They were in all apps before that.
     home: bool,
-    /// The assistant was asked from the clock, and `home` was this.
-    asked_at_rest: Option<bool>,
-    /// The same once it's done: back to the clock.
+    from: From,
+    /// Back to the clock, and `home` was this.
     to_rest: Option<bool>,
     light: Spring,
     /// It restarted with nobody there, and stays dark until the clock is up.
@@ -175,7 +186,7 @@ impl Shell {
             idle: idle::Idle::new(),
             wanted: false,
             home: false,
-            asked_at_rest: None,
+            from: From::App,
             to_rest: None,
             light: Spring::new(Preferences::DEFAULT.light as f32, 5.0),
             dark: false,
@@ -228,6 +239,13 @@ impl Shell {
 
     /// `asked` is whether someone chose this app.
     fn go(&mut self, to: Module, asked: bool) {
+        self.from = if self.launcher.is_open() {
+            From::Home
+        } else if self.idle.is_on() {
+            From::Rest { home: self.home }
+        } else {
+            From::App
+        };
         self.home = false;
         // Out of its icon, if that's where it was chosen.
         if self.launcher.is_gone() {
@@ -331,11 +349,18 @@ impl Shell {
         match place {
             Place::Back => {
                 let asked = self.services.modules.acting_as(Role::Assistant) == Some(self.front);
-                if asked {
-                    self.to_rest = self.asked_at_rest.take();
-                }
                 // Music they asked for comes before where they were.
                 let plays = self.playing().filter(|_| asked && core::mem::take(&mut self.called));
+                match core::mem::replace(&mut self.from, From::App) {
+                    From::Home if plays.is_none() => {
+                        self.used_at = self.now;
+                        self.apps.get(self.front).leave(&mut self.services);
+                        self.launcher.shrink(self.front, &self.services);
+                        return true;
+                    }
+                    From::Rest { home } => self.to_rest = Some(home),
+                    _ => {}
+                }
                 if let Some(to) = plays.or(self.before).filter(|app| self.services.modules.has(*app)) {
                     self.open(to);
                 }

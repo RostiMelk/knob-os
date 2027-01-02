@@ -1,11 +1,11 @@
-use gfx::{List, rgb};
+use gfx::List;
 
 use crate::anim::{Spring, Step};
 use crate::app::App;
 use crate::host::{Haptic, Preferences, Source, State};
 use crate::services::Services;
 use crate::assets;
-use crate::stage::{self, Carousel, Looking, SMALL, Way, live};
+use crate::stage::{self, Carousel, Looking, SMALL, Way};
 use crate::text::Str;
 
 const STATIONS: Way = Way { icon: assets::LIST, label: "Stations" };
@@ -115,13 +115,6 @@ impl App for AppMain {
             Some(i) if AppMain::listening(s) => Str::from(s.stations[i].name),
             _ => Str::new(),
         }
-    }
-
-    fn live(&self, l: &mut List, s: &Services) {
-        // Where its station is among the others, on one of the scale's marks.
-        let at = AppMain::station(s).unwrap_or(s.preferences.station as usize);
-        let mark = at * 36 / s.stations.len().saturating_sub(1).max(1);
-        live::hand(l, mark as f32 * 7.5 - 135.0, 120.0, 165.0, 12.0, rgb(0xff4a3d));
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {

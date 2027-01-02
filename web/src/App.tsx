@@ -52,6 +52,9 @@ export function App() {
   const { finish, stations, settings } = config;
   const chosen = useMemo(() => new Set(config.apps), [config.apps]);
 
+  /** What came with the address, or was there last time. It stays on the page once it's off. */
+  const [known] = useState(chosen);
+
   const choose = (id: string, on: boolean) => {
     change({ apps: optional.map((a) => a.id).filter((other) => (other === id ? on : chosen.has(other))) });
     const at = apps.findIndex((a) => a.id === id);
@@ -194,7 +197,7 @@ export function App() {
           <section key={g.id} className="group" aria-labelledby={`group-${g.id}`}>
             <h3 id={`group-${g.id}`}>{g.name}</h3>
             <List>
-              {g.apps.map((a) => (
+              {g.apps.filter((a) => !a.unlisted || known.has(a.id)).map((a) => (
                 <AppRow key={a.id} app={a} chosen={chosen} choose={choose} more={more(a)} />
               ))}
             </List>

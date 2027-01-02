@@ -25,6 +25,8 @@ export interface AppManifest {
   system: boolean;
   /** Not finished, so a real knob doesn't get it. */
   pretends: boolean;
+  /** Only on the page if the address asks for it. */
+  unlisted: boolean;
   /** Without one it works behind the others. */
   screen: boolean;
   /** What its screen is made of, if other things look after that. */

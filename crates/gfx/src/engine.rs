@@ -191,6 +191,13 @@ impl Engine {
             let (old, new) = (self.lists[self.now ^ 1].the_sand(), self.lists[self.now].the_sand());
             return old.differ(new, |r| push(&mut self.rects, &mut self.rect_count, r));
         }
+        if let (Shape::Pour { hash: was, cut: from, .. }, Shape::Pour { hash, cut, .. }) = (a.shape, b.shape)
+            && (was, from, a.color, a.alpha) == (hash, cut, b.color, b.alpha)
+        {
+            // Below its surface nothing did.
+            let [old, new] = [self.now ^ 1, self.now].map(|i| self.lists[i].the_pour().surface());
+            return self.add(old.union(new));
+        }
         self.add_cmd(a, self.now ^ 1);
         self.add_cmd(b, self.now);
     }

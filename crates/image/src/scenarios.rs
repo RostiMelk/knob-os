@@ -33,7 +33,7 @@ pub enum Apps {
 impl Scenario {
     pub fn apps(&self) -> Modules {
         match self.apps {
-            Apps::All => Modules::ALL,
+            Apps::All => Modules::LISTED,
             Apps::These(some) => Modules::from_bits(some.iter().fold(0, |bits, m| bits | 1 << *m as u32)),
         }
     }
@@ -65,7 +65,7 @@ impl Scenario {
 }
 
 use Input::{Down, Move, Turn, Up};
-use Module::{Alarm, Ambiance, Assistant, Departures, Lights, Podcasts, Radio, Settings, Slip, Sonos, Spotify, Timer};
+use Module::{Alarm, Ambiance, Assistant, Coffee, Departures, Lights, Podcasts, Radio, Settings, Slip, Sonos, Spotify, Timer};
 
 const RIGHT: Input = Turn(1);
 const LEFT: Input = Turn(-1);
@@ -133,6 +133,11 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
+        name: "launcher-dark", app: Lights, ms: 4200, from: 3000, shots: &[4100],
+        input: &[(300, Turn(12)), (1200, down(270, 217)), (1260, Up), (3000, PRESS), (3160, DRAG_UP), (3170, Up)],
+        ..BASE
+    },
+    Scenario {
         name: "launcher-swipe", app: Spotify, ms: 2400, from: 900, shots: &[1100, 2300],
         input: &[(100, PRESS), (260, DRAG_UP), (270, Up), (1000, PRESS), (1160, DRAG_LEFT), (1170, Up)],
         ..BASE
@@ -175,6 +180,12 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "assistant-says", apps: Apps::These(&[Assistant]), app: Assistant, ms: 5600, from: 300, shots: &[1900, 5500],
         input: &[(100, PRESS), (160, Up)],
+        ..BASE
+    },
+    // Opened from all apps, and back to them.
+    Scenario {
+        name: "assistant-home", app: Assistant, ms: 3000, from: 300, shots: &[700, 1900, 2192, 2240, 2288, 2336, 2400, 2480, 2900],
+        input: &[(100, PRESS), (300, DRAG_UP), (310, Up), (900, PRESS), (960, Up), (2000, PRESS), (2140, DRAG_DOWN), (2150, Up)],
         ..BASE
     },
     Scenario {
@@ -254,6 +265,29 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "departures-crowded", data: Data::Crowded, app: Departures, ms: 1800, from: 100, shots: &[500, 1700],
         input: &[(700, down(180, 46)), (760, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "coffee", app: Coffee, apps: Apps::These(&[Radio, Coffee]), ms: 10_400, from: 100, shots: &[400, 960, 1700, 2400, 3000, 3700, 4200, 5100, 6400, 7000, 8600, 9300, 10_300],
+        input: &[(700, RIGHT), (900, RIGHT), (2000, PRESS), (2060, Up), (2500, RIGHT), (2600, RIGHT), (2700, RIGHT), (3200, PRESS), (3260, Up), (5300, down(180, 289)), (5360, Up), (5600, PRESS), (5660, Up), (6000, LEFT), (6150, LEFT), (9600, down(330, 240)), (9660, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "coffee-heroes", app: Coffee, apps: Apps::These(&[Radio, Coffee]), ms: 5600, from: 100, shots: &[700, 1600, 2160, 2900, 3500, 4300, 5500],
+        input: &[(300, PRESS), (360, Up), (1900, RIGHT), (2100, RIGHT), (3000, SPIN), (3100, SPIN), (3900, LEFT), (4000, LEFT), (4700, PRESS), (4760, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "coffee-first", data: Data::Stranger, app: Coffee, apps: Apps::These(&[Radio, Coffee]), ms: 1000, from: 0, shots: &[900],
+        ..BASE
+    },
+    Scenario {
+        name: "coffee-missing", data: Data::Empty, app: Coffee, apps: Apps::These(&[Radio, Coffee]), ms: 1000, from: 0, shots: &[900],
+        ..BASE
+    },
+    Scenario {
+        name: "coffee-crowded", data: Data::Crowded, app: Coffee, apps: Apps::These(&[Radio, Coffee, Timer]), ms: 6600, from: 100, shots: &[500, 1400, 2400, 3600, 4300, 6500],
+        input: &[(700, SPIN), (1000, SPIN), (1600, PRESS), (1660, Up), (1900, SPIN), (2000, SPIN), (2500, PRESS), (2560, Up), (4500, down(20, 180)), (4560, Up), (5500, SPIN), (5600, LEFT)],
         ..BASE
     },
     Scenario {

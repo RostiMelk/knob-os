@@ -39,7 +39,7 @@ impl<H> Knob<H> {
     pub const fn new(host: H) -> Knob<H> {
         Knob {
             engine: Engine::new(),
-            shell: Shell::new(Modules::ALL),
+            shell: Shell::new(Modules::LISTED),
             host,
             buffers: [const { Buffer([0; TILE_PX]) }; 2],
             first: 0,

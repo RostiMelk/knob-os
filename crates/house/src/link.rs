@@ -14,11 +14,12 @@ use shell::gfx::{Code, Image};
 use shell::knob::Host;
 use shell::services::{MAX_NOTES, Talk};
 use shell::{
-    Access, Action, Ask, Departure, Dim, Event, Haptic, Lamps, Listed, Module, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
+    Access, Action, Ask, Coffee, Colleague, Departure, Dim, Event, Haptic, Lamps, Listed, Module, MAX_COLLEAGUES, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
     MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished, Watch, Weather,
 };
 
 use crate::assistant::{Brief, Errand, Outcome, brief, carry_out};
+use crate::coffee::Office;
 use crate::departures::Leaves;
 use crate::lights::Lamp;
 use crate::sonos::Part;
@@ -59,6 +60,7 @@ pub enum News {
     Episodes(u32, Option<Vec<Episode>>),
     Unfinished(Vec<Part>),
     Lamps(Bulbs),
+    Colleagues(Office),
     /// What someone said so far.
     Heard(String),
     /// The assistant's answer, as far as it goes.
@@ -159,6 +161,7 @@ static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
 static ORDERS: Queue<Order> = Queue::new();
 pub(crate) static WISHES: Queue<Wish> = Queue::new();
 static WANTED: Queue<Want> = Queue::new();
+static BREWED: Queue<Coffee> = Queue::new();
 static SEEKS: Channel<CriticalSectionRawMutex, Seek, 4> = Channel::new();
 static ASKED: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 static WONDERED: Signal<CriticalSectionRawMutex, u32> = Signal::new();
@@ -327,6 +330,11 @@ pub async fn back() -> Want {
     }
 }
 
+/// What someone at the office wants to know or says next.
+pub async fn brewed() -> Coffee {
+    BREWED.next().await
+}
+
 /// What someone wants of the assistant next.
 pub async fn asked_aloud() -> Asked {
     TALKED.receive().await
@@ -393,6 +401,9 @@ impl Host for Front {
                     let turns = |d: &Dim| matches!(d, Dim::To(_));
                     WISHES.add(Wish::Lamp(which, dim), |last| matches!(last, Wish::Lamp(w, d) if *w == which && turns(d) && turns(&dim)));
                 }
+                Action::Coffee(what) if !self.hands_off || matches!(what, Coffee::Look(_)) => {
+                    BREWED.add(what, |last| matches!((last, what), (Coffee::Look(_), Coffee::Look(_))));
+                }
                 Action::Assistant(ask) if !self.hands_off => {
                     _ = TALKED.try_send(match ask {
                         Ask::Listen => {
@@ -409,7 +420,7 @@ impl Host for Front {
                         Ask::Forget => Asked::Forget,
                     });
                 }
-                Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) | Action::Assistant(_) | Action::SignOut(_) => {}
+                Action::Speakers(_) | Action::Lamp(..) | Action::Coffee(_) | Action::Prefer(_) | Action::Assistant(_) | Action::SignOut(_) => {}
                 Action::Newest => look_for_newer(),
                 Action::Unattended(may) => WANTED.add(Want::Unattended(may), |last| matches!(last, Want::Unattended(_))),
                 Action::Update => WANTED.add(Want::Update, |last| *last == Want::Update),
@@ -550,6 +561,11 @@ fn deliver(shell: &mut Shell, news: News) {
                 inside: l.inside,
             });
             shell.event(Event::Lamps(Lamps::All(&some[..n])))
+        }
+        News::Colleagues(Office { which, token, waiting, people }) => {
+            let none = Colleague { id: 0, name: "", tally: None };
+            let (some, n) = borrow::<_, _, MAX_COLLEAGUES>(people.as_deref().unwrap_or_default(), none, |p| Colleague { id: p.id, name: &p.name, tally: p.tally });
+            shell.event(Event::Colleagues(shell::Office { which: *which, token: *token, waiting: *waiting, people: people.is_some().then_some(&some[..n]) }))
         }
         News::Networks(all) => {
             let none = Network { name: "", bars: 0, access: Access::Locked };

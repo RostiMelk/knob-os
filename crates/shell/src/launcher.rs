@@ -321,6 +321,13 @@ impl Launcher {
         self.away.speed = HOP;
     }
 
+    /// The app becomes its icon without a finger.
+    pub fn shrink(&mut self, front: Module, s: &Services) {
+        self.line_up(front, s);
+        self.away.to = 1.0;
+        self.away.rate = 22.0;
+    }
+
     pub fn turn(&mut self, by: i32, s: &mut Services) {
         if self.carries() && let Some(c) = &mut self.carried {
             for _ in 0..by.abs() {

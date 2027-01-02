@@ -27,11 +27,10 @@ struct Playlist {
 const NO_LIST: Playlist = Playlist { id: 0, title: Str::new(), about: Str::new(), whose: 0, art: None };
 
 const PEOPLE: [Person; MAX_PEOPLE] = {
-    let colors = [0xE0568B, 0x3D7DE0, 0xE08A2E, 0x7C5CE0, 0x2FA37C];
     let mut all = [Person { name: Str::new(), picture: None, color: 0 }; MAX_PEOPLE];
     let mut i = 0;
     while i < all.len() {
-        all[i].color = rgb(colors[i]);
+        all[i].color = stage::COLORS[i];
         i += 1;
     }
     all

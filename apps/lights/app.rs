@@ -1,5 +1,5 @@
 use gfx::glow::blend;
-use gfx::{Glow, H, List, W, rgb};
+use gfx::{Glow, List, W, rgb};
 
 use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
@@ -453,15 +453,8 @@ impl App for AppMain {
     }
 
     fn live(&self, l: &mut List, _s: &Services) {
-        // How bright it is on average where there's light.
-        let lit = || self.places[..self.count].iter().filter(|p| p.on && p.there && !p.all);
-        let (all, n) = lit().fold((0, 0), |(all, n), p| (all + p.percent() as u32, n + 1));
-        let here = self.how == How::Here;
-        let color = rgb(if here && n == 0 { 0x6b5a34 } else { 0xffe27a });
-        live::disc(l, -22, 128.0, color);
-        l.bar((W * 8, (H / 2 + 3) * 16), (W * 8, (H / 2 + 31) * 16), 51 * 16, color, 32);
-        if here {
-            live::dial(l, all as f32 / n.max(1) as f32 / 100.0, rgb(0xff7a1a), rgb(0xffd75a), rgb(0xffc42e));
+        if self.how == How::Here && !self.places[..self.count].iter().any(|p| p.on && p.there && !p.all) {
+            live::dark(l);
         }
     }
 

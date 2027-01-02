@@ -19,7 +19,7 @@ use gfx::photo::BAND;
 use resvg::{tiny_skia, usvg};
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 32] = [
+const ICONS: [(&str, &str); 35] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
@@ -52,6 +52,9 @@ const ICONS: [(&str, &str); 32] = [
     ("NIGHT", "moon"),
     ("CLOCK", "clock"),
     ("PHONE", "smartphone"),
+    ("FLAME", "flame"),
+    ("TROPHY", "trophy"),
+    ("UNDO", "undo-2"),
 ];
 
 /// And the ones that say what it's like outside.

@@ -8,8 +8,8 @@ use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
     Codes,
-    Access, Account, Action, Ask, Clock, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Lamp, Lamps, Listed, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Order, Own, Photo, Playlist, Power, Progress, Seek, Setback, Shell,
-    Show, Sky, Source, State, THUMB, TILE, Unfinished, Weather, first_song,
+    Access, Account, Action, Ask, Clock, Coffee, Colleague, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Lamp, Lamps, Listed, MAX_COLLEAGUES, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Office, Order, Own, Photo, Playlist, Power, Progress, Seek, Setback, Shell,
+    Show, Sky, Source, State, THUMB, TILE, Tally, Token, Unfinished, Weather, first_song,
 };
 
 /// What the home has in it. The odd ones are where layouts break.
@@ -170,6 +170,8 @@ static PHOTO: gfx::Photo = gfx::Photo {
 };
 static FACE: &[u16] = pixels!("../baked/face.565");
 static SMALL_FACE: &[u16] = pixels!("../baked/small_face.565");
+/// Ida's.
+static FACES: Cover = Cover { small: Image::new(THUMB as u16, THUMB as u16, SMALL_FACE), large: Some(Image::new(TILE as u16, TILE as u16, FACE)) };
 
 /// Of a song, or a list that goes by its cover.
 fn cover(i: usize) -> Option<Cover> {
@@ -258,6 +260,24 @@ const fn inside(lamp: Lamp<'static>) -> Lamp<'static> {
 
 const LONG_LAMPS: [Lamp; MAX_LAMPS] = [lamp("Reading lamp by the window upstairs", true, Some(100), 0xffffff); MAX_LAMPS];
 
+/// Pots, cups, and on how many days in a row they made some.
+const COLLEAGUES: [(&str, Tally); 9] = [
+    ("Amal", tally(9, 31, 0)),
+    ("Bj\u{f8}rn", tally(0, 14, 0)),
+    ("Camille", tally(21, 40, 6)),
+    ("Dev", tally(5, 20, 0)),
+    ("Ida", tally(14, 41, 3)),
+    ("Jonas", tally(0, 0, 0)),
+    ("Magnhild", tally(2, 11, 0)),
+    ("Priya", tally(11, 43, 1)),
+    ("Zo\u{eb}", tally(6, 27, 0)),
+];
+const LONG_NAMES: [&str; 3] = ["Maximilian Alexander von und zu Hohenstaufen", "Wilhelmina Montgomery-Featherstonehaugh", "X"];
+
+const fn tally(pots: u16, cups: u16, streak: u16) -> Tally {
+    Tally { pots, cups, balance: pots as i16 * 4 - cups as i16, streak, at_risk: streak > 4 }
+}
+
 fn leaving(shell: &mut Shell, stop: u8) {
     let Some(now) = shell.services.time() else { return };
     // The same ones whenever it asks, so that they get here.
@@ -337,6 +357,10 @@ pub struct Home {
     /// name.
     setup: Option<(u32, &'static [(u32, Step)], Option<usize>)>,
     lamps: [Lamp<'static>; LAMPS.len()],
+    office: Option<u8>,
+    drank: [(&'static str, Tally); COLLEAGUES.len()],
+    /// As it was before the last one.
+    before: [(&'static str, Tally); COLLEAGUES.len()],
 }
 
 impl Home {
@@ -354,6 +378,9 @@ impl Home {
             update_since: None,
             setup: None,
             lamps: LAMPS,
+            office: Some(0),
+            drank: COLLEAGUES,
+            before: COLLEAGUES,
         }
     }
 
@@ -415,8 +442,7 @@ impl Home {
     fn share(&self, shell: &mut Shell, people: &[&str], lists: &[Playlist]) {
         shell.event(Event::Account(Account::Someone));
         shell.event(Event::Playlists { people, lists });
-        let face = |px, side: i32| Image::new(side as u16, side as u16, px);
-        shell.event(Event::Face(0, Cover { small: face(SMALL_FACE, THUMB), large: Some(face(FACE, TILE)) }));
+        shell.event(Event::Face(0, FACES));
         for (i, list) in lists.iter().enumerate() {
             let cover = if list.id == LISTS[0].id { Some(liked_songs()) } else { art(i) };
             if let Some(cover) = cover.filter(|_| !self.slow) {
@@ -467,6 +493,38 @@ impl Home {
         self.shine(shell);
     }
 
+    fn count(&self, shell: &mut Shell) {
+        let mut all = [Colleague { id: 0, name: "", tally: None }; MAX_COLLEAGUES];
+        let n = if self.data == Data::Crowded { MAX_COLLEAGUES } else { COLLEAGUES.len() };
+        for (i, to) in all[..n].iter_mut().enumerate() {
+            let (name, t) = self.drank[i % COLLEAGUES.len()];
+            let long = self.data == Data::Crowded;
+            *to = Colleague { id: i as u32 + 1, name: if long { LONG_NAMES[i % LONG_NAMES.len()] } else { name }, tally: Some(if long { tally(t.pots * 40, t.cups * 31, 212) } else { t }) };
+        }
+        let people = (self.office.is_some() && !matches!(self.data, Data::Empty | Data::New)).then_some(&all[..n]);
+        let token = if self.data == Data::Empty { Token::Missing } else { Token::Fine };
+        shell.event(Event::Colleagues(Office { which: self.office, token, waiting: if self.data == Data::Crowded { 48 } else { 0 }, people }));
+    }
+
+    fn pour(&mut self, what: Coffee, shell: &mut Shell) {
+        match what {
+            Coffee::Look(_) => return,
+            Coffee::Office(i) => self.office = Some(i),
+            Coffee::Log { who, pots } => {
+                self.before = self.drank;
+                let (_, t) = &mut self.drank[(who as usize - 1) % COLLEAGUES.len()];
+                t.pots += pots as u16;
+                t.cups += (pots == 0) as u16;
+                t.balance += Tally::worth(pots);
+                if pots > 0 && (t.at_risk || t.streak < 5) {
+                    (t.streak, t.at_risk) = (t.streak + 1, false);
+                }
+            }
+            Coffee::Undo => self.drank = self.before,
+        }
+        self.count(shell);
+    }
+
     fn perform(&mut self, a: Action, shell: &mut Shell, now: u32) {
         match a {
             Action::Speakers(order) => self.play(order, shell, now),
@@ -477,6 +535,7 @@ impl Home {
             Action::Episodes(show) => episodes(shell, show),
             Action::Lamps => self.shine(shell),
             Action::Lamp(which, dim) => self.switch(which as usize, dim, shell),
+            Action::Coffee(what) => self.pour(what, shell),
             Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) | Action::Newest | Action::Unattended(_) => {}
         }
     }
@@ -681,6 +740,11 @@ impl Host for Home {
             }
             for (show, px) in SHOWS.iter().filter(|_| !self.slow).zip(SHOW_COVERS.chunks_exact((TILE * TILE) as usize)) {
                 shell.event(Event::ShowCover(show.id, Image::new(TILE as u16, TILE as u16, px)));
+            }
+            self.office = (self.data != Data::Stranger).then_some(0);
+            self.count(shell);
+            if !self.slow {
+                shell.event(Event::Portrait(5, FACES));
             }
             shell.event(Event::Volume(if self.data == Data::Crowded { 100 } else { 24 }));
         }

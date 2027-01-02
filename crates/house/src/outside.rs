@@ -3,9 +3,12 @@
 
 use alloc::format;
 use alloc::string::String;
+use core::cell::Cell;
 use core::net::SocketAddrV4;
 
 use embassy_futures::select::{Either, select};
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, Timer};
 use shell::{Clock, DAYS, Event, HOURS, Hour, Sky, USUAL_DAY, Weather};
 
@@ -28,6 +31,14 @@ const CHECK_CLOCK: Duration = Duration::from_secs(6 * 3600);
 const CHECK_SKY: Duration = Duration::from_secs(30 * 60);
 /// Weather older than this is no longer the weather.
 const STALE: Duration = Duration::from_secs(3 * 3600);
+
+/// When this device was started, in milliseconds since 1970.
+static STARTED: Mutex<CriticalSectionRawMutex, Cell<Option<i64>>> = Mutex::new(Cell::new(None));
+
+/// Seconds since 1970, once a server has said.
+pub fn utc() -> Option<i64> {
+    Some((STARTED.lock(|at| at.get())? + Instant::now().as_millis() as i64) / 1000)
+}
 
 /// Milliseconds since 1970, from what a time server answered.
 pub fn time(answer: &[u8]) -> Option<i64> {
@@ -226,6 +237,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory, town: &Town) -> ! {
             let now = ask_time(net).await;
             // Without an answer the old one still goes, for a while.
             started = now.map(|t| (t - Instant::now().as_millis() as i64, Instant::now())).or(started);
+            STARTED.lock(|at| at.set(started.map(|(zero, _)| zero)));
         }
         let Some((zero, _)) = started else {
             Timer::after(Duration::from_secs(2)).await;

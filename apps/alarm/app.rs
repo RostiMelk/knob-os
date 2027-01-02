@@ -24,8 +24,6 @@ const DRAIN_MS: f32 = 380.0;
 const CATCH_MS: u32 = 350;
 const BURN_MS: u32 = 1500;
 const UNDO_MS: u32 = 4200;
-/// What its icon shows while nobody knows the time.
-const SAMPLE: u16 = 10 * 60 + 9;
 const USUAL: Alarm = Alarm { minute: 7 * 60, days: Days::ONCE, on: true };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -265,13 +263,8 @@ impl App for AppMain {
     }
 
     fn live(&self, l: &mut List, s: &Services) {
-        // When it rings next, or what time it is.
-        let next = s.next_alarm().filter(|ms| *ms <= DAY);
-        let minute = s.time().map_or(SAMPLE, |_| minute_in(next.unwrap_or(0), s)) as f32;
-        let color = if next.is_some() { rgb(0xff4b88) } else { rgb(0x9a9aa2) };
-        live::hand(l, minute / 2.0, 0.0, 65.0, 22.0, color);
-        live::hand(l, minute * 6.0 % 360.0, 0.0, 94.0, 16.0, color);
-        live::disc(l, 0, 43.5, WHITE);
+        // Asleep when nothing wakes it.
+        live::eyes(l, 192, 72, s.next_alarm().is_some(), rgb(0x7a2a10));
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {

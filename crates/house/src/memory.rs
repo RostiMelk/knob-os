@@ -40,6 +40,11 @@ pub enum Key {
     Rooms,
     /// For the assistant.
     Openai,
+    /// For the office's coffee: a token, which office it is, and what couldn't be
+    /// sent yet.
+    Sanity,
+    Office,
+    Coffee,
     /// It has taken over what the radio knew.
     Moved,
     /// What was last typed on the page that installs, in short: it only counts
@@ -80,6 +85,9 @@ impl Key {
             Key::Ikea => "ikea",
             Key::Rooms => "rooms",
             Key::Openai => "openai",
+            Key::Sanity => "sanity",
+            Key::Office => "office",
+            Key::Coffee => "coffee",
             Key::Moved => "moved",
             Key::Typed => "typed",
             Key::Tried => "tried",

@@ -40,7 +40,7 @@ use crate::{FLICK, WHITE};
 pub const TILE_Y: i32 = 162;
 const PILL_Y: i32 = 68;
 pub const PILL_TEXT: i32 = 172;
-const TITLE_Y: i32 = 250;
+pub const TITLE_Y: i32 = 250;
 pub const LINE_Y: i32 = 279;
 pub const DETAIL_Y: i32 = 305;
 /// How far out the bar at the bottom runs, along the edge of the glass: in the

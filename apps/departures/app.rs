@@ -19,7 +19,6 @@ const FRESH_MS: u32 = 30_000;
 const GLANCED_MS: u32 = 4 * MINUTE;
 /// What they said then may have changed since.
 const OLD_MS: u32 = 5 * MINUTE;
-const BLUE: u16 = rgb(0x2b93ff);
 const PAPER: stage::Paper = stage::Paper { card: rgb(0xFFEBCB), ink: rgb(0x4A2A05), around: rgb(0x1A1206) };
 const PILL_Y: i32 = 46;
 
@@ -270,12 +269,10 @@ impl App for AppMain {
     }
 
     fn live(&self, l: &mut List, s: &Services) {
-        // Three dots for each minute, until it's here.
-        let next = self.soonest(s).map(|(_, left)| left / MINUTE).filter(|minutes| *minutes * 3 < 60);
-        live::dots(l, next.map_or(0, |minutes| minutes as usize * 3), BLUE);
-        live::tram(l, next.map(|minutes| minutes as f32 * 18.0), rgb(0x0a52d8));
-        if let Some(minutes) = next {
-            live::minutes(l, minutes, rgb(0x9fe0ff));
+        // On its sign, where it looks out while nobody knows.
+        match self.soonest(s).map(|(_, left)| left / MINUTE).filter(|minutes| *minutes < 60) {
+            Some(minutes) => live::number(l, minutes, 140, 1.3, live::YELLOW),
+            None => live::eyes(l, 139, 58, true, live::YELLOW),
         }
     }
 
