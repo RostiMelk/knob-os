@@ -24,6 +24,7 @@ pub enum Key {
     Unfinished,
     Light,
     Calm,
+    Updates,
     Rest,
     Watch,
     App,
@@ -46,6 +47,10 @@ pub enum Key {
     Typed,
     /// The version that was installed last, whether or not it stayed.
     Tried,
+    /// The one that ran before that.
+    Before,
+    /// The one that was installed last if nobody was there, until it's known to stay.
+    Alone,
 }
 
 impl Key {
@@ -62,6 +67,7 @@ impl Key {
             Key::Unfinished => "unfinished",
             Key::Light => "light",
             Key::Calm => "calm",
+            Key::Updates => "updates",
             Key::Rest => "rest",
             Key::Watch => "watch",
             Key::App => "app",
@@ -77,6 +83,8 @@ impl Key {
             Key::Moved => "moved",
             Key::Typed => "typed",
             Key::Tried => "tried",
+            Key::Before => "before",
+            Key::Alone => "alone",
         }
     }
 }

@@ -341,6 +341,17 @@ pub const SCENARIOS: &[Scenario] = &[
         input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (700, down(180, 218)), (760, Up), (1500, down(232, 246)), (1560, Up)],
         ..BASE
     },
+    // It did that by itself, and says so to whoever wakes it.
+    Scenario {
+        name: "updated", data: Data::Updated, leap: (100, 60_000), ms: 3600, from: 1500, shots: &[1400, 1800, 2400, 3500],
+        input: &[(1500, PRESS), (1560, Up), (2500, down(180, 217)), (2560, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "settings-updates", app: Settings, ms: 1800, from: 300, shots: &[600, 1700],
+        input: &[(200, Turn(8)), (700, down(180, 218)), (760, Up)],
+        ..BASE
+    },
     Scenario {
         name: "settings-light", app: Settings, ms: 3600, from: 300, shots: &[1200, 3500],
         input: &[(400, down(180, 276)), (460, Up), (900, LEFT), (960, LEFT), (1020, LEFT), (1500, PRESS), (1560, Up), (2000, SPIN)],
@@ -363,7 +374,7 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "settings-speaker", app: Settings, ms: 3000, from: 300, shots: &[600, 1500, 2900],
-        input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (320, RIGHT), (700, down(180, 218)), (760, Up), (1700, RIGHT), (2100, down(180, 160)), (2160, Up)],
+        input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (320, RIGHT), (340, RIGHT), (700, down(180, 218)), (760, Up), (1700, RIGHT), (2100, down(180, 160)), (2160, Up)],
         ..BASE
     },
     Scenario {

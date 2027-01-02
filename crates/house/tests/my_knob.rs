@@ -79,11 +79,11 @@ fn what_is_set_on_a_phone_is_set_on_the_knob() {
     front.tick(&mut shell, 0);
     assert!(see(&knob, "/").contains("<option value=\"0\" selected>Attic</option><option value=\"1\">Kitchen &amp; hall</option>"));
 
-    for body in ["light=35", "calm=1", "watch=Contour", "rest=300", "room=1"] {
+    for body in ["light=35", "calm=1", "updates=1", "watch=Contour", "rest=300", "room=1"] {
         assert_eq!(ask(&knob, "POST", "/", body), Reply::Json("{}".into()), "{body}");
         front.tick(&mut shell, 16);
     }
-    let wanted = Preferences { light: 35, calm: true, watch: Watch::Contour, rest: 300, ..theirs };
+    let wanted = Preferences { light: 35, calm: true, updates: true, watch: Watch::Contour, rest: 300, ..theirs };
     assert_eq!((shell.services.preferences, shell.services.playback.home), (wanted, Some(1)));
     assert_eq!(block_on(house::link::ordered()), Order::Room(1));
     assert_eq!(shell.services.take_action(), None::<Action>);
@@ -101,11 +101,12 @@ fn what_is_set_on_a_phone_is_set_on_the_knob() {
     // A new version is offered there too, and it's only installed from there.
     assert!(see(&knob, "/").contains(shell::VERSION));
     assert!(matches!(ask(&knob, "POST", "/software", ""), Reply::Bad(_)));
-    block_on(tell(News::Latest(Latest { version: "99.0.0".into(), notes: vec!["Dogs & cats".into()] })));
+    block_on(tell(News::Latest(Latest { version: "99.0.0".into(), notes: vec!["Dogs & cats".into()], skipped: vec![("98.0.0".into(), vec!["Mice".into()])] })));
     front.tick(&mut shell, 48);
     assert!(see(&knob, "/").contains("99.0.0 is ready"));
     let page = see(&knob, "/software");
     assert!(page.contains("<li>Dogs &amp; cats</li>") && page.contains("class=\"main\" >"));
+    assert!(page.contains("New in 98.0.0</h2><ul class=\"rows notes\"><li>Mice</li>"));
     assert_eq!(ask(&knob, "POST", "/software", ""), Reply::Json("{}".into()));
     let so_far = || knob.answer(&Request { method: "GET", path: "/software", query: "so-far", body: "", bytes: &[], from: 0 }, US);
     assert_eq!(so_far(), Reply::Json("{\"part\":null,\"newer\":\"99.0.0\"}".into()));

@@ -78,6 +78,7 @@ impl MyKnob<'_> {
         match name {
             "light" => number.ok().filter(|v| (5..=100).contains(v)).map(|v| Change::Light(v as u8)),
             "calm" => number.ok().map(|v| Change::Calm(v == 1)),
+            "updates" => number.ok().map(|v| Change::Updates(v == 1)),
             "watch" => self.watches().find(|w| w.name() == value).map(Change::Watch),
             "rest" => number.ok().filter(|v| Preferences::RESTS.contains(v)).map(Change::Rest),
             "room" => number.ok().map(|v| Change::Room(v as u8)),

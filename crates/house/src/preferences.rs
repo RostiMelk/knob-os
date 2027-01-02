@@ -23,6 +23,7 @@ pub fn read(memory: &impl Memory, stations: &[Station]) -> Preferences {
     Preferences {
         light: number(Key::Light, 1..=100, usual.light),
         calm: memory.get(Key::Calm).map_or(usual.calm, |v| v == "1"),
+        updates: memory.get(Key::Updates).map_or(usual.updates, |v| v == "1"),
         watch: memory.get(Key::Watch).and_then(|name| Watch::ALL.into_iter().find(|w| w.name() == name)).unwrap_or(usual.watch),
         rest: memory.get(Key::Rest).and_then(|v| v.parse().ok()).filter(|v| Preferences::RESTS.contains(v)).unwrap_or(usual.rest),
         app: memory.get(Key::App).and_then(|id| Module::ALL.into_iter().find(|m| m.manifest().id == id)),
@@ -56,6 +57,7 @@ fn alarms(text: &str) -> Set {
 pub fn save(memory: &impl Memory, preferences: Preferences, stations: &[Station]) {
     memory.set(Key::Light, &preferences.light.to_string());
     memory.set(Key::Calm, if preferences.calm { "1" } else { "0" });
+    memory.set(Key::Updates, if preferences.updates { "1" } else { "0" });
     memory.set(Key::Watch, preferences.watch.name());
     memory.set(Key::Rest, &preferences.rest.to_string());
     if let Some(app) = preferences.app {

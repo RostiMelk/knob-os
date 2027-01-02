@@ -4,6 +4,7 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::cmp::Ordering;
@@ -34,8 +35,8 @@ pub const MAKER: [u8; 32] = [
 
 /// Where phones read about them.
 pub const PAGE: &str = "/software";
-/// All there is to read about one.
-const RELEASES: &str = "https://github.com/RostiMelk/knob-os/releases/tag/v";
+/// All there is to read about them.
+const RELEASES: &str = "https://github.com/RostiMelk/knob-os/releases";
 
 /// How long it leaves everything else to come up first.
 const SETTLED: Duration = Duration::from_secs(20);
@@ -75,6 +76,7 @@ pub trait Spare {
 /// sha256=…
 /// note=Something new
 /// note=And something else
+/// past=0.1.0 What that one brought
 /// signature=…
 /// ```
 #[derive(Clone, PartialEq, Debug)]
@@ -109,7 +111,14 @@ impl Release {
         maker.verify(about, &Signature::new(hex(signature)?)).ok()?;
         let all = |name: &'static str| about.lines().filter_map(|l| l.split_once('=')).filter(move |(n, _)| *n == name).map(|(_, value)| value);
         let get = |name| all(name).next();
-        let latest = Latest { version: get("version")?.into(), notes: all("note").map(String::from).collect() };
+        let mut skipped: Vec<(String, Vec<String>)> = Vec::new();
+        for (version, note) in all("past").filter_map(|past| past.split_once(' ')) {
+            match skipped.last_mut().filter(|(last, _)| last == version) {
+                Some((_, notes)) => notes.push(note.into()),
+                None => skipped.push((version.into(), vec![note.into()])),
+            }
+        }
+        let latest = Latest { version: get("version")?.into(), notes: all("note").map(String::from).collect(), skipped };
         Some(Release { latest, size: get("size")?.parse().ok()?, sum: hex(get("sha256")?)? })
     }
 
@@ -121,7 +130,7 @@ impl Release {
 
 /// What the latest one brings, and a way to it.
 pub fn answer(ask: &Request) -> Reply {
-    let Set { latest, progress, .. } = how_it_is_set();
+    let Set { latest, progress, preferences, .. } = how_it_is_set();
     if ask.method == "POST" {
         let done = latest.is_some_and(|l| l.version != VERSION) && change(Change::Update);
         return if done { Reply::Json("{}".into()) } else { Reply::Bad("There\u{2019}s nothing to install.".into()) };
@@ -134,12 +143,14 @@ pub fn answer(ask: &Request) -> Reply {
     }
     link::look_for_newer();
     let known = latest.is_some();
-    let Latest { version, notes } = latest.unwrap_or_else(|| Latest { version: VERSION.into(), notes: Vec::new() });
+    let Latest { version, notes, skipped } = latest.unwrap_or_else(|| Latest { version: VERSION.into(), notes: Vec::new(), skipped: Vec::new() });
     let about = match newer {
         true => format!("The knob has {VERSION} now."),
         false => "The knob looks for a new version every day, and when you open this.".into(),
     };
-    let rows: String = notes.iter().map(|note| format!("<li>{}</li>", html(note))).collect();
+    let list = |notes: &[String]| -> String { notes.iter().map(|note| format!("<li>{}</li>", html(note))).collect() };
+    let older: String = skipped.iter().map(|(version, notes)| format!("<h2>New in {}</h2><ul class=\"rows notes\">{}</ul>", html(version), list(notes))).collect();
+    let more = if skipped.is_empty() { format!("{RELEASES}/tag/v{version}") } else { RELEASES.into() };
     let hidden = |yes| if yes { "hidden" } else { "" };
     let page = include_str!("../pages/software.html")
         .replace("{version}", &version)
@@ -147,10 +158,12 @@ pub fn answer(ask: &Request) -> Reply {
         .replace("{part}", if newer { "0" } else { "100" })
         .replace("{busy}", if progress.is_some() { "true" } else { "false" })
         .replace("{about}", &about)
+        .replace("{auto}", if preferences.updates { "checked" } else { "" })
         .replace("{newer}", hidden(!newer))
         .replace("{any}", hidden(notes.is_empty()))
-        .replace("{release}", &format!("{RELEASES}{version}"))
-        .replace("{notes}", &rows);
+        .replace("{release}", &more)
+        .replace("{notes}", &list(&notes))
+        .replace("{older}", &older);
     Reply::Page(part(&page))
 }
 
@@ -186,10 +199,16 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
             // if it has heard all there was to say.
             link::heard().await;
             self.spare.keep();
+            self.memory.set(Key::Alone, "");
         }
         let age = latest.age();
         if matches!(age, Some(Ordering::Greater | Ordering::Equal)) {
-            tell(News::Latest(latest.latest.clone())).await;
+            // Once it's installed, that's since the one they had.
+            let had = if age == Some(Ordering::Equal) { self.memory.get(Key::Before) } else { Some(VERSION.into()) };
+            let had = had.and_then(|version| number(&version));
+            let mut latest = latest.latest.clone();
+            latest.skipped.retain(|(version, _)| had.is_some_and(|had| number(version).is_some_and(|version| version > had)));
+            tell(News::Latest(latest)).await;
         }
         self.next = Some(latest).filter(|_| age == Some(Ordering::Greater));
         if let Some(next) = &self.next
@@ -200,10 +219,11 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
         true
     }
 
-    /// Has the newer version start next, if there's one.
+    /// Has the newer version start next, if there's one. They asked for it, and
+    /// watch.
     pub async fn install(&self) {
         let Some(next) = &self.next else { return };
-        if self.bring(next).await.is_none() {
+        if self.bring(next, true).await.is_none() {
             log::warn!("version {} didn't make it", next.latest.version);
             return tell(Event::NotUpdated(Setback::Lost)).await;
         }
@@ -213,8 +233,25 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
         self.spare.restart();
     }
 
-    async fn bring(&self, next: &Release) -> Option<()> {
-        let firmware = self.download(next).await?;
+    /// The same with nobody there. This can be dropped at any point: once the new
+    /// one is chosen, it starts.
+    pub async fn install_alone(&self) {
+        let Some(next) = &self.next else { return };
+        // It didn't stay, and wouldn't the next time.
+        if self.memory.get(Key::Tried).as_ref() == Some(&next.latest.version) {
+            return;
+        }
+        log::info!("installing {} while nobody is there", next.latest.version);
+        if self.bring(next, false).await.is_some() {
+            return self.spare.restart();
+        }
+        log::warn!("version {} didn't make it", next.latest.version);
+    }
+
+    /// `watched` is whether someone is there to see how far it is.
+    async fn bring(&self, next: &Release, watched: bool) -> Option<()> {
+        let progress = |percent| if watched { progress(percent) };
+        let firmware = self.download(next, &progress).await?;
         for (i, some) in firmware.chunks(BLOCK).enumerate() {
             self.spare.write(i * BLOCK, some).then_some(())?;
             progress(ARRIVES + i * BLOCK * (100 - ARRIVES) / firmware.len());
@@ -222,12 +259,19 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
             Timer::after(Duration::from_millis(10)).await;
         }
         self.memory.set(Key::Tried, &next.latest.version);
-        self.spare.choose().then_some(())
+        self.memory.set(Key::Before, VERSION);
+        // Nothing waits from here on, so nobody can come back in between.
+        self.memory.set(Key::Alone, if watched { "" } else { &next.latest.version });
+        let chosen = self.spare.choose();
+        if !chosen {
+            self.memory.set(Key::Alone, "");
+        }
+        chosen.then_some(())
     }
 
     /// To memory first: what's in the flash stays until this is known to be
     /// right.
-    async fn download(&self, next: &Release) -> Option<Vec<u8>> {
+    async fn download(&self, next: &Release, progress: &impl Fn(usize)) -> Option<Vec<u8>> {
         let here = RefCell::new(Vec::new());
         here.borrow_mut().try_reserve_exact(next.size).ok()?;
         let so_far = || here.borrow().len();
@@ -253,10 +297,18 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
     }
 }
 
+/// Whether it restarted for an update while nobody was there, and if so, whether
+/// this is the new version. To be asked first of all.
+pub fn alone(memory: &impl Memory) -> Option<bool> {
+    memory.get(Key::Alone).filter(|version| !version.is_empty()).map(|version| version == VERSION)
+}
+
 /// Looks for a newer version now and then, and installs it when they say so.
 pub async fn run(net: &impl Net, memory: &impl Memory, spare: &impl Spare) -> ! {
     let mut updates = Updates::new(net, memory, spare, MAKER);
     if !spare.on_trial() {
+        // Whatever became of that, it has been said.
+        memory.set(Key::Alone, "");
         Timer::after(SETTLED).await;
     }
     loop {
@@ -270,6 +322,12 @@ pub async fn run(net: &impl Net, memory: &impl Memory, spare: &impl Spare) -> ! 
         loop {
             match select(Timer::at(looked + again), link::wanted()).await {
                 Either::Second(Want::Update) => updates.install().await,
+                Either::Second(Want::Unattended(true)) => {
+                    if let Either::Second(Want::Update) = select(updates.install_alone(), link::back()).await {
+                        updates.install().await;
+                    }
+                }
+                Either::Second(Want::Unattended(false)) => {}
                 Either::Second(Want::Look) if found && looked.elapsed() < WHILE => {}
                 _ => break,
             }

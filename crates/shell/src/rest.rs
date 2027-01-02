@@ -4,13 +4,21 @@
 use crate::Shell;
 use crate::anim::Step;
 use crate::app::Stays;
-use crate::host::{State, Watch};
+use crate::app::Module;
+use crate::host::{Action, Power, Setback, State, Watch};
+use crate::services::Talk;
 
 /// The clock leaves at least this long for something that was paused, which they
 /// may be coming back to.
 const PAUSED_MS: u32 = 60_000;
 /// And while they're busy with their phone because of what the knob shows.
 const PATIENT_MS: u32 = 180_000;
+/// Whoever has been gone for this long isn't about to come back.
+const GONE_MS: u32 = 600_000;
+/// An update takes a minute or two, and the network has to be back after it.
+const ALARM_MS: u32 = 900_000;
+/// In percent: it takes its time with the radio on.
+const CHARGED: u8 = 50;
 /// When music starts elsewhere, they may just be doing something else here.
 const START_MS: u32 = 5000;
 /// How bright the screen is with nobody there, in percent, and at most how much
@@ -60,6 +68,38 @@ impl Shell {
         self.go(app, false);
     }
 
+    /// As if they had left long ago.
+    #[inline(never)]
+    pub(crate) fn stay_dark(&mut self) {
+        self.used_at = self.now.wrapping_sub(GONE_MS);
+        self.services.playback.quiet_since = self.used_at;
+        (self.dark, self.hinted) = (true, true);
+        self.light.jump(0.0);
+    }
+
+    /// Once, to whoever comes back first.
+    pub(crate) fn say_updated(&mut self) {
+        if self.services.system.updated {
+            self.open(Module::Settings);
+            self.services.system.updated = false;
+        }
+    }
+
+    /// Lets a newer version install itself for as long as nobody would notice.
+    #[inline(never)]
+    pub(crate) fn may_update(&mut self) {
+        let s = &self.services;
+        let wanted = s.preferences.updates && !s.system.update.is_empty() && s.system.progress.is_none() && s.system.setback != Some(Setback::Undone);
+        let gone = self.idle.is_on() && self.hand.is_none() && self.now.wrapping_sub(self.used_at) >= GONE_MS;
+        let quiet = !s.playback.state.is_on() && !s.timer.running && s.ring.is_none() && s.assistant.talk == Talk::Idle;
+        let lasts = !matches!(s.system.power, Power::Battery(left) if left < CHARGED);
+        let may = wanted && gone && quiet && lasts && s.next_alarm().is_none_or(|ms| ms > ALARM_MS);
+        if may != self.unattended {
+            self.unattended = may;
+            self.services.act(Action::Unattended(may));
+        }
+    }
+
     /// Puts the clock up when nobody has been there for a while, and takes it
     /// away again.
     pub(crate) fn rest(&mut self, by: Step) -> bool {
@@ -95,9 +135,10 @@ impl Shell {
             }
         }
         let s = &self.services;
+        self.dark &= left && !self.idle.is_on() && s.ring.is_none() && !s.playback.shows();
         let lit = !left || s.timer.running || s.is_loud() || self.setup.is_on();
         let bright = s.preferences.light as f32;
-        self.light.to = if lit { bright } else { DIM.min(bright * DIM_SHARE) };
+        self.light.to = if self.dark { 0.0 } else if lit { bright } else { DIM.min(bright * DIM_SHARE) };
         // There at once for a hand, and off again unnoticed.
         self.light.rate = if lit { 30.0 } else { 5.0 };
         self.light.step(by) | self.idle.tick(by, rests, covered, &self.services)

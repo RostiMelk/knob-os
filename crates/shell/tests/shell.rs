@@ -1670,6 +1670,17 @@ fn what_a_version_brings_can_be_read() {
 }
 
 #[test]
+fn of_too_much_news_the_first_is_kept_whole() {
+    let mut h = Hand::new("");
+    let long = "æøå ".repeat(40);
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[&*long; 16] });
+    let kept: Vec<_> = h.shell.services.system.notes.iter().collect();
+    assert!(kept.len() >= 7 && kept.iter().all(|n| n.ends_with('…') && n.len() <= 120), "{kept:?}");
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
+    assert_eq!(h.shell.services.system.notes.iter().count(), 0);
+}
+
+#[test]
 fn an_update_stays_in_sight() {
     let mut h = Hand::new("radio,sonos");
     h.shell.event(Event::Time(Clock { since_midnight: 0, weekday: 0, day: 1, date: 20_452 }));
@@ -1681,6 +1692,91 @@ fn an_update_stays_in_sight() {
     h.shell.event(Event::Updating(10));
     h.wait(120_000);
     assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Settings));
+}
+
+/// Nobody has been there for that long, and there's a newer version.
+fn gone_for(minutes: u32, change: fn(&mut Hand)) -> Vec<Action> {
+    let mut h = Hand::new("radio,sonos,timer,alarm");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
+    h.shell.services.preferences.updates = true;
+    change(&mut h);
+    h.wait(minutes * 60_000);
+    h.actions()
+}
+
+#[test]
+fn a_newer_version_installs_itself_only_when_nobody_would_notice() {
+    let may = vec![Action::Unattended(true)];
+    assert_eq!(gone_for(11, |_| {}), may);
+    assert_eq!(gone_for(9, |_| {}), []);
+    assert_eq!(gone_for(11, |h| h.shell.event(Event::Power(Power::Battery(80)))), may);
+    let keeps_it: [fn(&mut Hand); 8] = [
+        |h| h.shell.services.preferences.updates = false,
+        |h| h.shell.event(Event::Latest { version: shell::VERSION, notes: &[] }),
+        |h| h.shell.event(Event::NotUpdated(Setback::Undone)),
+        |h| h.shell.event(Event::Power(Power::Battery(30))),
+        |h| h.shell.event(Event::SetTimer(3600)),
+        // 12:20, if that's in time for lunch.
+        |h| h.shell.services.preferences.alarms[0] = Some(Alarm { minute: (LUNCH.since_midnight / 60_000) as u16 + 20, days: Days::DAILY, on: true }),
+        |h| h.shell.event(Event::Track { source: Source::Station(0), title: "P3", by: "", art: None, state: State::Playing }),
+        |h| h.shell.event(Event::Track { source: Source::Other, title: "TV", by: "", art: None, state: State::Playing }),
+    ];
+    for (i, change) in keeps_it.into_iter().enumerate() {
+        assert!(!gone_for(11, change).contains(&may[0]), "{i}");
+    }
+}
+
+#[test]
+fn whoever_comes_back_stops_an_update_that_nobody_asked_for() {
+    let mut h = Hand::new("radio");
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
+    h.shell.services.preferences.updates = true;
+    h.wait(700_000);
+    assert_eq!(h.actions(), [Action::Unattended(true)]);
+    h.shell.input(Input::Turn(1));
+    h.wait(16);
+    assert_eq!(h.actions(), [Action::Unattended(false)]);
+}
+
+#[test]
+fn after_an_update_it_stays_dark_until_the_clock_is_up_and_says_so_once() {
+    let back = |updated| {
+        let mut h = Hand { shell: Box::new(Shell::new(Modules::from_ids("radio,sonos"))), now: 0 };
+        h.shell.event(Event::Alone { updated });
+        h.shell.event(Event::Preferences(Preferences::DEFAULT));
+        h.wait(3000);
+        assert_eq!(h.shell.light(), 0);
+        h
+    };
+    let mut h = back(true);
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::Latest { version: shell::VERSION, notes: &["Something new"] });
+    h.wait(3000);
+    assert_eq!((h.shell.view(), h.shell.light()), (View::Idle, 10), "as it was left");
+    h.tap();
+    h.tap_on("What\u{2019}s new");
+    h.find("Something new");
+    h.tap();
+    h.tap_on("Done");
+    h.wait(300);
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio));
+    h.wait(70_000);
+    h.tap();
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio), "they know");
+
+    // Nobody can aim at what's dark.
+    let mut h = back(true);
+    h.tap();
+    h.find("Updated while you were away");
+    assert_eq!((h.shell.light(), h.actions()), (80, vec![]));
+
+    let mut h = back(false);
+    h.shell.event(Event::Time(LUNCH));
+    h.wait(3000);
+    h.tap();
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio), "it's still the old one");
 }
 
 #[test]
@@ -2589,7 +2685,7 @@ fn the_knob_can_get_another_speaker_of_its_own() {
     h.shell.event(Event::Rooms(&["Attic", "Kitchen"], 0b10));
     h.shell.event(Event::Home(Some(1)));
     h.wait(300);
-    h.shell.input(Input::Turn(6));
+    h.shell.input(Input::Turn(7));
     h.wait(800);
     h.find("Kitchen");
     h.tap_on("Main speaker");

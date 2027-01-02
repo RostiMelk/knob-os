@@ -59,7 +59,8 @@ fn main() -> ! {
     let (store, modules, stations) = store::Store::open(chip.flash);
     let other = spare::Other::new(store.chip.clone(), dog);
     let parts = ui::Parts { light, screen, ring, skin, cable, timers };
-    knob::on_second_core(chip.cores, move || ui::run(parts, modules));
+    let alone = house::update::alone(&store);
+    knob::on_second_core(chip.cores, move || ui::run(parts, modules, alone));
     esp_rtos::start(SystemTimer::new(system.timer).alarm0);
     house::aside::at(aside::aside);
     net::run(chip.wifi, store, other, modules, stations, power::Gauge::new(battery), ears::Ears::new(ears))

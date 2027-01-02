@@ -109,8 +109,11 @@ jobs:
           path: site/firmware
       # Knobs only install what this signed.
       - run: |
-          gh release view --json body --jq .body > notes.md
-          sh sign-update.sh site/firmware notes.md
+          mkdir notes
+          for tag in $(gh release list --exclude-drafts --exclude-pre-releases --limit 20 --json tagName --jq '.[].tagName'); do
+            gh release view "$tag" --json body --jq .body > "notes/${tag#v}.md"
+          done
+          sh sign-update.sh site/firmware notes
           cat site/firmware/latest.txt
         env:
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}

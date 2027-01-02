@@ -8,7 +8,7 @@ use embassy_futures::{block_on, yield_now};
 use embassy_time::Duration;
 use house::link::{Front, Latest};
 use house::net::{Answer, Ask, Net, Trouble};
-use house::update::{MAKER, Release, BLOCK, Spare, Updates};
+use house::update::{MAKER, Release, BLOCK, Spare, Updates, alone};
 use house::{Key, Memory};
 use sha2::{Digest, Sha256};
 use shell::knob::Host;
@@ -142,7 +142,7 @@ fn a_newer_version_is_offered_and_an_older_one_is_not() {
 fn only_what_the_maker_signed_counts() {
     let maker = maker();
     let real = text("99.0.0", &firmware(), &maker);
-    assert_eq!(Release::read(&real, &maker.pk).unwrap().latest, Latest { version: "99.0.0".into(), notes: vec!["New: signature=1".into(), "version=1.0.0".into()] });
+    assert_eq!(Release::read(&real, &maker.pk).unwrap().latest, Latest { version: "99.0.0".into(), notes: vec!["New: signature=1".into(), "version=1.0.0".into()], skipped: vec![] });
     assert!(Release::read(&real.replace("99.0.0", "99.0.1"), &maker.pk).is_none());
     assert!(Release::read(&real.replace("size=1", "size=2"), &maker.pk).is_none());
     assert!(Release::read(&text("99.0.0", &firmware(), &KeyPair::from_seed(Seed::new([8; 32]))), &maker.pk).is_none());
@@ -216,4 +216,73 @@ fn a_version_on_trial_stays_once_it_can_get_the_next() {
     page.latest.replace(good);
     try_out(&page, &Notes::default(), &flash, false);
     assert!(!flash.on_trial());
+}
+
+#[test]
+fn an_update_with_nobody_there_goes_unseen_until_it_has_restarted() {
+    let (page, notes, flash) = (page("99.0.0"), Notes::default(), Flash::default());
+    let alone_at = |flash: &Flash, stop: bool| {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut front, mut shell) = (Front::new(), Shell::new(Modules::ALL));
+        let mut updates = Updates::new(&page, &notes, flash, *maker().pk);
+        block_on(updates.look());
+        front.tick(&mut shell, 0);
+        // Someone comes back while it's being written.
+        let back = async {
+            while !stop || flash.there.borrow().is_empty() {
+                yield_now().await;
+            }
+        };
+        block_on(select(updates.install_alone(), back));
+        front.tick(&mut shell, 0);
+        assert_eq!((shell.services.system.progress, shell.services.system.setback), (None, None));
+    };
+    alone_at(&flash, true);
+    assert!(!flash.chosen.get() && !flash.restarted.get());
+    assert_eq!(alone(&notes), None);
+
+    let flash = Flash::default();
+    alone_at(&flash, false);
+    assert!(flash.chosen.get() && flash.restarted.get());
+    assert_eq!(*flash.there.borrow(), firmware());
+    assert_eq!(alone(&notes), Some(false), "until that version asks");
+    notes.set(Key::Alone, shell::VERSION);
+    assert_eq!(alone(&notes), Some(true));
+}
+
+#[test]
+fn what_did_not_stay_is_not_tried_again_by_itself() {
+    let (page, notes, flash) = (page("99.0.0"), Notes::default(), Flash::default());
+    notes.set(Key::Tried, "99.0.0");
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut updates = Updates::new(&page, &notes, &flash, *maker().pk);
+    let mut shell = Shell::new(Modules::ALL);
+    block_on(updates.look());
+    block_on(updates.install_alone());
+    Front::new().tick(&mut shell, 0);
+    assert!(flash.there.borrow().is_empty() && !flash.restarted.get());
+}
+
+#[test]
+fn whoever_skips_versions_reads_what_those_brought_too() {
+    let page = page("99.0.0");
+    let about = |version: &str| {
+        let past = "past=98.1.0 Second\npast=98.1.0 Third\npast=98.0.0 Fourth\npast=0.0.1 Long known\n";
+        let text = text(version, &firmware(), &maker());
+        let about = format!("{}{past}", text.rsplit_once("signature=").unwrap().0);
+        let signature: String = maker().sk.sign(&about, None)[..].iter().map(|b| format!("{b:02x}")).collect();
+        format!("{about}signature={signature}\n")
+    };
+    let read = |notes: &Notes| {
+        let shell = try_out(&page, notes, &Flash::default(), false);
+        shell.services.system.notes.iter().map(String::from).skip(2).collect::<Vec<_>>()
+    };
+    page.latest.replace(about("99.0.0"));
+    assert_eq!(read(&Notes::default()), ["Second", "Third", "Fourth"]);
+    // And once it runs, since the one they had.
+    page.latest.replace(about(shell::VERSION));
+    let notes = Notes::default();
+    assert_eq!(read(&notes), [""; 0], "nobody knows which that was");
+    notes.set(Key::Before, "98.0.0");
+    assert_eq!(read(&notes), ["Second", "Third"]);
 }

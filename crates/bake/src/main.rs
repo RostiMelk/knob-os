@@ -19,10 +19,11 @@ use gfx::photo::BAND;
 use resvg::{tiny_skia, usvg};
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 31] = [
+const ICONS: [(&str, &str); 32] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
+    ("REFRESH", "refresh-cw"),
     ("LIGHT", "sun-medium"),
     ("MOTION", "motion"),
     ("MUSIC", "music"),
@@ -119,7 +120,7 @@ fn main() {
     save("text_18.font", text_font(&text, 18.0, 0.1, &all));
     save("text_22.font", text_font(&text, 22.0, 0.0, &all));
     save("title_28.font", text_font(&title, 28.0, -0.4, &all));
-    save("digits_84.font", text_font(&digits, 84.0, -3.0, "0123456789∶%"));
+    save("digits_84.font", text_font(&digits, 84.0, -3.0, "0123456789∶%."));
     // While nothing plays: a clock face.
     save("numerals.font", text_font(&ttf("GoogleSansFlex-Numerals.ttf"), NUMERALS, 0.0, "12369"));
     // And the time over a photo.

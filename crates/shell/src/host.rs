@@ -35,6 +35,9 @@ pub enum Action {
     Newest,
     /// Install it.
     Update,
+    /// Whether a newer version may install itself now: nobody is there, and
+    /// nothing would be missed while the knob restarts. Stop as soon as it can't.
+    Unattended(bool),
 }
 
 /// Why an update didn't work out. The version they had still runs.
@@ -174,6 +177,9 @@ pub enum Event<'a> {
     /// Percent written.
     Updating(u8),
     NotUpdated(Setback),
+    /// First of all: it has restarted to update itself, with nobody there. If
+    /// that didn't work, it's still the version from before.
+    Alone { updated: bool },
     /// What's around. The order stays while someone is looking; new ones come
     /// last.
     Networks(&'a [Network<'a>]),
@@ -585,6 +591,8 @@ pub struct Preferences {
     pub light: u8,
     /// Things change place at once instead of moving there.
     pub calm: bool,
+    /// Newer versions install themselves while nobody is there.
+    pub updates: bool,
     pub watch: Watch,
     /// With nothing on, the clock comes up this many seconds after someone was
     /// last there. One of `RESTS`.
@@ -602,5 +610,5 @@ pub struct Preferences {
 
 impl Preferences {
     pub const RESTS: [u16; 6] = [15, 30, 60, 120, 300, 600];
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, watch: Watch::Quarters, rest: 60, app: None, order: Module::ALL, station: 0, minutes: 5, alarms: [None; MOST_ALARMS], best: 0 };
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, updates: false, watch: Watch::Quarters, rest: 60, app: None, order: Module::ALL, station: 0, minutes: 5, alarms: [None; MOST_ALARMS], best: 0 };
 }

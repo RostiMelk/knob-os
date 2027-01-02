@@ -77,6 +77,8 @@ pub enum News {
 pub struct Latest {
     pub version: String,
     pub notes: Vec<String>,
+    /// What the ones before it brought that this knob skipped, the newest first.
+    pub skipped: Vec<(String, Vec<String>)>,
 }
 
 /// What someone can set on their phone, besides what an app has a page for.
@@ -84,6 +86,7 @@ pub struct Latest {
 pub enum Change {
     Light(u8),
     Calm(bool),
+    Updates(bool),
     Watch(Watch),
     Rest(u16),
     /// The knob's own room.
@@ -117,6 +120,8 @@ pub enum Asked {
 pub enum Want {
     Look,
     Update,
+    /// It may install itself, or not anymore.
+    Unattended(bool),
 }
 
 impl From<Event<'static>> for News {
@@ -311,6 +316,17 @@ pub async fn wanted() -> Want {
     WANTED.next().await
 }
 
+/// Somebody is there again, and what they want. Reading about it on a phone
+/// doesn't count.
+pub async fn back() -> Want {
+    loop {
+        match wanted().await {
+            Want::Look | Want::Unattended(true) => {}
+            want => return want,
+        }
+    }
+}
+
 /// What someone wants of the assistant next.
 pub async fn asked_aloud() -> Asked {
     TALKED.receive().await
@@ -389,6 +405,7 @@ impl Host for Front {
                 }
                 Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) | Action::Assistant(_) | Action::SignOut(_) => {}
                 Action::Newest => look_for_newer(),
+                Action::Unattended(may) => WANTED.add(Want::Unattended(may), |last| matches!(last, Want::Unattended(_))),
                 Action::Update => WANTED.add(Want::Update, |last| *last == Want::Update),
             }
         }
@@ -424,6 +441,7 @@ fn apply(shell: &mut Shell, change: Change) {
     match change {
         Change::Light(light) => s.prefer(Preferences { light, ..now }),
         Change::Calm(calm) => s.prefer(Preferences { calm, ..now }),
+        Change::Updates(updates) => s.prefer(Preferences { updates, ..now }),
         Change::Watch(watch) => s.prefer(Preferences { watch, ..now }),
         Change::Rest(rest) => s.prefer(Preferences { rest, ..now }),
         Change::Room(room) if (room as usize) < s.playback.room_count => {
@@ -467,8 +485,9 @@ fn deliver(shell: &mut Shell, news: News) {
         }
         News::Wifi { name, bars } => shell.event(Event::Wifi { name, bars: *bars }),
         News::Place(name) => shell.event(Event::Place(name)),
-        News::Latest(Latest { version, notes }) => {
-            let (notes, n) = borrow::<_, _, MAX_NOTES>(notes, "", |note| note.as_str());
+        News::Latest(Latest { version, notes, skipped }) => {
+            let all: Vec<_> = notes.iter().chain(skipped.iter().flat_map(|(_, notes)| notes)).collect();
+            let (notes, n) = borrow::<_, _, MAX_NOTES>(&all, "", |note| note.as_str());
             shell.event(Event::Latest { version, notes: &notes[..n] })
         }
         News::Heard(text) => shell.event(Event::Heard(text)),

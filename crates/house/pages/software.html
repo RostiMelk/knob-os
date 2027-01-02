@@ -13,8 +13,10 @@ main h2.version{font-size:54px;letter-spacing:-.045em;line-height:1;font-variant
 <div class="ring"><div class="marks" style="--part:{part}%"></div><h2 class="version" aria-label="Version {version}">{version}</h2><p>{state}</p></div>
 <p class="says" role="status">{about}</p>
 <button class="main" {newer}>Update</button>
+<ul class="rows"><li><label class="row"><span>Auto-update<small>While you’re away</small></span><input type="checkbox" role="switch" class="switch" {auto}></label></li></ul>
 <h2 {any}>What’s new</h2>
 <ul class="rows notes" {any}>{notes}</ul>
+{older}
 <p class="note" {any}><a href="{release}">More on GitHub</a></p>
 <p class="toast" role="alert" hidden>That didn’t reach the knob. Is your phone on its Wi-Fi?</p>
 </main>
@@ -27,6 +29,11 @@ update.onclick = async () => {
   toast.hidden = ok
   update.disabled = ok
   if (ok) follow()
+}
+$('.switch').onchange = async ({ target: it }) => {
+  const { ok } = await fetch('/', { method: 'POST', body: new URLSearchParams({ updates: +it.checked }) }).catch(() => ({}))
+  toast.hidden = ok
+  if (!ok) it.checked = !it.checked
 }
 /** Until it has restarted: then it has nothing newer to offer. */
 const follow = async () => {

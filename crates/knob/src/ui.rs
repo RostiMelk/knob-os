@@ -9,7 +9,7 @@ use house::link::Front;
 use knob::panel::{self, FRAME_US, Panel, now_us};
 use knob::screen::{draw, lamp, too_late, turn};
 use shell::knob::Knob;
-use shell::{Input, Modules};
+use shell::{Event, Input, Modules};
 
 use crate::cable::{Cable, Command};
 use crate::hand::{self, Skin};
@@ -47,7 +47,9 @@ fn picture(knob: &mut Knob<Front>, cable: &mut Cable) {
     knob.engine.invalidate();
 }
 
-pub fn run(p: Parts, modules: Modules) -> ! {
+/// `alone` is whether it has restarted to update itself with nobody there, and
+/// whether that worked.
+pub fn run(p: Parts, modules: Modules, alone: Option<bool>) -> ! {
     // Dark until there's something to see.
     let light = lamp(p.light);
     let timers = TimerGroup::new(p.timers.group);
@@ -62,6 +64,9 @@ pub fn run(p: Parts, modules: Modules) -> ! {
     // SAFETY: only this function has it, apart from the tile buffers above.
     let knob = unsafe { &mut *&raw mut KNOB };
     knob.shell.set_modules(modules);
+    if let Some(updated) = alone {
+        knob.shell.event(Event::Alone { updated });
+    }
     let first = draw(knob, 0);
     println!("first frame: {} us, {} of it drawing", first.us, first.cpu_us);
     light.set_duty(knob.shell.light()).unwrap();

@@ -41,10 +41,12 @@ pub struct System {
     /// A newer version, if there is one.
     pub update: Str<16>,
     /// What that one brings, or this one if there isn't any newer.
-    pub notes: [Str<120>; MAX_NOTES],
+    pub notes: Notes,
     pub progress: Option<u8>,
     /// What became of the last one, if it didn't work.
     pub setback: Option<Setback>,
+    /// It has a new version since someone was last there, and they don't know.
+    pub updated: bool,
     pub power: Power,
 }
 
@@ -59,8 +61,37 @@ pub enum Place {
 }
 
 const QUEUE: usize = 16;
-/// Of a version, how much of what it brings there's room for.
-pub const MAX_NOTES: usize = 8;
+/// More than there's room for of what's new, even if some versions were skipped.
+pub const MAX_NOTES: usize = 16;
+
+/// What's new, a line for each point. The last ones are dropped if it's a lot.
+pub struct Notes {
+    text: [u8; 960],
+    len: usize,
+}
+
+impl Notes {
+    const fn new() -> Notes {
+        Notes { text: [0; 960], len: 0 }
+    }
+
+    fn hold(&mut self, all: &[&str]) {
+        self.len = 0;
+        for note in all {
+            let note = Str::<120>::cut(note);
+            let note = note.as_str().as_bytes();
+            let Some(to) = self.text[self.len..].get_mut(..note.len() + 1) else { return };
+            to[..note.len()].copy_from_slice(note);
+            to[note.len()] = b'\n';
+            self.len += to.len();
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        // Only `hold` writes, and it copies whole notes.
+        unsafe { core::str::from_utf8_unchecked(&self.text[..self.len]) }.split_terminator('\n')
+    }
+}
 
 pub struct Services {
     pub modules: Modules,
@@ -112,7 +143,7 @@ impl Services {
             alarms: Alarms::new(),
             ring: None,
             assistant: Assistant { talk: Talk::Idle, level: 0, text: Str::new(), since: 0 },
-            system: System { wifi: Str::new(), bars: 0, place: Str::new(), update: Str::new(), notes: [Str::new(); MAX_NOTES], progress: None, setback: None, power: Power::Unknown },
+            system: System { wifi: Str::new(), bars: 0, place: Str::new(), update: Str::new(), notes: Notes::new(), progress: None, setback: None, updated: false, power: Power::Unknown },
             preferences: Preferences::DEFAULT,
             clock: None,
             told_at: 0,
@@ -270,11 +301,11 @@ impl Services {
             Event::Preferences(preferences) => self.preferences = preferences,
             Event::Latest { version, notes } => {
                 self.system.update = Str::from(if version == VERSION { "" } else { version });
-                self.system.notes = [Str::new(); MAX_NOTES];
-                self.system.notes.iter_mut().zip(notes).for_each(|(to, note)| *to = Str::cut(note));
+                self.system.notes.hold(notes);
             }
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
             Event::NotUpdated(setback) => (self.system.progress, self.system.setback) = (None, Some(setback)),
+            Event::Alone { updated } => self.system.updated = updated,
             Event::Time(clock) => (self.clock, self.told_at) = (Some(clock), now),
             Event::Weather(weather) => self.weather = weather,
             Event::Photo(photo) => (self.photo, self.trial) = (Some(photo), None),

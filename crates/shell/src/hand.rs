@@ -56,6 +56,10 @@ impl Shell {
     pub fn input(&mut self, i: Input) {
         self.used_at = self.now;
         self.met = true;
+        // They can't see what they'd be doing.
+        if core::mem::take(&mut self.dark) {
+            return self.say_updated();
+        }
         // Another tap at the alarm, probably.
         let late = self.just_stopped() || self.answered();
         if self.setup.is_on() && !self.services.ring.is_some() {

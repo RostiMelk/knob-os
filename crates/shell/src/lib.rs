@@ -128,6 +128,10 @@ pub struct Shell {
     /// They were in all apps before that.
     home: bool,
     light: Spring,
+    /// It restarted with nobody there, and stays dark until the clock is up.
+    dark: bool,
+    /// What the host was last told about that.
+    unattended: bool,
     ringing: Ringing,
     stopped_at: Option<u32>,
     hand: Option<Hand>,
@@ -161,6 +165,8 @@ impl Shell {
             wanted: false,
             home: false,
             light: Spring::new(Preferences::DEFAULT.light as f32, 5.0),
+            dark: false,
+            unattended: false,
             ringing: Ringing::new(),
             stopped_at: None,
             hand: None,
@@ -238,6 +244,7 @@ impl Shell {
             self.launcher.land(self.front, &self.services);
         }
         self.idle.wake();
+        self.say_updated();
     }
 
     /// Says whether that changed anything.
@@ -278,6 +285,7 @@ impl Shell {
         }
         let was_on = self.setup.is_on();
         match e {
+            Event::Alone { .. } => self.stay_dark(),
             Event::Networks(all) => self.setup.networks(all),
             Event::Welcome(own) => self.setup.welcome(own),
             Event::Setup(progress) => self.setup.progress(progress),
@@ -411,6 +419,7 @@ impl Shell {
             self.launcher.hop(self.front, &self.services);
             busy = true;
         }
+        self.may_update();
         busy | self.services.is_loud() | self.hand.is_some()
     }
 }

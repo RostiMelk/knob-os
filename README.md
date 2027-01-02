@@ -16,7 +16,7 @@ Open [the page](https://rostimelk.github.io/knob-os/) in Chrome or Edge on a com
 
 Everything after that happens on the knob: Wi-Fi, speaker and Spotify. **It controls your real speakers.**
 
-New versions come over Wi-Fi. The knob looks for one about once a day, and Settings says what's new and asks before it installs anything. Should a new version not work, the last one comes back by itself.
+New versions come over Wi-Fi. The knob looks for one about once a day, and Settings says what's new and asks before it installs anything. With Auto-update on, it installs while you're away instead. Should a new version not work, the last one comes back by itself.
 
 The assistant needs your own OpenAI key. The microphone is on from when you hold the knob until you stop talking, and only then is anything sent to OpenAI.
 
@@ -43,7 +43,7 @@ An update over Wi-Fi takes the radio's place, and then there's no going back lik
 
 ## Release a version
 
-[Make a release](https://github.com/RostiMelk/knob-os/releases/new) with a tag like `v0.3.0`, and write what's new as a short list. That publishes the page and the firmware, and knobs offer it with those notes, of which there's room for eight.
+[Make a release](https://github.com/RostiMelk/knob-os/releases/new) with a tag like `v0.3.0`, and write what's new as a short list. That publishes the page and the firmware, and knobs offer it with those notes, of which there's room for eight. Whoever skips some versions gets to read what those brought too.
 
 Pushing to `main` only tests. To publish it without a new version, such as for the page, run the [Page workflow](https://github.com/RostiMelk/knob-os/actions/workflows/page.yml) by hand: then only new installs get it.
 

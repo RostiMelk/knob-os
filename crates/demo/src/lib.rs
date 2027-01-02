@@ -26,10 +26,12 @@ pub enum Data {
     Stranger,
     /// No cover gets here, and only a few songs.
     Slow,
+    /// It has updated itself since someone was last there.
+    Updated,
 }
 
 impl Data {
-    pub const ALL: [Data; 6] = [Data::Normal, Data::Crowded, Data::Empty, Data::New, Data::Stranger, Data::Slow];
+    pub const ALL: [Data; 7] = [Data::Normal, Data::Crowded, Data::Empty, Data::New, Data::Stranger, Data::Slow, Data::Updated];
 }
 
 /// "Knob 4F2A", "kobilamoduveta". A test in `house` checks it.
@@ -358,7 +360,10 @@ impl Home {
     /// Call before the first frame. Starts in the first app if it isn't told which.
     pub fn start(&mut self, shell: &mut Shell, data: Data, apps: Modules, calm: bool, app: Option<Module>) {
         self.slow = data == Data::Slow;
-        let data = if self.slow { Data::Normal } else { data };
+        if data == Data::Updated {
+            shell.event(Event::Alone { updated: true });
+        }
+        let data = if self.slow || data == Data::Updated { Data::Normal } else { data };
         self.data = data;
         shell.services.preferences.calm = calm;
         shell.services.preferences.alarms = match data {
@@ -444,7 +449,7 @@ impl Home {
             Data::Normal => shell.event(Event::Lamps(Lamps::All(&self.lamps))),
             Data::Crowded => shell.event(Event::Lamps(Lamps::All(&LONG_LAMPS))),
             Data::Stranger => shell.event(Event::Lamps(Lamps::Locked)),
-            Data::Empty | Data::New | Data::Slow => {}
+            Data::Empty | Data::New | Data::Slow | Data::Updated => {}
         }
     }
 
@@ -472,7 +477,7 @@ impl Home {
             Action::Episodes(show) => episodes(shell, show),
             Action::Lamps => self.shine(shell),
             Action::Lamp(which, dim) => self.switch(which as usize, dim, shell),
-            Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) | Action::Newest => {}
+            Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) | Action::Newest | Action::Unattended(_) => {}
         }
     }
 
@@ -626,7 +631,7 @@ impl Host for Home {
                     shell.event(Event::Power(Power::Battery(76)));
                     shell.event(Event::Rooms(&ROOMS, 1));
                     shell.event(Event::Home(Some(0)));
-                    shell.event(Event::Latest { version: "1.0.0", notes: &NOTES });
+                    shell.event(Event::Latest { version: if shell.services.system.updated { shell::VERSION } else { "1.0.0" }, notes: &NOTES });
                     shell.event(Event::Time(time(13, 9, 36, 1, 30)));
                     shell.event(Event::Weather(Some(MILD)));
                 }
@@ -639,7 +644,7 @@ impl Host for Home {
                     shell.event(Event::Time(time(22, 47, 5, 2, 28)));
                     shell.event(Event::Weather(Some(HARSH)));
                 }
-                Data::Empty | Data::Slow => {}
+                Data::Empty | Data::Slow | Data::Updated => {}
                 Data::New => {
                     shell.event(Event::Setup(Progress::New));
                     self.setup = Some((now, LOOKING, None));
