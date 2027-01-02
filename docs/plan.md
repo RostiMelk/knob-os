@@ -189,7 +189,7 @@ Phones can keep My Knob next to their apps. Three things follow from it being a 
 They come from the page that installs knob-os, in `crates/house/src/update.rs`.
 
 1. A release on GitHub publishes the page, and its tag is the version. Next to the firmware is `latest.txt`: the version, size and hash, the notes of the release, and a signature over all that. Knobs don't ask GitHub itself: it sends them on to other servers, and only answers so many strangers. The public key is in the firmware; the private one is a secret of the GitHub repo. The chip can check signatures itself, but switching that on can't be undone, so the firmware does it.
-2. The knob looks about once a day, and when Settings opens, and says "Update". What's new can be read there and on My Knob, and either can start it. Nothing installs by itself.
+2. The knob looks about once a day, and when Settings or My Knob opens, and says "Update". What's new can be read there and on My Knob, and either can start it. Nothing installs by itself.
 3. It downloads to memory and checks the hash. Only then does it write to the slot it isn't running from, and reads each piece back. Anything that goes wrong until here changes nothing.
 4. It restarts, and the new version is on trial. It stays once its interface runs and it has found `latest.txt` again, so whatever stays can always get the next one.
 5. If it crashes, hangs or hasn't managed that in three minutes, the knob restarts, and the bootloader goes back to the version before. Settings then says so. The radio's bootloader can't do that, so this needs ours, which an install from the page puts there.

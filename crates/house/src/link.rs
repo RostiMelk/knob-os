@@ -301,6 +301,11 @@ pub async fn preferred() -> Preferences {
     PREFERRED.wait().await
 }
 
+/// Someone reads about the knob, so it should know what there is to install.
+pub fn look_for_newer() {
+    WANTED.add(Want::Look, |last| *last == Want::Look);
+}
+
 /// What someone wants to do about newer versions next.
 pub async fn wanted() -> Want {
     WANTED.next().await
@@ -383,7 +388,7 @@ impl Host for Front {
                     });
                 }
                 Action::Speakers(_) | Action::Lamp(..) | Action::Prefer(_) | Action::Assistant(_) | Action::SignOut(_) => {}
-                Action::Newest => WANTED.add(Want::Look, |last| *last == Want::Look),
+                Action::Newest => look_for_newer(),
                 Action::Update => WANTED.add(Want::Update, |last| *last == Want::Update),
             }
         }

@@ -130,6 +130,17 @@ onpagereveal = (e) => e.viewTransition && along(self.navigation?.activation?.fro
 // Something may have been set elsewhere since.
 onpageshow = (e) => { if (e.persisted) location.reload() }
 
+// The knob looks for a newer version when this opens, which takes it a moment.
+const software = document.querySelector('[href="/software"] .now')
+const look = async () => {
+  for (let tries = 6; tries-- && !software.textContent.includes('ready'); ) {
+    await new Promise((f) => setTimeout(f, 1500))
+    const { newer } = await fetch('/software?so-far', { cache: 'no-store', signal: AbortSignal.timeout(4000) }).then((a) => a.json()).catch(() => ({}))
+    if (newer) software.textContent = newer + ' is ready'
+  }
+}
+look()
+
 // On the home screen this is an app of its own.
 const [keep, steps] = ['.keep', 'dialog'].map((it) => document.querySelector(it))
 const here = (at, wait) => fetch(at + '/here', { cache: 'no-store', mode: at && 'no-cors', signal: AbortSignal.timeout(wait) })

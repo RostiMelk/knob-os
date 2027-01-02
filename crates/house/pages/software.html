@@ -45,5 +45,14 @@ const follow = async () => {
   }
   location.reload()
 }
+/** The knob looks when this opens, which takes it a moment. */
+const look = async () => {
+  for (let tries = 6; tries--; ) {
+    await new Promise((f) => setTimeout(f, 1500))
+    const { newer } = await ask('?so-far', 4000).then((a) => a.json()).catch(() => ({}))
+    if (newer) return location.reload()
+  }
+}
 if ({busy}) follow()
+else if (update.hidden) look()
 </script>

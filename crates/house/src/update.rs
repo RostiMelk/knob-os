@@ -129,13 +129,15 @@ pub fn answer(ask: &Request) -> Reply {
     let newer = latest.as_ref().is_some_and(|l| l.version != VERSION);
     if ask.query == "so-far" {
         let part = progress.map_or("null".into(), |p| format!("{p}"));
+        let newer = latest.filter(|_| newer).map_or("false".into(), |l| format!("\"{}\"", l.version));
         return Reply::Json(format!("{{\"part\":{part},\"newer\":{newer}}}"));
     }
+    link::look_for_newer();
     let known = latest.is_some();
     let Latest { version, notes } = latest.unwrap_or_else(|| Latest { version: VERSION.into(), notes: Vec::new() });
     let about = match newer {
         true => format!("The knob has {VERSION} now."),
-        false => "The knob looks for a new version about once a day.".into(),
+        false => "The knob looks for a new version every day, and when you open this.".into(),
     };
     let rows: String = notes.iter().map(|note| format!("<li>{}</li>", html(note))).collect();
     let hidden = |yes| if yes { "hidden" } else { "" };

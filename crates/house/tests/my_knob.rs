@@ -108,12 +108,13 @@ fn what_is_set_on_a_phone_is_set_on_the_knob() {
     assert!(page.contains("<li>Dogs &amp; cats</li>") && page.contains("class=\"main\" >"));
     assert_eq!(ask(&knob, "POST", "/software", ""), Reply::Json("{}".into()));
     let so_far = || knob.answer(&Request { method: "GET", path: "/software", query: "so-far", body: "", bytes: &[], from: 0 }, US);
-    assert_eq!(so_far(), Reply::Json("{\"part\":null,\"newer\":true}".into()));
+    assert_eq!(so_far(), Reply::Json("{\"part\":null,\"newer\":\"99.0.0\"}".into()));
     front.tick(&mut shell, 64);
     assert_eq!((shell.front(), shell.services.system.progress), (Module::Settings, Some(0)));
     house::link::mention(Event::Updating(40));
-    assert_eq!(so_far(), Reply::Json("{\"part\":40,\"newer\":true}".into()));
-    assert_eq!(block_on(house::link::wanted()), Want::Update);
+    assert_eq!(so_far(), Reply::Json("{\"part\":40,\"newer\":\"99.0.0\"}".into()));
+    // Opening the page has the knob look for one first.
+    assert_eq!([(); 2].map(|_| block_on(house::link::wanted())), [Want::Look, Want::Update]);
 
     // Codes lead to it.
     let home = Household::usual();

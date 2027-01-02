@@ -13,7 +13,7 @@ use shell::{Codes, Event, Module, Modules, Preferences, Watch};
 
 use crate::departures::{self, Board};
 use crate::lights::{self, Door};
-use crate::link::{Change, Set, change, how_it_is_set, tell};
+use crate::link::{self, Change, Set, change, how_it_is_set, tell};
 use crate::net::{Net, Whereabouts};
 use crate::pages::{LIGHT, Reply, Request, face, html, icon, page};
 use crate::update;
@@ -100,6 +100,7 @@ impl MyKnob<'_> {
     }
 
     fn page(&self) -> Cow<'static, str> {
+        link::look_for_newer();
         let Set { preferences: now, rooms, home, wifi, latest, .. } = how_it_is_set();
         let options = |all: &mut dyn Iterator<Item = (String, String, bool)>| -> String {
             all.map(|(value, name, chosen)| format!("<option value=\"{value}\"{}>{}</option>", if chosen { " selected" } else { "" }, html(&name))).collect()
