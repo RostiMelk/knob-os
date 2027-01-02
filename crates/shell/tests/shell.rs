@@ -1865,7 +1865,6 @@ fn gone_for(minutes: u32, change: fn(&mut Hand)) -> Vec<Action> {
     let mut h = Hand::new("radio,sonos,timer,alarm");
     h.shell.event(Event::Time(LUNCH));
     h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
-    h.shell.services.preferences.updates = true;
     change(&mut h);
     h.wait(minutes * 60_000);
     h.actions()
@@ -1898,7 +1897,6 @@ fn whoever_comes_back_stops_an_update_that_nobody_asked_for() {
     let mut h = Hand::new("radio");
     h.shell.event(Event::Time(LUNCH));
     h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
-    h.shell.services.preferences.updates = true;
     h.wait(700_000);
     assert_eq!(h.actions(), [Action::Unattended(true)]);
     h.shell.input(Input::Turn(1));

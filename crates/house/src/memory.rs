@@ -72,7 +72,9 @@ impl Key {
             Key::Unfinished => "unfinished",
             Key::Light => "light",
             Key::Calm => "calm",
-            Key::Updates => "updates",
+            // Up to 0.5.8 it was `updates`, off at first and kept together with
+            // everything else, so what that says is not what anyone chose.
+            Key::Updates => "auto_update",
             Key::Rest => "rest",
             Key::Watch => "watch",
             Key::App => "app",

@@ -79,11 +79,11 @@ fn what_is_set_on_a_phone_is_set_on_the_knob() {
     front.tick(&mut shell, 0);
     assert!(see(&knob, "/").contains("<option value=\"0\" selected>Attic</option><option value=\"1\">Kitchen &amp; hall</option>"));
 
-    for body in ["light=35", "calm=1", "updates=1", "watch=Contour", "rest=300", "room=1"] {
+    for body in ["light=35", "calm=1", "updates=0", "watch=Contour", "rest=300", "room=1"] {
         assert_eq!(ask(&knob, "POST", "/", body), Reply::Json("{}".into()), "{body}");
         front.tick(&mut shell, 16);
     }
-    let wanted = Preferences { light: 35, calm: true, updates: true, watch: Watch::Contour, rest: 300, ..theirs };
+    let wanted = Preferences { light: 35, calm: true, updates: false, watch: Watch::Contour, rest: 300, ..theirs };
     assert_eq!((shell.services.preferences, shell.services.playback.home), (wanted, Some(1)));
     assert_eq!(block_on(house::link::ordered()), Order::Room(1));
     assert_eq!(shell.services.take_action(), None::<Action>);

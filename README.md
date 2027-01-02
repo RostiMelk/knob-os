@@ -16,7 +16,7 @@ Open [the page](https://rostimelk.github.io/knob-os/) in Chrome or Edge on a com
 
 Everything after that happens on the knob: Wi-Fi, speaker and Spotify. **It controls your real speakers.**
 
-New versions come over Wi-Fi. The knob looks for one about once a day, and Settings says what's new and asks before it installs anything. With Auto-update on, it installs while you're away instead. Should a new version not work, the last one comes back by itself.
+New versions come over Wi-Fi. The knob looks for one about once a day, installs it while you're away, and says what's new when you're back. Turn off Auto-update in Settings and it asks first instead. Should a new version not work, the last one comes back by itself.
 
 The assistant needs your own OpenAI key. The microphone is on from when you hold the knob until you let go or stop talking, and only then does anything you say go to OpenAI. The knob keeps a connection to it open, so that it answers quickly.
 
