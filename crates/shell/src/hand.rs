@@ -6,7 +6,7 @@ use crate::services::{Place, Rings};
 use crate::sheet::Page;
 use crate::stage::{self, Button};
 use crate::touch::{Swipe, Touch};
-use crate::{Input, Shell, View};
+use crate::{Input, Module, Shell, View};
 
 /// How long after stopping the alarm a tap still belongs to that.
 const DEAF_MS: u32 = 500;
@@ -208,18 +208,24 @@ impl Shell {
             } else if self.view() == View::App && !hand.late && self.apps.get(self.front).keeps(hand.from.0, hand.from.1, &self.services) {
                 hand.grip = Grip::Kept;
                 self.hand = Some(hand);
-            } else if let Some(app) = self.services.modules.acting_as(Role::Assistant)
-                && self.front != app
-            {
+            } else if let Some(app) = self.services.modules.acting_as(Role::Assistant) {
                 hand.grip = Grip::Held;
                 self.hand = Some(hand);
-                self.press.to = 0.0;
-                self.services.act(Haptic::Bump);
-                self.ringing.close();
-                self.asked_at_rest = self.idle.is_on().then_some(self.home);
-                self.open(app);
+                self.ask(app);
             }
         }
+    }
+
+    #[inline(never)]
+    fn ask(&mut self, app: Module) {
+        self.press.to = 0.0;
+        self.services.act(Haptic::Bump);
+        self.ringing.close();
+        if self.front != app || self.view() != View::App {
+            self.asked_at_rest = self.idle.is_on().then_some(self.home);
+            self.open(app);
+        }
+        self.apps.get(app).hold(true, &mut self.services);
     }
 
     fn up(&mut self) {
@@ -250,7 +256,8 @@ impl Shell {
                     self.apps.get(self.front).swipe(swipe, &mut self.services);
                 }
             }
-            Grip::Held | Grip::Kept => {}
+            Grip::Held => self.apps.get(self.front).hold(false, &mut self.services),
+            Grip::Kept => {}
             // Only just picked up, it waits for a turn or a finger.
             Grip::Carry if touch.still && !turned => self.launcher.leave(),
             _ => {

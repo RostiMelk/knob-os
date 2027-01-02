@@ -15,7 +15,7 @@ use shell::{Cover, Event};
 use crate::art::{Size, Sleeves};
 use crate::boxed::at_once;
 use crate::link::tell;
-use crate::net::Net;
+use crate::net::{Net, patience};
 use crate::sonos::Leafed;
 use crate::spotify::{Desk, load};
 
@@ -130,6 +130,7 @@ impl<'a, N: Net> Covers<'a, N> {
             return Some(image);
         }
         let jpeg = load(self.net, address, size).await?;
+        patience().await;
         let mut all = self.all.borrow_mut();
         all.put(address, &jpeg)?;
         all.find(address, size)

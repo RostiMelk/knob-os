@@ -3,9 +3,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
-use embassy_time::Duration;
+use embassy_time::{Duration, Instant};
 use shell::gfx::Image;
-use shell::{Event, MAX_ROOMS, MAX_SONGS, Order, Source, State, Station, first_song};
+use shell::{Event, MAX_ROOMS, MAX_SONGS, Order, RING_MS, Source, State, Station, first_song};
 
 use super::household::{self, Member};
 use super::track::{Now, Player, episode, songs, station_uri};
@@ -38,6 +38,8 @@ const REGROUP_MS: u64 = 1_200;
 const GESTURE_MS: u64 = 2_000;
 const FADE_MS: u64 = 1_500;
 const FADE_STEP_MS: u64 = 100;
+/// Longer than any sound of ours. There's nothing left to stop after that.
+const CLIP: Duration = Duration::from_millis(RING_MS as u64 + 10_000);
 /// How loud the timer is, unless the music is louder.
 const RING_VOLUME: u8 = 30;
 /// Where everyone has agreed to look for each other.
@@ -60,6 +62,7 @@ struct Clip {
     at: SocketAddrV4,
     player: String,
     id: String,
+    since: Instant,
 }
 
 /// Everything about the speakers. It does one thing at a time, so what it asks
@@ -242,7 +245,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         if self.fade.is_some() && order != Order::Pause {
             self.end_fade(!matches!(order, Order::PlayStation(_) | Order::PlaySound { .. } | Order::Resume)).await;
         }
-        if !matches!(order, Order::Songs(_) | Order::Ring | Order::Say | Order::Hush) {
+        if !matches!(order, Order::Songs(_) | Order::Ring | Order::Ready | Order::Say | Order::Hush) {
             self.stays = self.stays.max(now + PAUSED_MS);
         }
         let mut settle = SETTLE_MS;
@@ -328,6 +331,7 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
                 settle = 0;
             }
             Order::Ring => return self.ring(ours).await,
+            Order::Ready => return self.ready().await,
             Order::Say => return self.say(ours).await,
             Order::Hush => return self.hush().await,
         }
@@ -798,10 +802,20 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         }
     }
 
-    /// As loud as the music, on the knob's own speaker only.
+    /// The speaker in the knob's own room, and no other.
+    fn nearest(&self) -> Option<&Member> {
+        self.rooms.iter().find(|m| m.id == self.room)
+    }
+
+    async fn ready(&mut self) {
+        if let Some(home) = self.nearest() {
+            self.net.prepare(&clips(home.at, &home.id)).await;
+        }
+    }
+
+    /// As loud as the music.
     async fn say(&mut self, ours: Ipv4Addr) {
-        self.hush().await;
-        if let Some(home) = self.rooms.iter().find(|m| m.id == self.room).cloned() {
+        if let Some(home) = self.nearest().cloned() {
             self.play_over(&home, "\"priority\":\"LOW\"", ours, assistant::ANSWER).await;
         }
     }
@@ -822,12 +836,12 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         };
         let Some(answer) = self.net.fetch(&ask).await.ok().filter(Answer::ok) else { return false };
         let id = crate::json::text(answer.text(), "id").unwrap_or_default();
-        self.clips.push(Clip { at: m.at, player: m.id.clone(), id });
+        self.clips.push(Clip { at: m.at, player: m.id.clone(), id, since: Instant::now() });
         true
     }
 
     async fn hush(&mut self) {
-        for clip in core::mem::take(&mut self.clips) {
+        for clip in core::mem::take(&mut self.clips).into_iter().filter(|c| c.since.elapsed() < CLIP) {
             let url = format!("{}/{}", clips(clip.at, &clip.player), clip.id);
             let ask = Ask { method: "DELETE", headers: &[KEY], anyone: true, ..Ask::get(&url) };
             _ = self.net.fetch(&ask).await;

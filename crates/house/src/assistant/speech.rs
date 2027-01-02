@@ -27,12 +27,14 @@ struct Said {
     /// to be copied.
     pieces: Vec<Arc<Vec<u8>>>,
     length: usize,
+    /// A speaker is to say it.
+    aloud: bool,
     /// There's no more to come.
     over: bool,
 }
 
 static SAID: Mutex<CriticalSectionRawMutex, RefCell<Said>> =
-    Mutex::new(RefCell::new(Said { turn: 0, pieces: Vec::new(), length: 0, over: true }));
+    Mutex::new(RefCell::new(Said { turn: 0, pieces: Vec::new(), length: 0, aloud: false, over: true }));
 
 fn with<R>(f: impl FnOnce(&mut Said) -> R) -> R {
     SAID.lock(|s| f(&mut s.borrow_mut()))
@@ -42,22 +44,24 @@ fn with<R>(f: impl FnOnce(&mut Said) -> R) -> R {
 pub(super) fn start() {
     let before = with(|s| {
         let turn = s.turn.wrapping_add(1);
-        core::mem::replace(s, Said { turn, pieces: Vec::new(), length: 0, over: false })
+        core::mem::replace(s, Said { turn, pieces: Vec::new(), length: 0, aloud: false, over: false })
     });
     drop(before);
 }
 
-/// Says whether it's the first there is to hear.
-pub(super) fn add(sound: Vec<u8>) -> bool {
+/// There will be something to hear. Says whether that's new.
+pub(super) fn announce() -> bool {
+    with(|s| !core::mem::replace(&mut s.aloud, true))
+}
+
+pub(super) fn add(sound: Vec<u8>) {
     let sound = Arc::new(sound);
     with(|s| {
-        if sound.is_empty() || s.length >= LONGEST {
-            return false;
+        if !sound.is_empty() && s.length < LONGEST {
+            s.length += sound.len();
+            s.pieces.push(sound);
         }
-        s.length += sound.len();
-        s.pieces.push(sound);
-        s.pieces.len() == 1
-    })
+    });
 }
 
 pub(super) fn end() {
@@ -66,7 +70,7 @@ pub(super) fn end() {
 
 /// The last answer, if it's one to hear.
 pub fn answer() -> Option<Speech> {
-    with(|s| (!s.pieces.is_empty()).then_some(Speech { turn: s.turn }))
+    with(|s| s.aloud.then_some(Speech { turn: s.turn }))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

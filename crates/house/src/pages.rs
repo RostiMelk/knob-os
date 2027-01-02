@@ -176,6 +176,7 @@ pub async fn answer<T: Read + Write>(io: &mut T, with: impl FnOnce(&Request) -> 
             Reply::Json(text) => io.write_all(text.as_bytes()).await?,
             Reply::Answer(speech) => {
                 io.write_all(&speech.head()).await?;
+                io.flush().await?;
                 let mut i = 0;
                 while let Some(piece) = speech.piece(i).await {
                     io.write_all(&piece).await?;

@@ -19,6 +19,9 @@ const ANSWER_MS: u32 = 2500;
 const LETTER_MS: u32 = 45;
 /// And how long it can take.
 const THINK_MS: u32 = 20_000;
+/// Who holds it for that long talks meanwhile, and lets go when that's all.
+/// Others only open it that way.
+const HELD_MS: u32 = 1200;
 
 /// Where the flower is while they talk, and above an answer, a long one too.
 const MIDDLE: f32 = 150.0;
@@ -75,6 +78,16 @@ impl App for AppMain {
         if to == Swipe::Down {
             AppMain::forget(s);
             s.go = Some(Place::Back);
+        }
+    }
+
+    fn hold(&mut self, on: bool, s: &mut Services) {
+        match s.assistant.talk {
+            Talk::Listening if on => {}
+            Talk::Listening if s.now().wrapping_sub(s.assistant.since) >= HELD_MS => s.act(Ask::Answer),
+            // Also while it thinks or answers: then it's about something else.
+            _ if on => AppMain::listen(s),
+            _ => {}
         }
     }
 

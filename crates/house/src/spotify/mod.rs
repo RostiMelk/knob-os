@@ -35,7 +35,7 @@ use crate::boxed::{at_once, boxed};
 use crate::form::escape;
 use crate::link::{Album, Line, News, signed_out, tell};
 use crate::memory::{pack, unpack};
-use crate::net::{Net, Whereabouts};
+use crate::net::{Net, Whereabouts, patience};
 use crate::sonos::{Kind, LIKED, Playable};
 use crate::{Key, Memory, json};
 use api::{MAY, Me, ask, checked, get, look_up, me, recent, trade};
@@ -525,6 +525,7 @@ async fn fetch<T: Copy>(net: &impl Net, shelf: &mut Shelf, missing: &[(T, &str)]
         let load = async |i: usize| load(net, some.get(i)?.1, Size::Large).await;
         let jpegs = at_once::<COVERS_AT_ONCE, _>(load).await;
         for ((of, name), jpeg) in some.iter().zip(jpegs) {
+            patience().await;
             match jpeg.and_then(|j| shelf.put(name, &j, wanted)) {
                 Some(image) => tell(event(*of, image)).await,
                 None => {

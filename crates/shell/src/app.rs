@@ -61,6 +61,8 @@ pub trait App {
             self.back(s);
         }
     }
+    /// They hold the knob, or let go again. Only the assistant hears of that.
+    fn hold(&mut self, _on: bool, _s: &mut Services) {}
     /// From one page to the one before it, which a swipe to the right does.
     fn back(&mut self, _s: &mut Services) {}
     /// Where the bar goes that says all apps are a swipe up away. Higher when

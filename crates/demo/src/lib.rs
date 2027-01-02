@@ -502,7 +502,7 @@ impl Home {
                 shell.event(Event::Rooms(&ROOMS, 1 << i));
                 shell.event(Event::Home(Some(i)));
             }
-            Order::Jump(_) | Order::Ring | Order::Say | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
+            Order::Jump(_) | Order::Ring | Order::Ready | Order::Say | Order::Hush | Order::Pause | Order::Resume | Order::Volume(_) | Order::Group(_) => {}
         }
     }
 

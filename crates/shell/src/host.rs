@@ -77,6 +77,8 @@ pub enum Order {
     /// on every speaker by itself: one in a group can't be left to its group. If
     /// that fails, send `Event::Unheard`.
     Ring,
+    /// There may be an answer to say soon, so have the speaker ready.
+    Ready,
     /// Say the assistant's answer in the knob's own room, over what plays. It's
     /// on screen as well, so it doesn't matter much if that fails.
     Say,

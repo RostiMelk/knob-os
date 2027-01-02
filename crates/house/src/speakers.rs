@@ -14,7 +14,7 @@ use crate::Memory;
 use crate::boxed::boxed;
 use crate::covers::Covers;
 use crate::link::{ordered, outdated, tell};
-use crate::net::Net;
+use crate::net::{Net, Patient};
 use crate::sonos::Sonos;
 use crate::spotify::Desk;
 
@@ -51,7 +51,8 @@ pub async fn run<N: Net, M: Memory>(net: &N, memory: M, spotify: &Desk, stations
         }
     });
     // Beside the rest, so a slow picture holds nothing up.
-    let covers = Covers::new(net, spotify);
+    let net = Patient(net);
+    let covers = Covers::new(&net, spotify);
     let playing = boxed(|| async {
         let mut url = wanted.wait().await;
         loop {

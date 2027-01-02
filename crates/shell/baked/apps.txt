@@ -198,7 +198,7 @@ permissions = ["network", "microphone"]
 key = "api_key"
 label = "OpenAI key"
 kind = "secret"
-help = "What you say goes to OpenAI, from when you hold the knob until you stop talking. They charge your account a little for each question."
+help = "What you say goes to OpenAI, from when you hold the knob until you let go or stop talking. They charge your account a little for each question."
 example = "sk-…"
 steps = [
   "Create a key at https://platform.openai.com/api-keys",

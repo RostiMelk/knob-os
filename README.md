@@ -18,7 +18,7 @@ Everything after that happens on the knob: Wi-Fi, speaker and Spotify. **It cont
 
 New versions come over Wi-Fi. The knob looks for one about once a day, and Settings says what's new and asks before it installs anything. With Auto-update on, it installs while you're away instead. Should a new version not work, the last one comes back by itself.
 
-The assistant needs your own OpenAI key. The microphone is on from when you hold the knob until you stop talking, and only then is anything sent to OpenAI.
+The assistant needs your own OpenAI key. The microphone is on from when you hold the knob until you let go or stop talking, and only then does anything you say go to OpenAI. The knob keeps a connection to it open, so that it answers quickly.
 
 ## Build the page
 

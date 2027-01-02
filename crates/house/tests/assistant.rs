@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[allow(dead_code)]
 mod common;
@@ -286,6 +287,9 @@ fn it_only_offers_what_the_apps_on_the_knob_can_do() {
     assert!(matches!(went, Outcome::Told(_)));
 }
 
+/// How much that is.
+static SPOKEN: AtomicUsize = AtomicUsize::new(0);
+
 /// Someone who says as much as OpenAI wants to hear.
 struct Voice;
 
@@ -293,6 +297,7 @@ impl Ears for Voice {
     async fn listen(&self, mut hear: impl FnMut(&[i16])) {
         loop {
             hear(&[2000; RATE / 40]);
+            SPOKEN.fetch_add(RATE / 40, Ordering::Relaxed);
             Timer::after(Duration::from_millis(2)).await;
         }
     }
@@ -306,6 +311,20 @@ struct OpenAi {
     /// The rest of the last one, once someone has listened to the start.
     later: RefCell<Vec<String>>,
     listened: Cell<bool>,
+    /// What becomes of each connection, in turn. After that they're all fine.
+    lines: RefCell<VecDeque<Fate>>,
+    opened: Cell<usize>,
+    /// It never notices by itself that someone has stopped talking.
+    attentive: bool,
+    /// How much sound has arrived, over the last one.
+    sound: Cell<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fate {
+    Fine,
+    /// It looks fine, but nothing gets through any longer.
+    Dead,
 }
 
 impl Net for OpenAi {
@@ -322,19 +341,32 @@ impl Net for OpenAi {
     }
 
     fn address(&self) -> Option<Ipv4Addr> {
-        None
+        Some(Ipv4Addr::LOCALHOST)
     }
 
     async fn stay(&self, host: &str, with: &mut impl Conversation) -> Result<(), Trouble> {
         assert_eq!(host, "api.openai.com");
         let mut pieces = 0;
-        let mut server = Server::new(self.status, |_, text: &str| {
+        self.opened.set(self.opened.get() + 1);
+        self.sound.set(0);
+        let fate = self.lines.borrow_mut().pop_front().unwrap_or(Fate::Fine);
+        let server = Server::new(self.status, |kind, text: &str| {
+            if fate == Fate::Dead {
+                return vec![];
+            }
+            if kind == 9 {
+                return vec![frame(0x8a, text)];
+            }
             let kind = json::text(text, "type").unwrap();
             if kind == "input_audio_buffer.append" {
                 let mut sound = Vec::new();
                 base64::decode(&json::text(text, "audio").unwrap(), &mut sound);
                 assert!(sound.len() >= RATE / 5 && sound.chunks(2).all(|s| s == 2000i16.to_le_bytes()));
                 pieces += 1;
+                self.sound.set(self.sound.get() + sound.len() / 2);
+                if !self.attentive {
+                    return if pieces == 2 { vec![frame(0x81, r#"{"type":"input_audio_buffer.speech_started"}"#)] } else { vec![] };
+                }
                 let heard = [
                     r#"{"type":"input_audio_buffer.speech_started"}"#,
                     r#"{"type":"conversation.item.input_audio_transcription.delta","delta":"Ten \"min"}"#,
@@ -346,6 +378,9 @@ impl Net for OpenAi {
                     4.. => panic!("the microphone is still on"),
                     _ => vec![],
                 };
+            }
+            if kind == "input_audio_buffer.clear" {
+                pieces = 0;
             }
             self.asked.borrow_mut().push(text.into());
             if kind == "response.create" { self.next().map(|e| frame(0x81, &e)).collect() } else { vec![] }
@@ -422,13 +457,17 @@ impl Write for Speaker<'_> {
 
 impl OpenAi {
     fn new(status: u16, rounds: &[&str]) -> OpenAi {
-        OpenAi { status, rounds: RefCell::new(rounds.iter().map(|r| r.to_string()).collect()), asked: Default::default(), later: Default::default(), listened: Cell::new(false) }
+        OpenAi { status, rounds: RefCell::new(rounds.iter().map(|r| r.to_string()).collect()), asked: Default::default(), later: Default::default(), listened: Cell::new(false), lines: Default::default(), opened: Cell::new(0), attentive: true, sound: Cell::new(0) }
     }
 
     fn next(&self) -> impl Iterator<Item = String> {
         let round = self.rounds.borrow_mut().pop_front().unwrap();
         round.lines().map(str::to_string).collect::<Vec<_>>().into_iter()
     }
+}
+
+fn kinds(asked: &[String]) -> Vec<String> {
+    asked.iter().map(|one| json::text(one, "type").unwrap()).collect()
 }
 
 fn call(name: &str, with: &str) -> String {
@@ -515,10 +554,10 @@ fn a_command_is_just_done() {
     let (shell, ends, orders) = talk(&net, Some("k"), home(), 1);
     assert_eq!(ends, [(Talk::Done, "Timer for 10 min".into(), None)]);
     assert!((590..=600).contains(&shell.services.timer.seconds_left()));
-    assert!(orders.is_empty());
+    assert_eq!(orders, [Order::Ready]);
     let asked = net.asked.borrow();
-    assert_eq!(asked.len(), 1, "it has nothing to add");
-    let about = json::text(&asked[0], "instructions").unwrap();
+    assert_eq!(kinds(&asked), ["input_audio_buffer.clear", "session.update", "conversation.item.create"], "it has nothing to add");
+    let about = json::text(&asked[1], "instructions").unwrap();
     assert!(about.contains("It's Wednesday the 30., 14:00") && about.contains("The forecast: Tomorrow: Rain"), "{about}");
 }
 
@@ -529,11 +568,11 @@ fn a_question_is_answered_aloud_and_the_next_one_knows_of_it() {
     let (_, ends, orders) = talk(&net, Some("k"), home(), 2);
     let length = 44 + 8;
     assert_eq!(ends, [(Talk::Done, "There is none".into(), Some(length)), (Talk::Done, "Still none".into(), Some(length))]);
-    assert_eq!(orders, [Order::Say, Order::Hush, Order::Say], "it's quiet while they talk");
+    assert_eq!(orders, [Order::Ready, Order::Say, Order::Hush, Order::Ready, Order::Say], "it's quiet while they talk");
     let asked = net.asked.borrow();
-    assert!(asked[1].contains("function_call_output") && asked[1].contains("No timer is running."));
-    let about = json::text(asked.last().unwrap(), "instructions").unwrap();
-    assert!(about.contains(r#"they said “Ten "minutes"”, and your reply was “There is none”"#), "{about}");
+    assert!(asked[2].contains("function_call_output") && asked[2].contains("No timer is running."));
+    assert_eq!(kinds(&asked[3..]), ["response.create", "input_audio_buffer.clear", "session.update"]);
+    assert_eq!(net.opened.get(), 1, "OpenAI remembers what was said over the same connection");
 }
 
 #[test]
@@ -561,7 +600,7 @@ fn a_speaker_starts_on_an_answer_that_is_not_done() {
             }
         };
         let play = async {
-            assert_eq!(ordered().await, Order::Say);
+            assert_eq!((ordered().await, ordered().await), (Order::Ready, Order::Say));
             _ = pages::answer(&mut speaker, |_| Reply::Answer(answer().unwrap())).await;
         };
         assert!(matches!(select(play, interface).await, Either::First(())));
@@ -572,6 +611,84 @@ fn a_speaker_starts_on_an_answer_that_is_not_done() {
     let text = String::from_utf8_lossy(&speaker.got[..head]);
     assert!(text.contains("audio/wav") && !text.contains("Content-Length"), "nobody knows yet: {text}");
     assert_eq!(speaker.got[head + 44..], [1, 2, 3, 4, 1, 2, 3, 4]);
+}
+
+/// A knob where someone holds the screen for so long, and talks for longer.
+fn hold(net: &OpenAi, before: u64, held: u64, until: impl Fn(Talk) -> bool) -> Talk {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let (notes, desk, board, town) = (Notes::default(), Desk::new(), Board::new(), Town::new());
+    notes.set(Key::Openai, "k");
+    let others = Others { desk: &desk, board: &board, town: &town };
+    SPOKEN.store(0, Ordering::Relaxed);
+    let mut shell = home();
+    let start = Instant::now();
+    let household = async {
+        let mut front = Front::new();
+        let (mut began, mut is_down) = (None, false);
+        loop {
+            if began.is_none() && !is_down && start.elapsed().as_millis() >= before {
+                shell.input(Input::Down { x: 180, y: 180 });
+                is_down = true;
+            }
+            shell.tick(start.elapsed().as_millis() as u32);
+            front.tick(&mut shell, 0);
+            let talk = shell.services.assistant.talk;
+            if talk == Talk::Listening {
+                began = began.or(Some(Instant::now()));
+            }
+            if is_down && began.is_some_and(|b| b.elapsed().as_millis() >= held) {
+                shell.input(Input::Up);
+                is_down = false;
+            }
+            if began.is_some() && until(talk) || start.elapsed() > Duration::from_secs(8) {
+                return talk;
+            }
+            Timer::after(Duration::from_millis(1)).await;
+        }
+    };
+    let talk = match block_on(select(household, run(net, &notes, &Voice, others, || 7))) {
+        Either::First(talk) => talk,
+        Either::Second(never) => never,
+    };
+    block_on(async { while let Either::First(_) = select(ordered(), Timer::after(Duration::from_millis(5))).await {} });
+    talk
+}
+
+#[test]
+fn there_is_a_connection_before_anyone_asks() {
+    let net = OpenAi::new(101, &[&spoken("There is none")]);
+    let talk = hold(&net, 50, 10, |talk| {
+        assert_eq!(net.opened.get(), 1);
+        talk == Talk::Done
+    });
+    assert_eq!(talk, Talk::Done);
+}
+
+#[test]
+fn a_connection_that_died_unnoticed_loses_nothing() {
+    let net = OpenAi::new(101, &[&spoken("There is none")]);
+    net.lines.borrow_mut().push_back(Fate::Dead);
+    assert_eq!(hold(&net, 50, 10, |talk| matches!(talk, Talk::Done | Talk::Failed)), Talk::Done);
+    assert_eq!(net.opened.get(), 2);
+}
+
+#[test]
+fn letting_go_is_the_end_of_a_question() {
+    let mut net = OpenAi::new(101, &[&spoken("There is none")]);
+    net.attentive = false;
+    assert_eq!(hold(&net, 0, 1300, |talk| matches!(talk, Talk::Done | Talk::Failed)), Talk::Done);
+    let asked = net.asked.borrow();
+    assert!(asked[2].contains(r#""turn_detection":null"#), "or it would start over when it notices the silence");
+    assert_eq!(kinds(&asked[2..]), ["session.update", "input_audio_buffer.commit", "response.create"]);
+    assert_eq!(net.sound.get(), SPOKEN.load(Ordering::Relaxed), "all of it has to get there");
+}
+
+#[test]
+fn who_lets_go_at_once_still_gets_to_talk() {
+    let mut net = OpenAi::new(101, &[]);
+    net.attentive = false;
+    // That's a while after they let go.
+    assert_eq!(hold(&net, 0, 300, |_| net.sound.get() > 8 * RATE), Talk::Listening);
 }
 
 #[test]

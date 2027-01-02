@@ -662,6 +662,23 @@ fn asked_from_the_clock_the_assistant_goes_back_to_it() {
 }
 
 #[test]
+fn letting_go_after_talking_asks_and_holding_again_asks_something_else() {
+    let (listen, answer) = (Action::Assistant(Ask::Listen), Action::Assistant(Ask::Answer));
+    let mut h = Hand::new("radio,sonos,assistant");
+    for _ in 0..2 {
+        h.shell.input(Input::Down { x: 180, y: 180 });
+        h.wait(2500);
+        assert_eq!(h.actions(), [listen], "before they let go");
+        h.shell.input(Input::Up);
+        assert_eq!(h.actions(), [answer]);
+        h.shell.event(Event::Reply("Done"));
+    }
+    // That was only to open it.
+    h.hold();
+    assert_eq!(h.actions(), [listen]);
+}
+
+#[test]
 fn leaving_the_assistant_calls_off_what_was_asked() {
     for away in [-100, 100] {
         let mut h = Hand::new("radio,sonos,assistant");

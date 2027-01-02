@@ -356,7 +356,7 @@
     "settings": [
       {
         "example": "sk-…",
-        "help": "What you say goes to OpenAI, from when you hold the knob until you stop talking. They charge your account a little for each question.",
+        "help": "What you say goes to OpenAI, from when you hold the knob until you let go or stop talking. They charge your account a little for each question.",
         "key": "api_key",
         "kind": "secret",
         "label": "OpenAI key",

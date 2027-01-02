@@ -394,11 +394,17 @@ impl Host for Front {
                     WISHES.add(Wish::Lamp(which, dim), |last| matches!(last, Wish::Lamp(w, d) if *w == which && turns(d) && turns(&dim)));
                 }
                 Action::Assistant(ask) if !self.hands_off => {
-                    if ask == Ask::Listen && core::mem::take(&mut self.spoke) {
-                        order(Order::Hush);
-                    }
                     _ = TALKED.try_send(match ask {
-                        Ask::Listen => Asked::Listen(brief(shell, &self.lamps)),
+                        Ask::Listen => {
+                            let brief = brief(shell, &self.lamps);
+                            if core::mem::take(&mut self.spoke) {
+                                order(Order::Hush);
+                            }
+                            if brief.aloud {
+                                order(Order::Ready);
+                            }
+                            Asked::Listen(brief)
+                        }
                         Ask::Answer => Asked::Answer,
                         Ask::Forget => Asked::Forget,
                     });

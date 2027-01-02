@@ -2,6 +2,7 @@
 
 use alloc::boxed::Box;
 use alloc::ffi::CString;
+use alloc::string::String;
 use core::cell::{Cell, RefCell};
 use core::ffi::CStr;
 use alloc::vec;
@@ -13,6 +14,7 @@ use embassy_net::tcp::TcpSocket;
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{IpAddress, Stack};
 use embassy_time::{Duration, with_timeout};
+use mbedtls_rs::io::{Read, Write};
 use esp_println::println;
 use house::http::talk;
 use house::net::{Answer, Ask, Conversation, Net, Trouble, Wire, split};
@@ -24,6 +26,44 @@ pub struct Web {
     pub tls: &'static Tls<'static>,
     /// Who may vouch for a server.
     pub roots: &'static Certificate<'static>,
+    pub spare: &'static Spare,
+}
+
+/// A connection to a speaker that's open before there's anything to ask it.
+#[derive(Default)]
+pub struct Spare(Cell<Option<Box<Ready>>>);
+
+impl Spare {
+    fn take(&self, url: &str) -> Option<Box<Ready>> {
+        let ready = self.0.take()?;
+        if ready.url == url {
+            return Some(ready);
+        }
+        self.0.set(Some(ready));
+        None
+    }
+}
+
+struct Ready {
+    url: String,
+    session: Session<'static, TcpSocket<'static>>,
+    /// What that needs, so it has to go after it.
+    _space: [Space; 2],
+}
+
+struct Space(*mut [u8]);
+
+impl Space {
+    fn new(size: usize) -> Space {
+        Space(Box::into_raw(vec![0; size].into_boxed_slice()))
+    }
+}
+
+impl Drop for Space {
+    fn drop(&mut self) {
+        // SAFETY: that's where it's from, and whoever had it is gone.
+        drop(unsafe { Box::from_raw(self.0) });
+    }
 }
 
 /// The ones behind Spotify, OpenAI, GitHub, the weather and most others, from
@@ -50,8 +90,27 @@ impl Web {
         found.first().copied().ok_or(Trouble::Address)
     }
 
+    async fn open(&self, url: &str) -> Result<Ready, Trouble> {
+        let (_, host, port, _) = split(url).ok_or(Trouble::Address)?;
+        let at = self.lead(host).await?;
+        let space = [Space::new(4 * 1024), Space::new(2 * 1024)];
+        // SAFETY: only the socket gets to them, and `space` is dropped after it,
+        // here and in `Ready`.
+        let (rx, tx) = unsafe { (&mut *space[0].0, &mut *space[1].0) };
+        let mut socket = TcpSocket::new(self.stack, rx, tx);
+        socket.set_nagle_enabled(false);
+        socket.connect((at, port)).await.map_err(|_| Trouble::Unreachable)?;
+        let session = self.secret(socket, None).await?;
+        Ok(Ready { url: url.into(), session, _space: space })
+    }
+
     async fn go(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
         let (scheme, host, port, path) = split(ask.url).ok_or(Trouble::Address)?;
+        if let Some(mut ready) = self.spare.take(ask.url)
+            && let Ok(answer) = talk(&mut ready.session, host, path, ask).await
+        {
+            return Ok(answer);
+        }
         let secret = scheme == "https";
         let port = match port {
             0 if secret => 443,
@@ -61,22 +120,22 @@ impl Web {
         let at = self.lead(host).await?;
         let (mut rx, mut tx) = (vec![0; 8 * 1024], vec![0; 4 * 1024]);
         let mut socket = TcpSocket::new(self.stack, &mut rx, &mut tx);
+        socket.set_nagle_enabled(false);
         socket.connect((at, port)).await.map_err(|_| Trouble::Unreachable)?;
         if !secret {
             return talk(&mut socket, host, path, ask).await;
         }
         let name = CString::new(host).map_err(|_| Trouble::Address)?;
-        let mut session = self.secret(&mut socket, &name, ask.anyone).await?;
+        let mut session = self.secret(&mut socket, (!ask.anyone).then_some(name.as_c_str())).await?;
         talk(&mut session, host, path, ask).await
     }
 
-    /// Nobody else can follow from here. With `anyone`, it doesn't have to be
-    /// who it says it is.
-    async fn secret<'s, 'a>(&self, socket: &'s mut TcpSocket<'a>, host: &'s CStr, anyone: bool) -> Result<Session<'s, &'s mut TcpSocket<'a>>, Trouble> {
+    /// Nobody else can follow from here. Without a name, it can be anyone.
+    async fn secret<'s, T: Read + Write>(&self, socket: T, host: Option<&'s CStr>) -> Result<Session<'s, T>, Trouble> {
         let config = ClientSessionConfig {
-            server_name: Some(host),
-            auth_mode: if anyone { AuthMode::None } else { AuthMode::Required },
-            ca_chain: (!anyone).then(|| self.roots.clone()),
+            server_name: host,
+            auth_mode: if host.is_some() { AuthMode::Required } else { AuthMode::None },
+            ca_chain: host.map(|_| self.roots.clone()),
             min_version: TlsVersion::Tls1_2,
             ..ClientSessionConfig::new()
         };
@@ -138,6 +197,14 @@ impl Net for Web {
         with_timeout(ask.wait, self.go(ask)).await.map_err(|_| Trouble::Slow)?
     }
 
+    async fn prepare(&self, url: &str) {
+        // The last one may have waited for too long.
+        self.spare.0.take();
+        if let Ok(Ok(ready)) = with_timeout(DOOR, self.open(url)).await {
+            self.spare.0.set(Some(Box::new(ready)));
+        }
+    }
+
     async fn shout(&self, to: SocketAddrV4, text: &[u8], wait: Duration) -> Option<Vec<u8>> {
         let (mut rx, mut tx) = (vec![0; 2048], vec![0; 512]);
         let (mut rx_about, mut tx_about) = ([PacketMetadata::EMPTY; 4], [PacketMetadata::EMPTY; 2]);
@@ -159,8 +226,9 @@ impl Net for Web {
         let name = CString::new(host).map_err(|_| Trouble::Address)?;
         let mut session = with_timeout(DOOR, async {
             let at = self.lead(host).await?;
+            socket.set_nagle_enabled(false);
             socket.connect((at, 443)).await.map_err(|_| Trouble::Unreachable)?;
-            self.secret(&mut socket, &name, false).await
+            self.secret(&mut socket, Some(&name)).await
         })
         .await
         .map_err(|_| Trouble::Slow)??;

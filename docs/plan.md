@@ -201,12 +201,17 @@ Wi-Fi, sign-ins, the chosen apps and settings stay. Both slots then belong to kn
 
 ## The assistant
 
-It's OpenAI's realtime model, over one WebSocket (`crates/house/src/assistant`). One model hears, decides and speaks, so there's no chain of three services to wait for: a command is done about two seconds after the last word.
+It's OpenAI's realtime model, over one WebSocket (`crates/house/src/assistant`). One model hears, decides and speaks, so there's no chain of three services to wait for.
 
-- The microphone is on from the hold, before there's a connection, so nobody has to wait to talk. It's off when they're done.
+- Opening a connection takes the knob about two seconds, most of it spent on making it secret. So there's always one open, with a sign of life every ten seconds and a new one before OpenAI ends it after an hour. It costs nothing, and no sound goes over it until someone holds the knob. One that died unnoticed loses nothing: all they said goes over the next one.
+- The microphone is on from the hold, whatever the connection does, and off when they're done.
+- Letting go after talking asks the question right away. Who lets go sooner only opened it: then OpenAI notices when they stop, which takes about half a second longer.
+- While someone talks or waits, covers, playlists, the weather and the like wait too (`Patient`). The knob does all of that on one core, and a single cover can take it half a second.
+- The speaker gets its connection when the hold starts, and hears about the answer just before its first sound.
+- Measured on a knob with recorded questions: the first words show 1 to 1.5 seconds after the hold starts, 0.3 to 0.5 seconds behind the voice. From letting go to the first sound takes 0.7 to 1.1 seconds, nearly all of it at OpenAI. It was 1.5 to 2.7 seconds after the last word, and over 5 just after the knob started. What a speaker adds to that isn't in there.
 - Apps say in their manifests what the assistant can do with them (`[[tools]]`). It does it as if someone had tapped there, and the screen says so. Nothing is said out loud for that.
 - An answer is a clip over the music, only on the speaker the knob is for. The speaker starts on it while the rest is still being made, and the words appear on the screen as they come. That takes a WAV, which speakers play without knowing how long it is.
-- It knows what's on the knob at that moment, as a text of a few lines, and the last thing that was said, for two minutes. Nothing else is kept.
+- It knows what's on the knob at that moment, as a text of a few lines, and what was said before, until nobody has said anything for two minutes. Nothing else is kept.
 
 ## What's left
 

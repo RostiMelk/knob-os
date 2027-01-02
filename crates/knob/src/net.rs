@@ -21,6 +21,7 @@ use house::departures::Board;
 use house::lights::Door;
 use house::my_knob::MyKnob;
 use house::link::{News, sought, tell};
+use house::net::Patient;
 use house::memory::networks;
 use house::name;
 use house::photo::Studio;
@@ -28,6 +29,7 @@ use house::place::Town;
 use house::sounds::SHELF;
 use house::spotify::Desk;
 use mbedtls_rs::{Certificate, Tls};
+use shell::app::Role;
 use shell::{Modules, Seek, Station};
 use static_cell::StaticCell;
 
@@ -36,7 +38,7 @@ use crate::power::{self, Gauge};
 use crate::setup::{End, choose};
 use crate::spare::Other;
 use crate::store::Store;
-use crate::web::{Line, Web, roots};
+use crate::web::{Line, Spare, Web, roots};
 use crate::wifi::{Wifi, bars, join, stations};
 
 /// Where phones leave a photo, and where they say which town it is.
@@ -88,7 +90,8 @@ pub fn run(wifi: WIFI<'static>, store: Store, other: Other, modules: Modules, st
         spawner.spawn(packets(runner).unwrap());
         let mac = crate::setup::start(spawner, seed ^ 1);
         spawner.spawn(connection(controller, stack, store, mac).unwrap());
-        let web = Web { stack, tls, roots: ROOTS.init(roots()) };
+        static SPARE: StaticCell<Spare> = StaticCell::new();
+        let web = Web { stack, tls, roots: ROOTS.init(roots()), spare: SPARE.init(Spare::default()) };
         spawner.spawn(speakers(web, store, &DESK, stations).unwrap());
         spawner.spawn(outside(web, store).unwrap());
         spawner.spawn(playlists(web, store, &DESK).unwrap());
@@ -96,7 +99,9 @@ pub fn run(wifi: WIFI<'static>, store: Store, other: Other, modules: Modules, st
         spawner.spawn(lights(web, store, &DOOR).unwrap());
         let name: &str = Box::leak(name::of(mac).into_boxed_str());
         spawner.spawn(small_things(web, store, other, name).unwrap());
-        spawner.spawn(assistant(web, store, ears, Others { desk: &DESK, board: &BOARD, town: &TOWN }).unwrap());
+        if modules.acting_as(Role::Assistant).is_some() {
+            spawner.spawn(assistant(web, store, ears, Others { desk: &DESK, board: &BOARD, town: &TOWN }).unwrap());
+        }
         crate::serve::start(spawner, stack, MyKnob { modules, name, spotify: &DESK, stops: &BOARD, lights: &DOOR, photo: &STUDIO, place: &TOWN });
     })
 }
@@ -121,16 +126,19 @@ async fn speakers(web: Web, store: &'static Store, desk: &'static Desk, stations
 
 #[embassy_executor::task]
 async fn outside(web: Web, store: &'static Store) {
+    let web = Patient(&web);
     boxed(|| house::outside::run(&web, store, &TOWN)).await
 }
 
 #[embassy_executor::task]
 async fn playlists(web: Web, store: &'static Store, desk: &'static Desk) {
+    let web = Patient(&web);
     boxed(|| house::spotify::run(&web, store, desk, || Rng::new().random())).await
 }
 
 #[embassy_executor::task]
 async fn departures(web: Web, store: &'static Store, board: &'static Board) {
+    let web = Patient(&web);
     boxed(|| house::departures::run(&web, store, board)).await
 }
 
@@ -144,8 +152,9 @@ async fn lights(web: Web, store: &'static Store, door: &'static Door) {
 #[embassy_executor::task]
 async fn small_things(web: Web, store: &'static Store, other: &'static Other, name: &'static str) {
     let all = || async move {
-        let updates = house::update::run(&web, store, other);
-        let pages = join::join(house::my_knob::run(&web), called(web.stack, name));
+        let patient = Patient(&web);
+        let updates = house::update::run(&patient, store, other);
+        let pages = join::join(house::my_knob::run(&patient), called(web.stack, name));
         join::join4(house::photo::run(store, &STUDIO), house::sounds::run(&web, &SHELF), pages, updates).await.0
     };
     boxed(all).await

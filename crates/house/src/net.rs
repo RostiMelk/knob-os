@@ -3,7 +3,9 @@
 use alloc::format;
 use alloc::vec::Vec;
 use core::net::{Ipv4Addr, SocketAddrV4};
+use core::sync::atomic::{AtomicBool, Ordering};
 
+use embassy_futures::yield_now;
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
 
@@ -80,6 +82,10 @@ impl Whereabouts {
 pub trait Net {
     async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble>;
 
+    /// Opens a connection that someone is about to need for this URL, which takes
+    /// most of the time. The next `fetch` from there uses it.
+    async fn prepare(&self, _url: &str) {}
+
     /// Says something to everyone at an address, and gives back the first
     /// answer.
     async fn shout(&self, to: SocketAddrV4, text: &[u8], wait: Duration) -> Option<Vec<u8>>;
@@ -94,6 +100,44 @@ pub trait Net {
 
     /// Ours, while there's a network.
     fn address(&self) -> Option<Ipv4Addr>;
+}
+
+/// Someone waits for an answer, and the knob can only do so much at a time.
+static HURRY: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn hurry(on: bool) {
+    HURRY.store(on, Ordering::Relaxed);
+}
+
+/// For what nobody waits for and takes the knob a while: lets those go first who
+/// do wait.
+pub(crate) async fn patience() {
+    yield_now().await;
+    while HURRY.load(Ordering::Relaxed) {
+        Timer::after(Duration::from_millis(100)).await;
+    }
+}
+
+/// The network, with that.
+pub struct Patient<'a, N>(pub &'a N);
+
+impl<N: Net> Net for Patient<'_, N> {
+    async fn fetch(&self, ask: &Ask<'_>) -> Result<Answer, Trouble> {
+        patience().await;
+        self.0.fetch(ask).await
+    }
+
+    async fn shout(&self, to: SocketAddrV4, text: &[u8], wait: Duration) -> Option<Vec<u8>> {
+        self.0.shout(to, text, wait).await
+    }
+
+    async fn find(&self, host: &str) -> Option<Ipv4Addr> {
+        self.0.find(host).await
+    }
+
+    fn address(&self) -> Option<Ipv4Addr> {
+        self.0.address()
+    }
 }
 
 /// What's said over a connection, until there's nothing left to say. A read can

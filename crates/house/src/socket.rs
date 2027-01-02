@@ -6,6 +6,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use embassy_time::Instant;
 use embedded_io_async::{Read, Write};
 
 use crate::base64;
@@ -32,6 +33,7 @@ pub struct Socket<'a, T, R> {
     text: Vec<u8>,
     /// What to answer to a ping, along with the next thing to say.
     owed: Option<Vec<u8>>,
+    heard_at: Instant,
 }
 
 impl<'a, T: Read + Write, R: Fn() -> u32> Socket<'a, T, R> {
@@ -47,7 +49,7 @@ impl<'a, T: Read + Write, R: Fn() -> u32> Socket<'a, T, R> {
             ask += &format!("{name}: {value}\r\n");
         }
         ask += "\r\n";
-        let mut socket = Socket { io, random, chunk: vec![0; CHUNK], here: Vec::new(), text: Vec::new(), owed: None };
+        let mut socket = Socket { io, random, chunk: vec![0; CHUNK], here: Vec::new(), text: Vec::new(), owed: None, heard_at: Instant::now() };
         socket.write(ask.as_bytes()).await?;
         let end = loop {
             if let Some(end) = socket.here.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -72,6 +74,7 @@ impl<'a, T: Read + Write, R: Fn() -> u32> Socket<'a, T, R> {
         match self.io.read(&mut self.chunk).await {
             Ok(n @ 1..) if self.here.len() + n <= MOST + CHUNK => {
                 self.here.extend_from_slice(&self.chunk[..n]);
+                self.heard_at = Instant::now();
                 Ok(())
             }
             Ok(1..) => Err(Trouble::TooLong),
@@ -99,11 +102,27 @@ impl<'a, T: Read + Write, R: Fn() -> u32> Socket<'a, T, R> {
         self.write(&frame).await
     }
 
-    pub async fn say(&mut self, text: &str) -> Result<(), Trouble> {
-        if let Some(owed) = self.owed.take() {
-            self.send(PONG, &owed).await?;
+    async fn settle(&mut self) -> Result<(), Trouble> {
+        match self.owed.take() {
+            Some(owed) => self.send(PONG, &owed).await,
+            None => Ok(()),
         }
+    }
+
+    pub async fn say(&mut self, text: &str) -> Result<(), Trouble> {
+        self.settle().await?;
         self.send(TEXT, text.as_bytes()).await
+    }
+
+    /// Asks if anyone's still there. `hear` notices what comes back.
+    pub async fn ping(&mut self) -> Result<(), Trouble> {
+        self.settle().await?;
+        self.send(PING, &[]).await
+    }
+
+    /// When anything last came, even if there's nothing to say about it.
+    pub fn heard_at(&self) -> Instant {
+        self.heard_at
     }
 
     /// The next text. Can be given up at any time and loses nothing.
