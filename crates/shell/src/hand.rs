@@ -60,6 +60,10 @@ impl Shell {
         if core::mem::take(&mut self.dark) {
             return self.say_updated();
         }
+        // Whoever won't wait doesn't have to.
+        if self.boot.is_visible() && self.services.ring.is_none() {
+            return self.boot.end();
+        }
         // Another tap at the alarm, probably.
         let late = self.just_stopped() || self.answered();
         if self.setup.is_on() && !self.services.ring.is_some() {

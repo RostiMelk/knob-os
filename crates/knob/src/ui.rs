@@ -66,6 +66,8 @@ pub fn run(p: Parts, modules: Modules, alone: Option<bool>) -> ! {
     knob.shell.set_modules(modules);
     if let Some(updated) = alone {
         knob.shell.event(Event::Alone { updated });
+    } else {
+        knob.shell.boot();
     }
     let first = draw(knob, 0);
     println!("first frame: {} us, {} of it drawing", first.us, first.cpu_us);

@@ -23,8 +23,8 @@ const CHARGED: u8 = 50;
 const START_MS: u32 = 5000;
 /// How much of its light the screen keeps with nobody there, and the least that
 /// can be, in percent: below that there's nothing to read.
-const DIM_SHARE: f32 = 0.15;
-const DIMMEST: f32 = 3.0;
+const DIM_SHARE: f32 = 0.3;
+const DIMMEST: f32 = 5.0;
 
 impl Shell {
     /// For as long as there's something to see, nobody has left. That's counted

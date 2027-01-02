@@ -9,6 +9,11 @@ use crate::{BLACK, Shell, assets, stage};
 
 impl Shell {
     pub fn draw(&mut self, l: &mut List) {
+        if self.boot.is_visible() {
+            self.backdrop.now().draw(l);
+            self.boot.draw(l);
+            return self.ringing.draw(l, &self.services);
+        }
         if self.setup.is_on() {
             self.backdrop.now().draw(l);
             self.setup.draw(l, &self.services);

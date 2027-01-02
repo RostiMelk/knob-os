@@ -8,7 +8,7 @@ use shell::gfx::{self, Code, H, Image, W, pixels, rgb};
 use shell::alarms::{self, Alarm, Days};
 use shell::{
     Codes,
-    Access, Account, Action, Ask, Clock, Coffee, Colleague, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Lamp, Lamps, Listed, MAX_COLLEAGUES, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Office, Order, Own, Photo, Playlist, Power, Progress, Seek, Setback, Shell,
+    Access, Account, Action, Ask, Clock, Coffee, Colleague, Cover, Departure, Dim, Episode, Event, HOURS, Hour, Lamp, Lamps, Listed, MAX_COLLEAGUES, MAX_LAMPS, MAX_NEXT, MAX_SONGS, Module, Modules, Network, Office, Order, Own, Photo, Playlist, Power, Preferences, Progress, Seek, Setback, Shell,
     Show, Sky, Source, State, THUMB, TILE, Tally, Token, Unfinished, Weather, first_song,
 };
 
@@ -28,10 +28,12 @@ pub enum Data {
     Slow,
     /// It has updated itself since someone was last there.
     Updated,
+    /// It has just been switched on.
+    Starting,
 }
 
 impl Data {
-    pub const ALL: [Data; 7] = [Data::Normal, Data::Crowded, Data::Empty, Data::New, Data::Stranger, Data::Slow, Data::Updated];
+    pub const ALL: [Data; 8] = [Data::Normal, Data::Crowded, Data::Empty, Data::New, Data::Stranger, Data::Slow, Data::Updated, Data::Starting];
 }
 
 /// "Knob 4F2A", "kobilamoduveta". A test in `house` checks it.
@@ -303,6 +305,15 @@ const fn time(hour: u32, minute: u32, second: u32, weekday: u8, day: u8) -> Cloc
     Clock { since_midnight: ((hour * 60 + minute) * 60 + second) * 1000, weekday, day, date: TODAY }
 }
 
+/// What comes in first, and when.
+const STARTING: [(u32, Event); 5] = [
+    (200, Event::Preferences(Preferences::DEFAULT)),
+    (1900, Event::Wifi { name: "Home", bars: 3 }),
+    (2600, Event::Time(time(13, 9, 36, 1, 30))),
+    (3300, Event::Home(Some(0))),
+    (3300, Event::State(State::Stopped)),
+];
+
 /// Some Wednesday.
 const TODAY: u32 = 20_452;
 
@@ -345,6 +356,8 @@ pub struct Home {
     data: Data,
     slow: bool,
     started: bool,
+    /// How much of `STARTING` has come in, if it has just been switched on.
+    booting: Option<usize>,
     loading_until: Option<u32>,
     /// Its place in the queue.
     song: usize,
@@ -369,6 +382,7 @@ impl Home {
             data: Data::Normal,
             slow: false,
             started: false,
+            booting: None,
             loading_until: None,
             song: 0,
             talk: 0,
@@ -390,7 +404,11 @@ impl Home {
         if data == Data::Updated {
             shell.event(Event::Alone { updated: true });
         }
-        let data = if self.slow || data == Data::Updated { Data::Normal } else { data };
+        if data == Data::Starting {
+            shell.boot();
+            self.booting = Some(0);
+        }
+        let data = if self.slow || matches!(data, Data::Updated | Data::Starting) { Data::Normal } else { data };
         self.data = data;
         shell.services.preferences.calm = calm;
         shell.services.preferences.alarms = match data {
@@ -479,7 +497,7 @@ impl Home {
             Data::Normal => shell.event(Event::Lamps(Lamps::All(&self.lamps))),
             Data::Crowded => shell.event(Event::Lamps(Lamps::All(&LONG_LAMPS))),
             Data::Stranger => shell.event(Event::Lamps(Lamps::Locked)),
-            Data::Empty | Data::New | Data::Slow | Data::Updated => {}
+            Data::Empty | Data::New | Data::Slow | Data::Updated | Data::Starting => {}
         }
     }
 
@@ -686,6 +704,16 @@ const NOTES: [&str; 5] = [
 
 impl Host for Home {
     fn tick(&mut self, shell: &mut Shell, now: u32) -> bool {
+        if let Some(i) = self.booting {
+            if let Some((at, e)) = STARTING.into_iter().nth(i) {
+                if now >= at {
+                    shell.event(e);
+                    self.booting = Some(i + 1);
+                }
+                return true;
+            }
+            self.booting = None;
+        }
         if !self.started {
             self.started = true;
             match self.data {
@@ -707,7 +735,7 @@ impl Host for Home {
                     shell.event(Event::Time(time(22, 47, 5, 2, 28)));
                     shell.event(Event::Weather(Some(HARSH)));
                 }
-                Data::Empty | Data::Slow | Data::Updated => {}
+                Data::Empty | Data::Slow | Data::Updated | Data::Starting => {}
                 Data::New => {
                     shell.event(Event::Setup(Progress::New));
                     self.setup = Some((now, LOOKING, None));

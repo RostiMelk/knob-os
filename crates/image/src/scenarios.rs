@@ -98,6 +98,10 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
+        name: "boot", data: Data::Starting, ms: 5200, from: 0, shots: &[400, 1600, 2400, 3200, 3800, 5000],
+        ..BASE
+    },
+    Scenario {
         name: "radio-browse", ms: 1900, from: 500, shots: &[400, 592, 1800],
         input: &[(500, RIGHT), (700, RIGHT), (820, RIGHT), (900, RIGHT), (1300, LEFT), (1500, RIGHT)],
         ..BASE

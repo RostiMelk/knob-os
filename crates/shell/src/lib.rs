@@ -21,6 +21,7 @@ pub mod alarms;
 pub mod anim;
 pub mod app;
 pub mod assets;
+mod boot;
 mod color;
 mod drawer;
 mod faces;
@@ -140,6 +141,7 @@ pub struct Shell {
     sheet: sheet::Sheet,
     timer: timer::TimerSheet,
     setup: setup::Setup,
+    boot: boot::Boot,
     idle: idle::Idle,
     /// Someone asked for that, so what plays doesn't take it away.
     wanted: bool,
@@ -183,6 +185,7 @@ impl Shell {
             sheet: sheet::Sheet::new(),
             timer: timer::TimerSheet::new(),
             setup: setup::Setup::new(),
+            boot: boot::Boot::new(),
             idle: idle::Idle::new(),
             wanted: false,
             home: false,
@@ -220,6 +223,11 @@ impl Shell {
         } else {
             View::App
         }
+    }
+
+    /// It has just been switched on, and waits for the rest to come in.
+    pub fn boot(&mut self) {
+        self.boot.start();
     }
 
     pub fn set_modules(&mut self, modules: Modules) {
@@ -309,6 +317,7 @@ impl Shell {
         }
         self.services.event(e);
         self.apps.event(&e, &mut self.services);
+        self.boot.event(&e);
         let now = self.playing();
         self.called = now.is_some() && (self.called || now != before);
         if now.is_some() {
@@ -419,6 +428,10 @@ impl Shell {
             if tint.vivid() < 0.25 { Ground::Plain(rgb(tint.dark)) } else { Ground::Lit(tint.ground(FAINT)) }
         };
         let music = self.shows_music();
+        if self.boot.is_on() {
+            self.backdrop.jump(Ground::Plain(BLACK));
+            return true;
+        }
         let to = if self.setup.is_on() {
             Ground::Plain(setup::PAPER.around)
         } else if let Some(clock) = self.idle.ground(s) {
@@ -465,12 +478,20 @@ impl Shell {
         }
         self.watch();
         self.follow();
+        if self.boot.is_visible() {
+            busy = true;
+            self.used_at = now;
+            self.boot.tick(by);
+            // The app is next.
+            self.rise.jump(0.0);
+            self.rise.to = 1.0;
+        }
         let left = self.left();
         busy |= self.press.step(by);
         busy |= self.rest(by);
         self.services.press = self.press.at;
         let settling = self.settle(by);
-        self.services.covered = self.view() != View::App || self.covered() || self.ringing.drawer.is_open();
+        self.services.covered = self.boot.is_visible() || self.view() != View::App || self.covered() || self.ringing.drawer.is_open();
         busy |= self.apps.get(self.front).tick(by, &mut self.services) | settling;
         busy |= self.hand.is_none() && self.travel();
         busy |= self.launcher.tick(by, &mut self.services);
