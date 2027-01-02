@@ -15,7 +15,7 @@ use shell::knob::Host;
 use shell::services::{MAX_NOTES, Talk};
 use shell::{
     Access, Action, Ask, Coffee, Colleague, Departure, Dim, Event, Haptic, Lamps, Listed, Module, MAX_COLLEAGUES, MAX_EPISODES, MAX_LAMPS, MAX_LEAVING, MAX_LISTS, MAX_NETWORKS, MAX_NEXT, MAX_PEOPLE,
-    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Preferences, Seek, Shell, Source, State, Unfinished, Watch, Weather,
+    MAX_ROOMS, MAX_SHOWS, MAX_SONGS, MAX_STOPS, MAX_UNFINISHED, Network, Order, Own, Playlist, Power, Preferences, Seek, Shell, Source, State, Unfinished, Watch, Weather,
 };
 
 use crate::assistant::{Brief, Errand, Outcome, brief, carry_out};
@@ -105,6 +105,7 @@ pub struct Set {
     pub home: Option<u8>,
     pub wifi: String,
     pub weather: Option<Weather>,
+    pub power: Power,
     pub latest: Option<Latest>,
     /// How much of an update is done, while there's one.
     pub progress: Option<u8>,
@@ -156,7 +157,7 @@ pub struct Around {
 }
 
 static SET: Mutex<CriticalSectionRawMutex, RefCell<Set>> =
-    Mutex::new(RefCell::new(Set { preferences: Preferences::DEFAULT, rooms: Vec::new(), home: None, wifi: String::new(), latest: None, weather: None, progress: None }));
+    Mutex::new(RefCell::new(Set { preferences: Preferences::DEFAULT, power: Power::Unknown, rooms: Vec::new(), home: None, wifi: String::new(), latest: None, weather: None, progress: None }));
 static NEWS: Channel<CriticalSectionRawMutex, News, 16> = Channel::new();
 static ORDERS: Queue<Order> = Queue::new();
 pub(crate) static WISHES: Queue<Wish> = Queue::new();
@@ -226,6 +227,7 @@ fn note(news: &News) {
         News::Plain(Event::Preferences(preferences)) => set(&|s| s.preferences = *preferences),
         News::Plain(Event::Home(home)) => set(&|s| s.home = *home),
         News::Plain(Event::Weather(weather)) => set(&|s| s.weather = *weather),
+        News::Plain(Event::Power(power)) => set(&|s| s.power = *power),
         News::Plain(Event::Updating(percent)) => set(&|s| s.progress = Some(*percent)),
         News::Plain(Event::NotUpdated(_)) => set(&|s| s.progress = None),
         News::Rooms(names, _) => set(&|s| s.rooms = names.clone()),

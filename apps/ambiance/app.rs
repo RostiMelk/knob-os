@@ -2,12 +2,13 @@ use gfx::List;
 
 use crate::anim::{Spring, Step};
 use crate::app::App;
-use crate::assets;
+use crate::color::Tint;
 use crate::host::{Haptic, Order, Source, State};
 use crate::services::Services;
 use crate::sounds::Sound;
-use crate::stage::{self, Carousel, SMALL, Way};
+use crate::stage::{self, Carousel, SMALL, Way, live};
 use crate::text::Str;
+use crate::{WHITE, assets};
 
 const LENGTHS: [(u16, &str, Way); 4] = [
     (30, "30 min", Way { icon: assets::NIGHT, label: "For 30 min" }),
@@ -99,6 +100,22 @@ impl App for AppMain {
 
     fn plays(&self, s: &Services) -> bool {
         s.silent().is_none()
+    }
+
+    fn pictured(&self, s: &Services) -> bool {
+        AppMain::on(s).is_none()
+    }
+
+    fn live(&self, l: &mut List, s: &Services) {
+        if let Some(sound) = AppMain::on(s) {
+            live::place(l, sound.picture());
+            live::ring(l, 1.0, WHITE, WHITE);
+        }
+    }
+
+    /// Around what plays, or is paused.
+    fn tint(&self, s: &Services) -> Option<Tint> {
+        Some(s.playback.tint).filter(|tint| AppMain::on(s).is_some() && *tint != Tint::PLAIN)
     }
 
     fn status(&self, s: &Services) -> Str<48> {

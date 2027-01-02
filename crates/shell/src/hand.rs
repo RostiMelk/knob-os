@@ -61,7 +61,7 @@ impl Shell {
         self.met = true;
         // They can't see what they'd be doing.
         if core::mem::take(&mut self.dark) {
-            return self.say_updated();
+            return self.wake();
         }
         // Whoever won't wait doesn't have to.
         if self.boot.is_visible() && self.services.ring.is_none() {

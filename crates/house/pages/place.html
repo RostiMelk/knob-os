@@ -10,9 +10,9 @@
 </style>
 <main>
 <div class="rows now"><div><h2>{name}</h2><p>{sky}</p></div><b data-zone="{zone}"></b></div>
-<form id="search"><input type="search" aria-label="Find another town" placeholder="Find another town" autocapitalize="words" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></form>
+<form id="search"><input type="search" aria-label="Search for a town" placeholder="Search for a town" autocapitalize="words" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></form>
 <form method="post" action="/place" id="choose"><input type="hidden" name="name"><input type="hidden" name="zone"><input type="hidden" name="north"><input type="hidden" name="east"><ul class="rows" hidden></ul><p class="wrong" role="alert" hidden></p></form>
-<p class="note">The knob shows the weather and the time there.</p>
+<p class="note">Used for the weather and the time.</p>
 </main>
 <script>
 {search}
@@ -31,5 +31,5 @@ search('Use', async (text) => {
     about: [...new Set([r.admin1, r.country])].filter((n) => n && n !== r.name).join(', '),
     sends: { name: r.name, zone: r.timezone, north: r.latitude.toFixed(2), east: r.longitude.toFixed(2) },
   }))
-}, 'No town with that name.', 'Can’t look up towns. Is the phone online?')
+}, 'No towns found.', 'Couldn’t search. Check your internet connection.')
 </script>

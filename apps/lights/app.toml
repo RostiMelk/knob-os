@@ -1,6 +1,6 @@
 name = "Lights"
 tagline = "Your lamps"
-about = "IKEA lamps on a TRÅDFRI gateway."
+about = "Switch and dim IKEA lights. Needs a TRÅDFRI gateway."
 color = "#ffc42e"
 group = "around"
 order = 47

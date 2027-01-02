@@ -12,13 +12,13 @@ main h2.version{font-size:54px;letter-spacing:-.045em;line-height:1;font-variant
 <main>
 <div class="ring"><div class="marks" style="--part:{part}%"></div><h2 class="version" aria-label="Version {version}">{version}</h2><p>{state}</p></div>
 <p class="says" role="status">{about}</p>
-<button class="main" {newer}>Update</button>
-<ul class="rows"><li><label class="row"><span>Auto-update<small>While you’re away</small></span><input type="checkbox" role="switch" class="switch" {auto}></label></li></ul>
+<button class="main" {newer} {short}>Update</button>
+<ul class="rows"><li><label class="row"><span>Auto-update<small>When the knob isn’t in use</small></span><input type="checkbox" role="switch" class="switch" {auto}></label></li></ul>
 <h2 {any}>What’s new</h2>
 <ul class="rows notes" {any}>{notes}</ul>
 {older}
-<p class="note" {any}><a href="{release}">More on GitHub</a></p>
-<p class="toast" role="alert" hidden>That didn’t reach the knob. Is your phone on its Wi-Fi?</p>
+<p class="note" {any}><a href="{release}">View on GitHub</a></p>
+<p class="toast" role="alert" hidden>Couldn’t reach the knob. Check that your phone is on the same Wi-Fi.</p>
 </main>
 <script>
 const $ = (q) => document.querySelector(q), update = $('.main'), toast = $('.toast')
@@ -38,7 +38,7 @@ $('.switch').onchange = async ({ target: it }) => {
 /** Until it has restarted: then it has nothing newer to offer. */
 const follow = async () => {
   update.hidden = true
-  $('.says').textContent = 'The knob restarts by itself. Keep it plugged in.'
+  $('.says').textContent = 'Keep the knob plugged in. It restarts when the update is done.'
   let begun = false
   for (const until = Date.now() + 240e3; Date.now() < until; ) {
     const { part, newer } = await ask('?so-far', 4000).then((a) => a.json()).catch(() => ({}))
@@ -60,6 +60,15 @@ const look = async () => {
     if (newer) return location.reload()
   }
 }
+/** Until it has been plugged in, or charged for long enough. */
+const charge = async () => {
+  for (let short = true; short !== false; ) {
+    await new Promise((f) => setTimeout(f, 3000))
+    short = (await ask('?so-far', 4000).then((a) => a.json()).catch(() => ({}))).short
+  }
+  location.reload()
+}
 if ({busy}) follow()
 else if (update.hidden) look()
+else if (update.disabled) charge()
 </script>

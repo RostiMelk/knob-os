@@ -90,7 +90,7 @@ impl Studio {
                 self.sent.signal((ask.bytes.into(), ask.query != "try"));
                 Reply::Json("{}".into())
             }
-            "POST" => Reply::Bad("That isn\u{2019}t a photo.".into()),
+            "POST" => Reply::Bad("Couldn\u{2019}t open this photo.".into()),
             _ => Reply::Unknown,
         }
     }

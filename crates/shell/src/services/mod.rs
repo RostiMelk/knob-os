@@ -32,6 +32,14 @@ pub struct Assistant {
     pub since: u32,
 }
 
+/// What's known about newer versions.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Search {
+    Unsure,
+    On,
+    Done,
+}
+
 pub struct System {
     /// Empty until the knob has been given a network.
     pub wifi: Str<33>,
@@ -40,6 +48,7 @@ pub struct System {
     pub place: Str<48>,
     /// A newer version, if there is one.
     pub update: Str<16>,
+    pub search: Search,
     /// What that one brings, or this one if there isn't any newer.
     pub notes: Notes,
     pub progress: Option<u8>,
@@ -143,7 +152,7 @@ impl Services {
             alarms: Alarms::new(),
             ring: None,
             assistant: Assistant { talk: Talk::Idle, level: 0, text: Str::new(), since: 0 },
-            system: System { wifi: Str::new(), bars: 0, place: Str::new(), update: Str::new(), notes: Notes::new(), progress: None, setback: None, updated: false, power: Power::Unknown },
+            system: System { wifi: Str::new(), bars: 0, place: Str::new(), update: Str::new(), search: Search::Unsure, notes: Notes::new(), progress: None, setback: None, updated: false, power: Power::Unknown },
             preferences: Preferences::DEFAULT,
             clock: None,
             told_at: 0,
@@ -274,7 +283,9 @@ impl Services {
                 p.art = art;
                 p.turn(state, now, stations);
             }
+            Event::Along { at, of } => p.is_along(at * 1000, of * 1000, now),
             Event::Track { source, title, by, art, state } => {
+                p.forget_along();
                 p.source = source;
                 p.title = Str::from(title);
                 p.by = Str::from(by);
@@ -303,6 +314,7 @@ impl Services {
                 self.system.update = Str::from(if version == VERSION { "" } else { version });
                 self.system.notes.hold(notes);
             }
+            Event::Looked(well) => self.system.search = if well { Search::Done } else { Search::Unsure },
             Event::Updating(percent) => self.system.progress = Some(percent.min(100)),
             Event::NotUpdated(setback) => (self.system.progress, self.system.setback) = (None, Some(setback)),
             Event::Alone { updated } => self.system.updated = updated,

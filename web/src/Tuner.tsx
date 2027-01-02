@@ -129,8 +129,8 @@ export function Tuner({ stations, change, close }: Props) {
     const can = url.startsWith("https:");
     return (
       <IconButton
-        label={is === "failed" ? `${name} doesn’t play here` : is ? `Stop ${name}` : `Listen to ${name}`}
-        tooltip={is === "failed" ? "It doesn’t play here, but it may on your speakers" : can ? undefined : "Only your speakers can play this one"}
+        label={is === "failed" ? `Couldn’t play ${name}` : is ? `Stop ${name}` : `Listen to ${name}`}
+        tooltip={is === "failed" ? "Couldn’t play it in the browser. It may still work on your speakers." : can ? undefined : "This one can’t be played in the browser"}
         icon={is === "busy" ? <Spinner size="sm" /> : is === "here" ? <Square {...ICON} size={14} fill="currentColor" /> : <Play {...ICON} size={16} fill="currentColor" />}
         size="md"
         variant="ghost"
@@ -145,7 +145,7 @@ export function Tuner({ stations, change, close }: Props) {
   const usual = COMES_WITH.filter((s) => (name ? known(s.name).includes(known(name)) : country === "NO" && !has(s)));
   const found = results.is === "here" ? results.found.filter((s) => name || !has(s)) : [];
   const offered: Found[] = [
-    ...usual.map((s) => ({ ...s, favicon: "", about: "Comes with the knob" })),
+    ...usual.map((s) => ({ ...s, favicon: "", about: "Included" })),
     ...found.filter((s) => !usual.some((u) => known(u.name) === known(s.name))),
   ];
 
@@ -183,14 +183,14 @@ export function Tuner({ stations, change, close }: Props) {
     <Dialog isOpen onOpenChange={close} purpose="info" width={560} maxHeight="min(840px, 100dvh - 32px)" padding={6}>
       <Layout
         header={
-          <DialogHeader title="Your stations" subtitle="Turn the knob to go through them, in this order." onOpenChange={close} />
+          <DialogHeader title="Stations" subtitle="Drag to change the order they have on the knob." onOpenChange={close} />
         }
         content={
           <LayoutContent className="tuner">
             <TextInput
-              label="Find a station"
+              label="Search stations"
               isLabelHidden
-              placeholder="Find a station, like BBC or Jazz"
+              placeholder="Search by name, like BBC or Jazz"
               size="lg"
               startIcon={<Search {...ICON} />}
               hasClear
@@ -234,7 +234,7 @@ export function Tuner({ stations, change, close }: Props) {
             )}
             <section>
               <header>
-                <h3>{name ? "Found" : "Popular in"}</h3>
+                <h3>{name ? "Results" : "Popular in"}</h3>
                 {!name && (
                   <Selector
                     label="Country"
@@ -247,7 +247,7 @@ export function Tuner({ stations, change, close }: Props) {
                   />
                 )}
               </header>
-              {full && <p>That’s as many as the knob holds. Remove one to add another.</p>}
+              {full && <p>The knob has room for {MOST} stations. Remove one to add another.</p>}
               {offers}
               {results.is === "busy" && (
                 <div className="tuner-wait">
@@ -257,20 +257,20 @@ export function Tuner({ stations, change, close }: Props) {
               {results.is === "failed" && (
                 <EmptyState
                   isCompact
-                  title="The list of stations didn’t answer"
+                  title="Couldn’t load stations"
                   actions={<Button label="Try again" onClick={again} />}
                 />
               )}
               {results.is === "here" && offered.length === 0 && (
-                <EmptyState isCompact title={name ? "Nothing by that name" : "Nothing more here"} description="Try another name or country." />
+                <EmptyState isCompact title={name ? "No stations found" : "No more stations"} description="Try another name or country." />
               )}
               {results.is === "here" && (
                 <p className="tuner-source">
-                  From{" "}
+                  Stations from{" "}
                   <Link href="https://www.radio-browser.info" isExternalLink hasUnderline>
                     Radio Browser
                   </Link>
-                  , which anyone can add to.
+                  , a community directory.
                 </p>
               )}
             </section>
@@ -279,7 +279,7 @@ export function Tuner({ stations, change, close }: Props) {
         footer={
           <LayoutFooter>
             <HStack gap={2} justify="end">
-              {!isUsual(stations) && <Button label="Start over" size="lg" variant="ghost" onClick={() => change(COMES_WITH)} />}
+              {!isUsual(stations) && <Button label="Reset" size="lg" variant="ghost" onClick={() => change(COMES_WITH)} />}
               <Button label="Done" size="lg" variant="primary" onClick={close} />
             </HStack>
           </LayoutFooter>

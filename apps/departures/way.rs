@@ -2,7 +2,7 @@
 //! top, and leaves when it's time.
 
 use gfx::trig::direction;
-use gfx::{List, Ring, Tick, rgb};
+use gfx::{List, MARKS, Ring, Tick, rgb};
 
 use crate::anim::{Spring, Step, lerp, smooth};
 use crate::stage::MID;
@@ -92,22 +92,52 @@ impl Way {
         for (r, color) in [(8, WHITE), (4, BLACK)] {
             l.bar(stop, stop, r * 32, color, 32);
         }
-        let alpha = (seen * 32.0) as u32;
         for car in 0..CARS {
-            let out = direction(turn(at - car as f32 * APART));
-            // From the middle of the car, `along` the track and `off` it, in px.
-            let place = |along: f32, off: f32| {
-                let r = R + off;
-                let x = (out.0 as f32 * r - out.1 as f32 * along) / 1024.0;
-                let y = (out.1 as f32 * r + out.0 as f32 * along) / 1024.0;
-                (MID * 16 + x as i32, MID * 16 + y as i32)
-            };
-            for off in [-3.0, 3.0] {
-                l.bar(place(-6.0, off), place(6.0, off), 10 * 16, color, alpha);
-            }
-            for along in [-4.5, 4.5] {
-                l.bar(place(along, -1.2), place(along, 1.2), 6 * 16, WHITE, alpha);
-            }
+            draw_car(l, at - car as f32 * APART, 1.0, color, (seen * 32.0) as u32);
         }
+    }
+}
+
+/// `big` of its size, `at` so far around.
+fn draw_car(l: &mut List, at: f32, big: f32, color: u16, alpha: u32) {
+    let out = direction(turn(at));
+    // From the middle of the car, `along` the track and `off` it, in px.
+    let place = |along: f32, off: f32| {
+        let (along, r) = (along * big, R + off * big);
+        let x = (out.0 as f32 * r - out.1 as f32 * along) / 1024.0;
+        let y = (out.1 as f32 * r + out.0 as f32 * along) / 1024.0;
+        (MID * 16 + x as i32, MID * 16 + y as i32)
+    };
+    let wide = |px: f32| (px * big * 16.0) as i32;
+    for off in [-3.0, 3.0] {
+        l.bar(place(-6.0, off), place(6.0, off), wide(10.0), color, alpha);
+    }
+    for along in [-4.5, 4.5] {
+        l.bar(place(along, -1.2), place(along, 1.2), wide(6.0), WHITE, alpha);
+    }
+}
+
+/// The same in an icon, where everything is fewer and larger. Nothing drives
+/// without a time.
+pub fn draw_small(l: &mut List, left: Option<u32>, color: u16) {
+    const BIG: f32 = 2.3;
+    const APART: f32 = 0.054;
+    const DOTS: usize = 30;
+    let at = left.map(|left| lerp(START + APART, 0.95, 1.0 - (left as f32 / AROUND).min(1.0)));
+    let mut ring = Ring { width: 11 * 16, ..Ring::NONE };
+    for (i, tick) in ring.ticks.iter_mut().enumerate().step_by(MARKS / DOTS).skip(1) {
+        let here = i as f32 / MARKS as f32;
+        let over = at.is_some_and(|at| (at - APART * 1.75..at + APART * 0.75).contains(&here));
+        let (color, alpha) = if at.is_some_and(|at| here < at) { (color, 32) } else { (WHITE, 8) };
+        *tick = Tick { out: ((180.0 - R) * 8.0) as u16, long: 0, color, alpha: if over { 0 } else { alpha } };
+    }
+    l.ring(&ring, 32);
+    let stop = (MID * 16, (MID - R as i32) * 16);
+    for (r, color) in [(18, WHITE), (9, BLACK)] {
+        l.bar(stop, stop, r * 32, color, 32);
+    }
+    if let Some(at) = at {
+        draw_car(l, at - APART, BIG, color, 32);
+        draw_car(l, at, BIG, color, 32);
     }
 }

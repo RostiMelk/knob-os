@@ -119,7 +119,7 @@ impl Town {
                         self.moved.signal(place);
                         Reply::See(PAGE.into())
                     }
-                    None => Reply::Bad("The knob doesn\u{2019}t know what time it is there.".into()),
+                    None => Reply::Bad("The knob doesn\u{2019}t support this time zone.".into()),
                 }
             }
             _ => Reply::Unknown,

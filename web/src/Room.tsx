@@ -23,7 +23,7 @@ export function Room({ stations }: Props) {
 
   return (
     <section className="group room" aria-labelledby="room">
-      <h3 id="room">Space on the knob</h3>
+      <h3 id="room">Storage</h3>
       <Row
         label="System and apps"
         says={firmware ? `${inMB(firmware)} of ${inMB(SLOT)} MB` : ""}
@@ -34,7 +34,7 @@ export function Room({ stations }: Props) {
       {stations !== undefined && (
         <Row label="Stations" says={`${stations} of ${MOST}`} lit={stations} of={MOST} tight={stations >= MOST * TIGHT} />
       )}
-      <p>Every app fits. They’re all on the knob, so switching one off doesn’t free up space.</p>
+      <p>All apps are always installed. Turning one off hides it but doesn’t free up space.</p>
     </section>
   );
 }

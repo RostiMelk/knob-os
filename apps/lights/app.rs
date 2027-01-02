@@ -1,5 +1,5 @@
 use gfx::glow::blend;
-use gfx::{Glow, List, W, rgb};
+use gfx::{Glow, List, MARKS, Ring, Tick, W, rgb};
 
 use crate::anim::{Spring, Step, lerp};
 use crate::app::{App, Stays};
@@ -452,18 +452,38 @@ impl App for AppMain {
         out
     }
 
-    fn live(&self, l: &mut List, _s: &Services) {
-        if self.how == How::Here && !self.places[..self.count].iter().any(|p| p.on && p.there && !p.all) {
-            live::dark(l);
-        }
-    }
-
-    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
+    fn on_icon(&mut self, s: &mut Services) {
         let now = s.now();
         if self.asked.is_none_or(|t| now.wrapping_sub(t) > FRESH_MS) {
             self.asked = Some(now);
             s.act(Action::Lamps);
         }
+    }
+
+    fn pictured(&self, _s: &Services) -> bool {
+        false
+    }
+
+    fn live(&self, l: &mut List, _s: &Services) {
+        const RAYS: usize = 20;
+        // How bright those are that are on.
+        let on = || self.all().iter().filter(|p| p.on && p.there && !p.all);
+        let level = on().map(|p| p.percent() as u32).sum::<u32>().checked_div(on().count() as u32).unwrap_or(0);
+        live::picture(l, assets::bulb(false), 32);
+        if level > 0 {
+            live::picture(l, assets::bulb(true), 16 + level * 16 / 100);
+        }
+        let lit = (level as usize * RAYS).div_ceil(100);
+        let mut rays = Ring { width: 9 * 16, ..Ring::NONE };
+        for (i, ray) in rays.ticks.iter_mut().step_by(MARKS / RAYS).enumerate() {
+            let (color, alpha) = if i < lit { (rgb(0xffc24d), 32) } else { (WHITE, 6) };
+            *ray = Tick { out: 18 * 8, long: 20 * 8, color, alpha };
+        }
+        l.ring(&rays, 32);
+    }
+
+    fn tick(&mut self, by: Step, s: &mut Services) -> bool {
+        self.on_icon(s);
         let mut moving = self.rooms.tick(by) | self.lamps.tick(by);
         for place in &mut self.places[..self.count] {
             moving |= place.shines.step(by) | place.thumb.step(by);

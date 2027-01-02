@@ -273,8 +273,9 @@ fn shrink_large(out: &mut [u16], row: &[u8; 256 + 8], u: i32, step: i32, color: 
 /// empty.
 #[inline(always)]
 fn level(row: &[u8; 256 + 8], u: i32) -> u32 {
-    let (i, part) = ((u >> 16) as usize & 255, u as u32 >> 12 & 15);
-    (row[i] as u32 * (16 - part) + row[i + 1] as u32 * part + 128) >> 8
+    let (i, part) = ((u >> 16) as usize & 255, u >> 12 & 15);
+    let (from, to) = (row[i] as i32, row[i + 1] as i32);
+    (from * 16 + (to - from) * part + 128) as u32 >> 8
 }
 
 /// By itself, so that it all fits in registers.

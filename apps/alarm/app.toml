@@ -1,7 +1,7 @@
 name = "Alarm"
 tagline = "Wakes you up"
-about = "Up to four. Rings on your speakers."
-color = "#ff4b88"
+about = "Set up to four alarms. They ring on your speakers."
+color = "#4aa6ff"
 group = "time"
 order = 45
 role = "alarm"

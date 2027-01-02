@@ -161,6 +161,8 @@ pub extern "C" fn knob_scene(name: usize, ms: u32) -> *const u16 {
     };
     let screen = unsafe { &mut *(&raw mut SCREEN) };
     scene.start(k);
+    // The page says which one it is, however long someone watches.
+    k.shell.stay();
     unsafe { PLAYING = (Some(scene), 0) };
     for now in (0..=ms).step_by(scenarios::STEP_MS as usize) {
         for i in 0..knob_play(now, true) {
@@ -195,25 +197,34 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
-/// For the lists apps ask for once and keep. Nothing is ever given back.
+/// For the lists apps ask for once and keep. Nothing is ever given back. Large
+/// ones go outside of the chip, as on a knob.
 #[cfg(all(target_arch = "xtensa", feature = "alone"))]
 mod heap {
     use core::alloc::{GlobalAlloc, Layout};
     use core::cell::UnsafeCell;
 
     const ROOM: usize = 16 * 1024;
+    const LARGE: usize = 4096;
+    /// Behind the cups.
+    const OUTSIDE: usize = 0x3c68_0000;
 
     #[repr(align(16))]
-    struct Heap(UnsafeCell<([u8; ROOM], usize)>);
+    struct Heap(UnsafeCell<([u8; ROOM], usize, usize)>);
     // One task owns it; see the module docs.
     unsafe impl Sync for Heap {}
 
     #[global_allocator]
-    static HEAP: Heap = Heap(UnsafeCell::new(([0; ROOM], 0)));
+    static HEAP: Heap = Heap(UnsafeCell::new(([0; ROOM], 0, OUTSIDE)));
 
     unsafe impl GlobalAlloc for Heap {
         unsafe fn alloc(&self, what: Layout) -> *mut u8 {
-            let (room, used) = unsafe { &mut *self.0.get() };
+            let (room, used, outside) = unsafe { &mut *self.0.get() };
+            if what.size() > LARGE {
+                let at = *outside;
+                *outside += what.size().next_multiple_of(16);
+                return at as *mut u8;
+            }
             let from = used.next_multiple_of(what.align().min(16));
             if what.align() > 16 || from + what.size() > ROOM {
                 return core::ptr::null_mut();

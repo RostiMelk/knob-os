@@ -4,8 +4,8 @@
 use crate::{Shell, Why};
 use crate::anim::Step;
 use crate::app::Stays;
-use crate::app::Module;
-use crate::host::{Action, Power, Setback, State, Watch};
+use crate::app::{Module, Role};
+use crate::host::{Action, Power, Preferences, Setback, State, Watch};
 use crate::services::Talk;
 
 /// The clock leaves at least this long for something that was paused, which they
@@ -61,7 +61,9 @@ impl Shell {
         if self.wanted && resting && !self.called {
             return;
         }
-        if app == self.front && !resting {
+        // Started without it, and it turns out to be on.
+        let late = !self.met && self.launcher.is_open();
+        if app == self.front && !resting && !late {
             self.called = false;
             return;
         }
@@ -96,6 +98,24 @@ impl Shell {
         if self.services.system.updated {
             self.open(Module::Settings);
             self.services.system.updated = false;
+        }
+    }
+
+    /// Where they are, for after a restart. Settings are for something else each
+    /// time, and the assistant is only there for a moment.
+    #[inline(never)]
+    pub(crate) fn remember(&mut self) {
+        let away = self.launcher.is_open() || self.home;
+        let starts = self.boot.is_visible() || self.setup.is_on() || self.dark;
+        let moment = !away && self.services.modules.acting_as(Role::Assistant) == Some(self.front);
+        if starts || moment || self.hand.is_some() {
+            return;
+        }
+        let here = Some(self.front).filter(|app| *app != Module::Settings && app.manifest().role != Some(Role::Assistant));
+        let was = &self.services.preferences;
+        let (app, home) = (here.or(was.app), away || here.is_none());
+        if (app, home) != (was.app, was.home) {
+            self.services.prefer(Preferences { app, home, ..*was });
         }
     }
 

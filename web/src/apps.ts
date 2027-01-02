@@ -49,10 +49,10 @@ export const radio = apps.find((a) => a.shows === "stations");
 
 /** Those there's a choice about, the way the page lists them. */
 export const groups = [
-  { id: "listen", name: "Listen" },
+  { id: "listen", name: "Music and audio" },
   { id: "time", name: "Time" },
-  { id: "around", name: "Around you" },
-  { id: "play", name: "Play" },
+  { id: "around", name: "Home and travel" },
+  { id: "play", name: "Games" },
 ].map((g) => ({ ...g, apps: optional.filter((a) => a.group === g.id) }));
 
 /** The app with the settings that `a` goes by, if a real knob gets it and there are any. */

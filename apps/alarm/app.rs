@@ -10,7 +10,7 @@ use crate::host::{Haptic, Preferences};
 use crate::services::Services;
 use crate::stage::{self, FAINT, ORANGE, QUIET, Roll, Row, Rows, live};
 use crate::text::{DAYS, Str};
-use crate::{WHITE, assets};
+use crate::{BLACK, WHITE, assets};
 
 const MINUTE: u32 = 60_000;
 /// How many minutes a detent is.
@@ -262,9 +262,23 @@ impl App for AppMain {
         out
     }
 
+    fn pictured(&self, _s: &Services) -> bool {
+        false
+    }
+
     fn live(&self, l: &mut List, s: &Services) {
-        // Asleep when nothing wakes it.
-        live::eyes(l, 192, 72, s.next_alarm().is_some(), rgb(0x7a2a10));
+        // The sun where it is then, or the moon over a night without one.
+        let rings = s.next_alarm().map(|ms| minute_in(ms, s));
+        let sky = heavens::Heavens::at(rings.unwrap_or(0));
+        live::light(l, sky.shine(), if rings.is_some() { 0.85 } else { 0.5 });
+        live::ring(l, 0.0, WHITE, WHITE);
+        sky.draw_body(l, BLACK);
+        let mut text = Str::<8>::from("Off");
+        if let Some(minute) = rings {
+            text = Str::new();
+            text.hours(minute);
+        }
+        live::says(l, text.as_str(), WHITE);
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {

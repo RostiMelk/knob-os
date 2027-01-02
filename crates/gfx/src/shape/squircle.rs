@@ -240,8 +240,8 @@ pub fn scaled(t: &mut Target, area: Rect, cx: i32, cy: i32, size: i32, image: &I
     let at = |x: i32| u0 + (x - area.x0) * step;
     // Lines `out` up with the target for the vector copy.
     let lead = area.x0 as usize & 7;
-    let across = kernels::Across::new(u0 - lead as i32 * step + ((PAD as i32) << 16), step, (lead + area.w() as usize).div_ceil(8));
-    let mut wider = Wider { image, w, u0, step, start: area.x0, lead, across, row: kernels::Line::new(), pairs: kernels::Pairs::new() };
+    let mut wider = Wider { image, w, u0, step, start: area.x0, lead, across: kernels::Across::new(), row: kernels::Line::new(), pairs: kernels::Pairs::new() };
+    wider.across.put(u0 - lead as i32 * step + ((PAD as i32) << 16), step, (lead + area.w() as usize).div_ceil(8));
     let mut out = kernels::Line::new();
     // Larger than it is, many rows come from the same two. Those are widened
     // once, and only the blend between them is done for every row.

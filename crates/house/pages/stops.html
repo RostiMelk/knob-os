@@ -1,9 +1,9 @@
 <title>Departures</title>
 <main>
-<div class="about"><img src="{icon}" alt=""><p>Buses, trams, trains and boats in Norway.</p></div>
+<div class="about"><img src="{icon}" alt=""><p>Add stops in Norway to see their departures.</p></div>
 <form method="post" action="/stops" {none}><ul class="rows">{stops}</ul></form>
 <form id="search" {full}><input type="search" aria-label="Add a stop" placeholder="Add a stop" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></form>
-<p class="note" {few}>That’s as many as the knob shows. Remove one to add another.</p>
+<p class="note" {few}>You’ve added the maximum number of stops. Remove one to add another.</p>
 <form method="post" action="/stops" id="choose"><input type="hidden" name="id"><input type="hidden" name="name"><ul class="rows" hidden></ul><p class="wrong" role="alert" hidden></p></form>
 </main>
 <script>
@@ -13,5 +13,5 @@ search('Add', async (text) => {
   const { features } = await (await fetch(url, { headers: { 'ET-Client-Name': 'knob-os' } })).json()
   const stops = features.map((f) => f.properties).filter((p) => p.id.startsWith('NSR:StopPlace:'))
   return stops.map((p) => ({ label: p.name, about: p.label.split(', ').filter((n) => n !== p.name).join(', '), sends: { id: p.id, name: p.name } }))
-}, 'No stop with that name.', 'Can’t look up stops. Is the phone online?')
+}, 'No stops found.', 'Couldn’t search. Check your internet connection.')
 </script>

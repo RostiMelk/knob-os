@@ -34,6 +34,8 @@ pub const DIGITS_84: Font = font!("digits_84");
 pub const ICONS_18: Font = font!("icons_18");
 pub const ICONS_26: Font = font!("icons_26");
 pub const ICONS_38: Font = font!("icons_38");
+/// What lights icons, and what makes pictures end in the dark.
+pub const LIGHTS: Font = font!("lights");
 pub const NUMERALS: Font = font!("numerals");
 pub const DEGREES: Font = font!("degrees");
 pub const HOURS: Font = font!("hours");
@@ -63,10 +65,12 @@ const SIZE: usize = (TILE * TILE) as usize;
 const APPS: usize = Module::ALL.len();
 const SOUNDS: usize = Sound::ALL.len();
 /// How many pixels all pictures have that this comes with.
-pub const PICTURES: usize = LOGOS + OURS.len() * SIZE;
+pub const PICTURES: usize = SMALLER + BADGES * SMALL_SIZE;
 /// Where the sand starts.
-const SAND: usize = (APPS + SOUNDS + 1) * SIZE;
+const SAND: usize = (APPS + SOUNDS + 3) * SIZE;
 const LOGOS: usize = SAND + sand::BYTES / 2;
+const SMALLER: usize = LOGOS + OURS.len() * SIZE;
+const SMALL_SIZE: usize = (BADGE * BADGE) as usize;
 
 /// Those pixels, for a knob to unpack: they take four times the room in its
 /// flash. They're little-endian, and `zlib` packed them.
@@ -150,6 +154,14 @@ pub fn sound_picture(sound: usize) -> Image {
 
 pub fn liked_songs() -> Image {
     picture(APPS + SOUNDS)
+}
+
+pub fn bulb(on: bool) -> Image {
+    picture(APPS + SOUNDS + 1 + on as usize).round()
+}
+
+pub fn badge(i: usize) -> Image {
+    Image::new(BADGE as u16, BADGE as u16, &pictures()[SMALLER + i * SMALL_SIZE..][..SMALL_SIZE]).round()
 }
 
 pub fn station_logo(i: usize) -> Image {

@@ -213,7 +213,7 @@ fn a_phone_hears_how_it_went() {
     let back = page.split_once("http://${state}").unwrap().1.split_once("?code=").unwrap().0;
     assert_eq!(ask(&desk, "GET", "/signed-in", "", ""), leads("/spotify"), "nobody has");
     assert_eq!(ask(&desk, "GET", back, "code=Ida", ""), leads("/signed-in"));
-    assert!(see(&desk, "/signed-in").contains("Signing you in"));
+    assert!(see(&desk, "/signed-in").contains("Signing in"));
     block_on(s.welcome("Ida")).unwrap();
     assert!(see(&desk, "/signed-in").contains("Hi, Ida"));
     let home = see(&desk, "/spotify");
@@ -367,7 +367,7 @@ fn a_pasted_link_goes_first() {
     send("nothing");
     assert!(complains(&page()) && !complains(&see(&desk, "/spotify")), "only whoever sent it hears about it");
     send(&link);
-    assert!(page().contains("Adding it"));
+    assert!(page().contains("Adding playlist"));
     assert_eq!(block_on(s.add(WEEKLY)).as_deref(), Some("Discover Weekly"));
     assert_eq!(titles(&block_on(s.lists()).unwrap())[0], "Discover Weekly (Made for Ida)");
     assert_eq!(block_on(s.add("spotify:playlist:unknown")), None);

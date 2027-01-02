@@ -13,7 +13,7 @@ fn what_they_like_outlives_a_restart() {
     let memory = Notes::default();
     assert_eq!(read(&memory, STATIONS), Preferences::DEFAULT);
     let alarms = [Some(Alarm { minute: 0, days: Days::ONCE, on: false }), Some(Alarm { minute: 1435, days: Days::WEEKENDS, on: true }), None, None];
-    let theirs = Preferences { light: 35, calm: true, updates: false, watch: Watch::Contour, rest: 300, app: Some(Module::Spotify), order: lineup("timer,radio"), station: 7, minutes: 12, alarms, best: 73 };
+    let theirs = Preferences { light: 35, calm: true, updates: false, watch: Watch::Contour, rest: 300, app: Some(Module::Spotify), home: false, order: lineup("timer,radio"), station: 7, minutes: 12, alarms, best: 73 };
     save(&memory, theirs, STATIONS);
     assert_eq!(read(&memory, STATIONS), theirs);
 }

@@ -17,11 +17,11 @@
 #move select{appearance:none;min-width:0;min-height:44px;padding:0 20px;border:0;border-radius:99px;background:var(--ground);color:var(--text);font:inherit;font-weight:600;text-align:center;cursor:pointer}
 </style>
 <main>
-<div {busy}><div class="about"><div class="busy"><img src="{icon}" alt=""></div><h2>One moment</h2><p>The knob is introducing itself to the gateway.</p></div></div>
-<div {done}><div class="about"><img src="{icon}" alt=""><p id="about">Choose some to say which room they’re in.</p></div>
+<div {busy}><div class="about"><div class="busy"><img src="{icon}" alt=""></div><h2>Connecting…</h2><p>This can take a few seconds.</p></div></div>
+<div {done}><div class="about"><img src="{icon}" alt=""><p id="about">Select lamps to move them to a room.</p></div>
 <div id="rooms"></div>
 <label id="move" hidden><span></span><select aria-label="Move to"></select></label></div>
-<div {asks}><div class="about"><img src="{icon}" alt=""><h2>Connect your lamps</h2><p>Turn your IKEA gateway over. The Security Code is on the sticker, under the QR code.</p></div>
+<div {asks}><div class="about"><img src="{icon}" alt=""><h2>Connect your lights</h2><p>Enter the Security Code from the sticker under your IKEA gateway. It’s below the QR code.</p></div>
 <form method="post" action="/lights">
 <label>Security Code<input name="code" placeholder="16 letters and numbers" required minlength="8" maxlength="40" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
 <p class="wrong" role="alert" {hidden}>{wrong}</p>
@@ -34,7 +34,7 @@ const lamps = {lamps}.map(([id, name, room]) => ({ id, name, room, chosen: false
 const make = (tag, props, ...inside) => { const it = Object.assign(document.createElement(tag), props); it.append(...inside); return it }
 const post = (how, body) => fetch('/lights?' + how, { method: 'POST', body }).then((a) => { if (!a.ok) throw a.status })
 const rooms = () => [...new Set(lamps.map((l) => l.room))].sort((a, b) => (a === 'Elsewhere') - (b === 'Elsewhere') || a.localeCompare(b))
-const wrong = () => { $('#about').textContent = 'That didn’t reach the knob. Is the phone on the same Wi-Fi?' }
+const wrong = () => { $('#about').textContent = 'Couldn’t reach the knob. Check that your phone is on the same Wi-Fi.' }
 
 const bar = () => {
   const n = lamps.filter((l) => l.chosen).length
@@ -62,12 +62,12 @@ const show = () => {
   bar()
 }
 $('#move select').onchange = async ({ target }) => {
-  const room = (target.value === '+' ? prompt('What’s the room called?') ?? '' : target.value).trim().slice(0, 24)
+  const room = (target.value === '+' ? prompt('Room name') ?? '' : target.value).trim().slice(0, 24)
   target.value = ''
   if (!room) return
   for (const lamp of lamps) if (lamp.chosen) Object.assign(lamp, { room, chosen: false })
   show()
-  await post('rooms', new URLSearchParams(lamps.map((l) => [l.id, l.room]))).then(() => { $('#about').textContent = 'The knob has them in these rooms now.' }, wrong)
+  await post('rooms', new URLSearchParams(lamps.map((l) => [l.id, l.room]))).then(() => { $('#about').textContent = 'Rooms saved.' }, wrong)
 }
 if (lamps.length) show()
 </script>

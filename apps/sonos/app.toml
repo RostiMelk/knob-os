@@ -1,6 +1,6 @@
 name = "Sonos"
 tagline = "Speakers"
-about = "Plays the other apps on your speakers."
+about = "Play music and alarms on your Sonos speakers."
 color = "#8f9db6"
 group = "listen"
 screen = false

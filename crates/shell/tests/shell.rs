@@ -53,13 +53,17 @@ impl Hand {
     }
 
     /// Where it says that, or panics.
-    fn find(&mut self, words: &str) -> (i32, i32) {
+    fn shows(&mut self, words: &str) -> Option<(i32, i32)> {
         let mut l = Box::new(List::new());
         self.shell.draw(&mut l);
         let hash = hash(words);
         let there = |c: &&Cmd| matches!(c.shape, Shape::Text { words, .. } if words.hash == hash);
-        let b = l.cmds().iter().find(there).unwrap_or_else(|| panic!("{words:?} isn't on the screen")).bounds;
-        ((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)
+        let b = l.cmds().iter().find(there)?.bounds;
+        Some(((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2))
+    }
+
+    fn find(&mut self, words: &str) -> (i32, i32) {
+        self.shows(words).unwrap_or_else(|| panic!("{words:?} isn't on the screen"))
     }
 
     fn tap_on(&mut self, words: &str) {
@@ -1052,6 +1056,18 @@ fn turning_goes_through_the_hours_while_the_weather_shows() {
 }
 
 #[test]
+fn the_clock_and_the_weather_take_turns_unless_it_is_for_a_picture() {
+    for (picture, next) in [(false, true), (true, false)] {
+        let mut h = left_alone();
+        if picture {
+            h.shell.stay();
+        }
+        h.wait(22_000);
+        assert_eq!(h.shows("Sunny").is_some(), next);
+    }
+}
+
+#[test]
 fn the_weather_keeps_still_unless_something_falls() {
     for (sky, rain, calm, moves) in [(Sky::Clear, 0, false, false), (Sky::Rain, 30, false, true), (Sky::Rain, 30, true, false), (Sky::Snow, 9, false, true)] {
         let mut h = left_alone();
@@ -2002,6 +2018,67 @@ fn it_waits_for_speakers_only_as_long_as_they_would_take() {
 }
 
 #[test]
+fn after_a_restart_they_are_back_where_they_were() {
+    let again = |leave: fn(&mut Hand)| {
+        let ids = "radio,sonos,spotify,lights,assistant";
+        let mut h = Hand::new(ids);
+        h.shell.event(Event::Time(LUNCH));
+        h.shell.open(Module::Lights);
+        h.wait(300);
+        leave(&mut h);
+        h.wait(600);
+        let kept = h.shell.services.preferences;
+        // By itself, or with nobody there.
+        [false, true].map(|alone| {
+            let mut h = Hand { shell: Box::new(Shell::new(Modules::from_ids(ids))), now: 0 };
+            if alone { h.shell.event(Event::Alone { updated: false }) } else { h.shell.boot() }
+            for news in [Event::Preferences(kept), ONLINE, Event::Time(LUNCH), Event::Home(Some(0)), Event::State(State::Stopped)] {
+                h.shell.event(news);
+            }
+            h.wait(3500);
+            if alone {
+                h.tap();
+                h.wait(500);
+            }
+            (h.shell.view(), h.shell.front())
+        })
+    };
+    let (app, home) = ([(View::App, Module::Lights); 2], [(View::Launcher, Module::Lights); 2]);
+    assert_eq!(again(|_| {}), app);
+    assert_eq!(again(|h| h.all_apps()), home);
+    assert_eq!(again(|h| h.hold()), app, "with the assistant over it");
+    assert_eq!(again(|h| h.wait(300_000)), app, "at rest");
+    assert_eq!(again(|h| { h.all_apps(); h.wait(300_000) }), home, "at rest, from all apps");
+    assert_eq!(again(|h| h.shell.open(Module::Settings)), home);
+}
+
+#[test]
+fn a_first_start_shows_all_apps() {
+    let mut h = starting();
+    h.shell.event(Event::Preferences(Preferences { app: Some(Module::Spotify), ..Preferences::DEFAULT }));
+    for news in [ONLINE, Event::Time(LUNCH), Event::Home(Some(0)), Event::State(State::Stopped)] {
+        h.shell.event(news);
+    }
+    h.wait(3500);
+    assert_eq!((h.shell.view(), h.shell.front()), (View::Launcher, Module::Spotify));
+    h.tap();
+    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Spotify));
+
+    // The speakers took longer than it waits.
+    for last in [Module::Radio, Module::Spotify] {
+        let mut h = starting();
+        h.shell.event(Event::Preferences(Preferences { app: Some(last), ..Preferences::DEFAULT }));
+        h.shell.event(ONLINE);
+        h.shell.event(Event::Time(LUNCH));
+        h.wait(6000);
+        assert_eq!(h.shell.view(), View::Launcher);
+        h.shell.event(ON_AIR);
+        h.wait(1000);
+        assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio), "{last:?}");
+    }
+}
+
+#[test]
 fn without_a_network_it_says_so_and_goes_on() {
     let mut h = starting();
     h.wait(6500);
@@ -2024,7 +2101,7 @@ fn without_a_network_it_says_so_and_goes_on() {
 }
 
 #[test]
-fn whoever_wont_wait_gets_the_app_and_nothing_else() {
+fn whoever_wont_wait_goes_on_without_doing_anything_else() {
     for tap in [true, false] {
         let mut h = starting();
         h.wait(1000);
@@ -2032,7 +2109,7 @@ fn whoever_wont_wait_gets_the_app_and_nothing_else() {
         if tap { h.tap() } else { h.shell.input(Input::Turn(1)) }
         h.wait(600);
         assert!(!blooms(&mut h));
-        assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::App, Module::Radio, vec![]));
+        assert_eq!((h.shell.view(), h.shell.front(), h.actions()), (View::Launcher, Module::Radio, vec![]));
         assert_eq!(h.shell.services.preferences.station, 0);
     }
 }
@@ -2067,10 +2144,10 @@ fn after_an_update_it_stays_dark_until_the_clock_is_up_and_says_so_once() {
     h.tap();
     h.tap_on("Done");
     h.wait(300);
-    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio));
+    assert_eq!(h.shell.view(), View::Launcher);
     h.wait(70_000);
     h.tap();
-    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio), "they know");
+    assert_eq!(h.shell.view(), View::Launcher, "they know");
 
     // Nobody can aim at what's dark.
     let mut h = back(true);
@@ -2082,7 +2159,60 @@ fn after_an_update_it_stays_dark_until_the_clock_is_up_and_says_so_once() {
     h.shell.event(Event::Time(LUNCH));
     h.wait(3000);
     h.tap();
-    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Radio), "it's still the old one");
+    assert_eq!((h.shell.view(), h.shell.front()), (View::Launcher, Module::Radio), "it's still the old one");
+}
+
+#[test]
+fn an_update_takes_some_battery_or_a_cable() {
+    let mut h = Hand::new("radio");
+    h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
+    h.shell.event(Event::Power(Power::Battery(29)));
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.tap_on("Update");
+    h.find("Charge the knob first");
+    h.actions();
+    h.tap_at(232, 246);
+    assert_eq!(h.actions(), []);
+    h.find("Settings");
+    h.tap_on("Update");
+    for power in [Power::Cable, Power::Battery(30), Power::Unknown] {
+        h.shell.event(Event::Power(power));
+        h.find("Update");
+    }
+    h.tap_on("Update");
+    assert_eq!(h.actions(), [Action::Update]);
+}
+
+#[test]
+fn settings_look_for_an_update_right_away() {
+    let mut h = Hand::new("radio,sonos");
+    let software = |h: &mut Hand| {
+        h.shell.input(Input::Turn(7));
+        h.wait(500);
+    };
+    h.shell.event(Event::Wifi { name: "Home", bars: 3 });
+    h.shell.open(Module::Settings);
+    h.wait(500);
+    software(&mut h);
+    h.find("Looking for updates");
+    h.shell.event(Event::Latest { version: shell::VERSION, notes: &[] });
+    h.shell.event(Event::Looked(true));
+    h.find(&format!("{} is the latest", shell::VERSION));
+    h.shell.event(Event::Looked(false));
+    h.find(shell::VERSION);
+
+    // One that turns up is there to see, unless they've gone on already.
+    for (turn, seen) in [(0, true), (1, false)] {
+        let mut h = Hand::new("radio,sonos");
+        h.shell.event(Event::Wifi { name: "Home", bars: 3 });
+        h.shell.open(Module::Settings);
+        h.wait(300);
+        h.shell.input(Input::Turn(turn));
+        h.shell.event(Event::Latest { version: "9.9.9", notes: &[] });
+        h.wait(800);
+        assert_eq!(h.shows("9.9.9 is ready").is_some(), seen);
+    }
 }
 
 #[test]
@@ -3037,6 +3167,7 @@ fn a_photo_from_a_phone_becomes_the_clock() {
     h.shell.input(Input::Turn(-1));
     h.wait(800);
     h.find("Tap to add yours");
+    preferred(&mut h);
     h.tap_at(180, 134);
     assert_eq!(preferred(&mut h), None, "there's nothing to show yet");
     // Long enough to look for one.
@@ -3395,4 +3526,87 @@ fn the_knob_has_to_know_which_office_it_is_in() {
 fn only_who_asks_for_it_gets_the_coffee() {
     assert!(Modules::ALL.has(Module::Coffee));
     assert!(!Modules::LISTED.has(Module::Coffee) && !Modules::FINISHED.has(Module::Coffee));
+}
+
+#[test]
+fn what_plays_goes_on_between_two_looks_at_it() {
+    let mut h = Hand::new("spotify");
+    let part = |h: &Hand| h.shell.services.playback.part(h.now).map(|p| (p * 100.0).round());
+    let song = |title| Event::Track { source: Source::Spotify, title, by: "Someone", art: None, state: State::Playing };
+    h.shell.event(song("One"));
+    h.wait(100);
+    assert_eq!(part(&h), None, "nobody has said yet");
+    h.shell.event(Event::Along { at: 50, of: 100 });
+    h.wait(10_000);
+    assert_eq!(part(&h), Some(60.0));
+    h.shell.event(Event::State(State::Paused));
+    h.wait(20_000);
+    assert_eq!(part(&h), Some(60.0));
+    h.shell.event(Event::State(State::Playing));
+    h.wait(10_000);
+    assert_eq!(part(&h), Some(70.0));
+    h.shell.event(song("Two"));
+    assert_eq!(part(&h), None);
+}
+
+#[test]
+fn icons_that_show_something_keep_it_fresh_while_they_can_be_seen() {
+    let mut h = Hand::new("radio,lights,departures");
+    h.shell.event(Event::Stops(&["Home"]));
+    h.wait(40_000);
+    assert!(h.actions().iter().all(|a| !matches!(a, Action::Lamps | Action::Leaving(_))));
+    h.all_apps();
+    let first = h.actions();
+    assert!(first.contains(&Action::Lamps) && first.contains(&Action::Leaving(0)), "{first:?}");
+    h.wait(35_000);
+    let later = h.actions();
+    assert!(later.contains(&Action::Lamps) && later.contains(&Action::Leaving(0)), "{later:?}");
+}
+
+#[test]
+fn an_icon_shows_what_plays_with_a_badge_and_is_the_apps_own_after() {
+    struct Nobody;
+    impl shell::knob::Host for Nobody {
+        fn tick(&mut self, _: &mut Shell, _: u32) -> bool {
+            false
+        }
+    }
+    let mut knob = Box::new(shell::knob::Knob::new(Nobody));
+    let mut now = 0;
+    let mut wait = |knob: &mut shell::knob::Knob<Nobody>, ms: u32| {
+        for _ in 0..ms / 16 {
+            now += 16;
+            knob.frame(now);
+        }
+    };
+    // Whether the one in the middle is the app's own, and whether it has a badge.
+    let look = |knob: &mut shell::knob::Knob<Nobody>| {
+        let mut l = Box::new(List::new());
+        knob.shell.draw(&mut l);
+        let pictures: Vec<Image> = l
+            .cmds()
+            .iter()
+            .filter_map(|c| match c.shape {
+                Shape::Scaled { cx, image, .. } if (cx - 180 * 16).abs() < 60 * 16 => Some(image),
+                Shape::Picture { x, image, .. } if (100..260).contains(&x) => Some(image),
+                _ => None,
+            })
+            .collect();
+        (pictures[0].px.as_ptr() == Module::Radio.icon().px.as_ptr(), pictures.len() > 1)
+    };
+    knob.shell.input(Input::Down { x: 180, y: 300 });
+    for y in (120..300).rev().step_by(10) {
+        wait(&mut knob, 16);
+        knob.shell.input(Input::Move { x: 180, y });
+    }
+    knob.shell.input(Input::Up);
+    wait(&mut knob, 2000);
+    assert_eq!(knob.shell.view(), View::Launcher);
+    assert_eq!(look(&mut knob), (true, false));
+    knob.shell.event(Event::Track { source: Source::Station(0), title: "News", by: "", art: None, state: State::Playing });
+    wait(&mut knob, 2000);
+    assert_eq!(look(&mut knob), (false, true));
+    knob.shell.event(Event::State(State::Stopped));
+    wait(&mut knob, 2000);
+    assert_eq!(look(&mut knob), (true, false));
 }

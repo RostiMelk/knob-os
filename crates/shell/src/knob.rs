@@ -67,9 +67,11 @@ impl<H: Host> Knob<H> {
         self.busy = self.host.tick(&mut self.shell, now);
         self.shell.glass = self.engine.glass_ready();
         self.busy |= self.shell.tick(now);
-        self.shell.draw(self.engine.begin());
         self.first = (self.first + self.tiles) & 1;
-        self.tiles = self.engine.plan(&mut self.buffers[self.first & 1].0).len();
+        let scratch = &mut self.buffers[self.first & 1].0;
+        self.shell.draw(self.engine.begin());
+        self.tiles = self.engine.plan(scratch).len();
+        self.busy |= self.shell.paint_icon(&mut self.engine, scratch, self.busy);
         self.busy |= self.engine.unfinished();
         self.tiles
     }

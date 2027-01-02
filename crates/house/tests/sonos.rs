@@ -112,6 +112,21 @@ fn a_song_is_told_with_its_names() {
 }
 
 #[test]
+fn a_song_is_told_with_how_far_it_is_and_a_station_is_not() {
+    let (home, notes) = (Household::usual(), in_kitchen());
+    let along = |news: &[News]| news.iter().rev().find_map(|n| if let News::Plain(Event::Along { at, of }) = n { Some((*at, *of)) } else { None });
+    {
+        let k = &mut home.speakers.borrow_mut()[0];
+        (k.player, k.uri, k.about, k.at) = ("PLAYING", SPOTIFY.into(), song("Salt & Pepper", "Åse"), (61, 200));
+    }
+    let mut t = Try::new(&home, &notes);
+    assert_eq!(along(&t.wait(0)), Some((61, 200)));
+    t.perform(Order::PlayStation(2));
+    t.wait(1_000);
+    assert_eq!(along(&t.wait(5_000)), None);
+}
+
+#[test]
 fn a_player_paused_on_nothing_has_stopped() {
     let (home, notes) = (Household::usual(), in_kitchen());
     {

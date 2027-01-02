@@ -1,6 +1,6 @@
 name = "Departures"
 tagline = "Next one out"
-about = "Your next bus, tram or train in Norway."
+about = "See when the next bus, tram or train leaves. Works in Norway."
 color = "#2b93ff"
 group = "around"
 order = 50

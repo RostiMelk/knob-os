@@ -5,7 +5,7 @@ use crate::app::{App, Stays};
 use crate::faces::{self, Hours};
 use crate::ground::Ground;
 use crate::host::{Action, Event, Haptic, Order, Power, Preferences, Setback, Watch};
-use crate::services::{Place, Services};
+use crate::services::{Place, Search, Services};
 use crate::stage::{self, Button, Carousel, Row, Rows};
 use crate::text::{Str, wrap};
 use crate::{VERSION, WHITE, assets};
@@ -44,6 +44,10 @@ fn items(s: &Services) -> impl Iterator<Item = Item> {
     [Phone, Wifi, Battery, Light, Clock, Place, Rest, Software, Updates, Speaker, Group, Motion].into_iter().filter(there)
 }
 
+fn software(s: &Services) -> usize {
+    items(s).position(|i| i == Item::Software).unwrap_or(0)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     List,
@@ -76,6 +80,8 @@ pub struct AppMain {
     notes: Rows,
     /// Where they came from to read those.
     before: Page,
+    /// They came in with no newer version known, and may still hear of one.
+    awaits: bool,
     /// How much of the ring is there when it says that it's done.
     done: Spring,
     /// The clocks to choose from. They go round.
@@ -130,6 +136,7 @@ impl AppMain {
             rooms: Rows::new(122, 3),
             notes: NOTES,
             before: Page::List,
+            awaits: false,
             done: Spring::new(0.0, 7.0),
             clocks: Carousel::new(),
             hours: Hours::new(),
@@ -166,7 +173,18 @@ impl AppMain {
                 out.push(unit);
                 (assets::NIGHT, "Idle after", out)
             }
-            Item::Software if s.system.update.is_empty() => (assets::DOWNLOAD, "Software", Str::from(VERSION)),
+            Item::Software if s.system.update.is_empty() => {
+                let about = match s.system.search {
+                    Search::On => Str::from("Looking for updates"),
+                    Search::Done => {
+                        let mut out = Str::from(VERSION);
+                        out.push(" is the latest");
+                        out
+                    }
+                    Search::Unsure => Str::from(VERSION),
+                };
+                (assets::DOWNLOAD, "Software", about)
+            }
             Item::Software => {
                 let update = || {
                     let mut out = Str::from(s.system.update.as_str());
@@ -247,6 +265,13 @@ impl App for AppMain {
     fn event(&mut self, e: &Event, s: &mut Services) {
         match *e {
             Event::Place(_) if self.page == Page::Town => self.page = Page::List,
+            Event::Latest { .. } if self.awaits && !s.system.update.is_empty() => {
+                self.awaits = false;
+                // Not away from something they've gone to already.
+                if self.page == Page::List && self.rows.at() == 0 {
+                    self.rows.glide(software(s));
+                }
+            }
             Event::Alone { updated: true } => self.tell(),
             Event::Trial(_) => self.page = Page::Scan,
             Event::NotUpdated(_) if self.page == Page::Update => self.page = Page::Offer,
@@ -262,6 +287,9 @@ impl App for AppMain {
     fn enter(&mut self, _asked: bool, s: &mut Services) {
         s.trial = None;
         s.act(Action::Newest);
+        // Without a network nobody will say how that went.
+        s.system.search = if s.system.bars > 0 { Search::On } else { Search::Unsure };
+        self.awaits = s.system.update.is_empty() && s.system.search == Search::On;
         self.updates.jump(s.preferences.updates as i32 as f32);
         self.calm.jump(s.preferences.calm as i32 as f32);
         self.page = if s.system.progress.is_some() { Page::Update } else { Page::List };
@@ -270,7 +298,7 @@ impl App for AppMain {
         }
         // What they most likely came for.
         if !s.system.update.is_empty() {
-            self.rows.jump(items(s).position(|i| i == Item::Software).unwrap_or(0));
+            self.rows.jump(software(s));
         }
     }
 
@@ -336,6 +364,11 @@ impl App for AppMain {
             Page::Scan => {
                 s.trial = None;
                 self.page = Page::Clock;
+            }
+            Page::Offer if !s.system.power.is_enough() => {
+                if stage::on_button(x, y, &[stage::MIDDLE]).is_some() {
+                    self.page = Page::List;
+                }
             }
             Page::Offer => match stage::on_button(x, y, &[stage::RIGHT, stage::LEFT, WHAT]) {
                 Some(WHAT) if says_what(s) => self.read(),
@@ -483,6 +516,12 @@ impl App for AppMain {
                 stage::icon(l, W / 2, 84, assets::ICONS_38, assets::DOWNLOAD, WHITE, 32);
                 let mut title = Str::<32>::from("Version ");
                 title.push(s.system.update.as_str());
+                if !s.system.power.is_enough() {
+                    let mut needs = Str::<32>::from("An update needs ");
+                    needs.push(Str::<8>::percent(Power::ENOUGH).as_str());
+                    stage::note(l, 132, title.as_str(), ["Charge the knob first", needs.as_str()]);
+                    return stage::MIDDLE.draw(l, s, "", "OK", None);
+                }
                 if says_what(s) {
                     stage::line(l, 132, assets::TITLE_28, title.as_str(), WHITE, 32);
                     WHAT.draw(l, s, "", "What\u{2019}s new", None);

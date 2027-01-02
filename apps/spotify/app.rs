@@ -4,10 +4,11 @@ use crate::WHITE;
 use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_26};
+use crate::color::Tint;
 use crate::ground::Ground;
 use crate::host::{Account, Action, Event, Haptic, MAX_LISTS, MAX_PEOPLE, Order, Source, State};
 use crate::services::{Place, Services};
-use crate::stage::{self, Carousel, FAR, Looking, NEAR, Person, Row, Rows, SMALL, Tile, Waits};
+use crate::stage::{self, Carousel, FAR, Looking, NEAR, Person, Row, Rows, SMALL, Tile, Waits, live};
 use crate::text::Str;
 
 /// How long the next song can take. After that it probably isn't coming.
@@ -490,6 +491,23 @@ impl App for AppMain {
         if !core::mem::take(&mut self.adding) {
             self.page = if let Page::Person(_) = self.page { Page::People } else { Page::Music };
         }
+    }
+
+    fn pictured(&self, s: &Services) -> bool {
+        !AppMain::has_song(s)
+    }
+
+    fn badge(&self) -> Option<usize> {
+        Some(assets::SPOTIFY_BADGE)
+    }
+
+    fn live(&self, l: &mut List, s: &Services) {
+        live::along(l, s, self.tint(s).unwrap_or(Module::Spotify.tint()));
+    }
+
+    /// Around what plays, or is paused.
+    fn tint(&self, s: &Services) -> Option<Tint> {
+        Some(s.playback.tint).filter(|tint| AppMain::has_song(s) && *tint != Tint::PLAIN)
     }
 
     fn status(&self, s: &Services) -> Str<48> {

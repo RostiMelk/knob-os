@@ -1,6 +1,6 @@
 name = "Spotify"
 tagline = "Your music"
-about = "Everyone’s playlists on one knob."
+about = "Play your playlists. Everyone at home can add their account."
 color = "#1ed760"
 group = "listen"
 order = 30
@@ -12,14 +12,14 @@ permissions = ["network"]
 key = "client_id"
 label = "Client ID"
 kind = "text"
-help = "Spotify only lets in people that an app’s owner has invited, so your knob needs an app of your own there. It’s free, takes a few minutes and needs Spotify Premium."
+help = "Spotify limits who can use an app, so you need to create one for your home. It’s free and takes a few minutes, but you need Spotify Premium."
 example = "4f1c0b7a92de4c35a8e6d1037b5f29ce"
 length = 32
 steps = [
   "Create an app at https://developer.spotify.com/dashboard with any name and description",
   "Add this redirect URI, then save: `https://rostimelk.github.io/knob-os/callback/`",
-  "Under User Management, invite the others at home. Five people at most",
-  "Copy its Client ID and paste it here",
+  "Under User Management, add everyone at home who’ll use it, up to five people",
+  "Copy the Client ID and paste it here",
 ]
 optional = true
 

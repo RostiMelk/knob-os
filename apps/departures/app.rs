@@ -131,9 +131,9 @@ impl AppMain {
     }
 
     /// The next of all of them, and how long until then.
-    fn soonest(&self, s: &Services) -> Option<(u32, u32)> {
+    fn soonest(&self, s: &Services) -> Option<(&Line, u32, u32)> {
         let now = s.time().filter(|_| self.asked.is_some_and(|t| s.now().wrapping_sub(t) < OLD_MS))?;
-        self.lines(s).filter_map(|l| l.next(now).next()).min_by_key(|(_, left)| *left)
+        self.lines(s).filter_map(|l| l.next(now).next().map(|(at, left)| (l, at, left))).min_by_key(|(.., left)| *left)
     }
 
     /// Unless it did in the last `every` ms.
@@ -265,14 +265,29 @@ impl App for AppMain {
 
     fn glance(&mut self, s: &mut Services) {
         self.ask(GLANCED_MS, s);
-        s.leaves = self.soonest(s).map(|(at, left)| (left / MINUTE, (at / MINUTE) as u16));
+        s.leaves = self.soonest(s).map(|(_, at, left)| (left / MINUTE, (at / MINUTE) as u16));
+    }
+
+    fn on_icon(&mut self, s: &mut Services) {
+        self.ask(FRESH_MS, s);
+    }
+
+    fn pictured(&self, _s: &Services) -> bool {
+        false
     }
 
     fn live(&self, l: &mut List, s: &Services) {
-        // On its sign, where it looks out while nobody knows.
-        match self.soonest(s).map(|(_, left)| left / MINUTE).filter(|minutes| *minutes < 60) {
-            Some(minutes) => live::number(l, minutes, 140, 1.3, live::YELLOW),
-            None => live::eyes(l, 139, 58, true, live::YELLOW),
+        let soonest = self.soonest(s).filter(|(_, _, left)| *left < 60 * MINUTE);
+        live::light(l, 0x1c62d8, if soonest.is_some() { 0.95 } else { 0.5 });
+        way::draw_small(l, soonest.map(|(_, _, left)| left), soonest.map_or(WHITE, |(line, ..)| line.color));
+        match soonest.map(|(_, _, left)| left / MINUTE) {
+            Some(0) => live::says(l, "Now", WHITE),
+            Some(minutes) => {
+                let mut text = Str::<8>::new();
+                text.number(minutes);
+                live::says(l, text.as_str(), WHITE);
+            }
+            None => live::symbol(l, assets::TRAM, WHITE),
         }
     }
 

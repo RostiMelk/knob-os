@@ -59,7 +59,7 @@ export function Settings({ app, answers, save, close, install }: Props) {
                   <TextInput
                     label={setting.label}
                     type={setting.kind === "secret" ? "password" : "text"}
-                    placeholder={setting.example && `Like ${setting.example}`}
+                    placeholder={setting.example && `Example: ${setting.example}`}
                     statusVariant="detached"
                     size="lg"
                     autoComplete="off"
@@ -79,7 +79,7 @@ export function Settings({ app, answers, save, close, install }: Props) {
           <LayoutFooter>
             <HStack gap={2} justify="end">
               {install && app.settings.every((s) => s.optional) ? (
-                <Button label="Later, on my phone" size="lg" variant="ghost" onClick={later} />
+                <Button label="Do this later" size="lg" variant="ghost" onClick={later} />
               ) : (
                 <Button label="Cancel" size="lg" variant="ghost" onClick={close} />
               )}
@@ -93,8 +93,8 @@ export function Settings({ app, answers, save, close, install }: Props) {
 }
 
 function problem({ label, length, optional }: Setting, answer = "", needed: boolean): string | undefined {
-  if (!answer) return optional && !needed ? undefined : `It needs a ${label}.`;
-  if (length && answer.length !== length) return `A ${label} has ${length} characters. This one has ${answer.length}.`;
+  if (!answer) return optional && !needed ? undefined : `Enter your ${label}.`;
+  if (length && answer.length !== length) return `The ${label} should be ${length} characters. This one is ${answer.length}.`;
 }
 
 /** A web address becomes a link, and `this` something to copy. */

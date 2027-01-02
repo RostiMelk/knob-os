@@ -28,6 +28,7 @@ mod faces;
 mod ground;
 mod hand;
 mod host;
+mod icons;
 mod idle;
 pub mod knob;
 mod launcher;
@@ -129,6 +130,7 @@ enum From {
 pub struct Shell {
     pub services: Services,
     apps: Apps,
+    icons: icons::Icons,
     front: Module,
     /// Where the assistant goes back to.
     before: Option<Module>,
@@ -180,6 +182,7 @@ impl Shell {
         Shell {
             services: Services::new(modules),
             apps: Apps::new(),
+            icons: icons::Icons::new(),
             front: modules.first(),
             before: None,
             rise: Spring::new(1.0, 36.0),
@@ -239,6 +242,11 @@ impl Shell {
     /// It has just been switched on, and waits for the rest to come in.
     pub fn boot(&mut self) {
         self.boot.start();
+    }
+
+    /// For a picture of it: whichever of the clock and the weather shows, stays.
+    pub fn stay(&mut self) {
+        self.idle.stay();
     }
 
     pub fn set_modules(&mut self, modules: Modules) {
@@ -307,9 +315,6 @@ impl Shell {
         self.front = to;
         let app = self.apps.get(to);
         if why == Why::Back { app.resume() } else { app.enter(asked, &mut self.services) }
-        if asked && to.manifest().shows.is_some() {
-            self.services.prefer(Preferences { app: Some(to), ..self.services.preferences });
-        }
         true
     }
 
@@ -332,9 +337,6 @@ impl Shell {
         self.boot.event(&e);
         let now = self.playing();
         self.called = now.is_some() && (self.called || now != before);
-        if now.is_some() {
-            self.services.prefer(Preferences { app: now, ..self.services.preferences });
-        }
         let was_on = self.setup.is_on();
         match e {
             Event::Alone { .. } => self.stay_dark(),
@@ -342,7 +344,12 @@ impl Shell {
             Event::Welcome(own) => self.setup.welcome(own),
             Event::Setup(progress) => self.setup.progress(progress),
             Event::Wifi { bars: 1.., .. } => self.setup.online(),
-            Event::Preferences(Preferences { app: Some(app), .. }) if !self.met => self.go(app, Why::Fits),
+            Event::Preferences(Preferences { app, home, .. }) if !self.met => {
+                if let Some(app) = app {
+                    self.go(app, Why::Fits);
+                }
+                self.home = home && self.dark;
+            }
             _ => {}
         }
         if self.setup.is_on() && !was_on {
@@ -443,6 +450,11 @@ impl Shell {
         if self.shows_music() { self.services.playback.tint } else { self.front.tint() }
     }
 
+    /// They were there before the restart, and nothing's on.
+    fn starts_at_home(&self) -> bool {
+        self.services.preferences.home && self.playing().is_none() && !self.setup.is_on()
+    }
+
     /// What's behind everything now. It belongs to what they look at: music has
     /// the color of its cover, but only where it's shown.
     fn settle(&mut self, by: Step) -> bool {
@@ -453,7 +465,7 @@ impl Shell {
             if tint.vivid() < 0.25 { Ground::Plain(rgb(tint.dark)) } else { Ground::Lit(tint.ground(FAINT)) }
         };
         let music = self.shows_music();
-        if self.boot.is_on() {
+        if self.boot.is_on() || self.boot.is_visible() && self.starts_at_home() {
             self.backdrop.jump(Ground::Plain(BLACK));
             return true;
         }
@@ -507,9 +519,11 @@ impl Shell {
             busy = true;
             self.used_at = now;
             self.boot.tick(by);
-            // The app is next.
             self.rise.jump(0.0);
             self.rise.to = 1.0;
+            if !self.boot.is_visible() && self.starts_at_home() {
+                self.launcher.land(self.front, &self.services);
+            }
         }
         let left = self.left();
         busy |= self.press.step(by);
@@ -520,6 +534,11 @@ impl Shell {
         busy |= self.apps.get(self.front).tick(by, &mut self.services) | settling;
         busy |= self.hand.is_none() && self.travel();
         busy |= self.launcher.tick(by, &mut self.services);
+        if self.launcher.is_open() {
+            for app in self.services.modules.shown().iter() {
+                self.apps.get(app).on_icon(&mut self.services);
+            }
+        }
         busy |= self.sheet.tick(by, self.glass, &mut self.services);
         busy |= self.timer.tick(by, self.glass);
         if (self.timer.drawer.is_visible() || self.idle.face() == idle::Face::Timer) && let Some(timer) = self.timer() {
@@ -546,6 +565,7 @@ impl Shell {
             busy = true;
         }
         self.may_update();
+        self.remember();
         busy | self.services.is_loud() | self.hand.is_some()
     }
 }

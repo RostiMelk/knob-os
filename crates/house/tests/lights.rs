@@ -216,7 +216,7 @@ fn a_phone_types_the_code() {
     let door = Door::new();
     let ask = |method, body: &str| door.answer(&Request { method, path: PAGE, query: "", body, bytes: body.as_bytes(), from: 0 });
     let shown = || match ask("GET", "") {
-        Reply::Page(text) => ["One moment", "Choose some", "Connect your lamps", "Capital letters"].map(|t| {
+        Reply::Page(text) => ["Connecting…", "Select lamps", "Connect your lights", "capital letters"].map(|t| {
             let at = text.find(t).unwrap_or(0);
             // Neither the part of the page it's in, nor itself.
             let part = text[..at].rsplit("\n<div ").next().unwrap();

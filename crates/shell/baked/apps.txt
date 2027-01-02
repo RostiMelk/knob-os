@@ -1,7 +1,7 @@
 # radio
 name = "Radio"
 tagline = "Live stations"
-about = "Your stations, one turn apart."
+about = "Listen to live radio. Turn to change the station."
 color = "#ff4a3d"
 group = "listen"
 order = 10
@@ -17,7 +17,7 @@ parameters = { station = "Name of the station" }
 # sonos
 name = "Sonos"
 tagline = "Speakers"
-about = "Plays the other apps on your speakers."
+about = "Play music and alarms on your Sonos speakers."
 color = "#8f9db6"
 group = "listen"
 screen = false
@@ -46,7 +46,7 @@ about = "Go on with what is paused"
 # spotify
 name = "Spotify"
 tagline = "Your music"
-about = "Everyone’s playlists on one knob."
+about = "Play your playlists. Everyone at home can add their account."
 color = "#1ed760"
 group = "listen"
 order = 30
@@ -58,14 +58,14 @@ permissions = ["network"]
 key = "client_id"
 label = "Client ID"
 kind = "text"
-help = "Spotify only lets in people that an app’s owner has invited, so your knob needs an app of your own there. It’s free, takes a few minutes and needs Spotify Premium."
+help = "Spotify limits who can use an app, so you need to create one for your home. It’s free and takes a few minutes, but you need Spotify Premium."
 example = "4f1c0b7a92de4c35a8e6d1037b5f29ce"
 length = 32
 steps = [
   "Create an app at https://developer.spotify.com/dashboard with any name and description",
   "Add this redirect URI, then save: `https://rostimelk.github.io/knob-os/callback/`",
-  "Under User Management, invite the others at home. Five people at most",
-  "Copy its Client ID and paste it here",
+  "Under User Management, add everyone at home who’ll use it, up to five people",
+  "Copy the Client ID and paste it here",
 ]
 optional = true
 
@@ -82,7 +82,7 @@ parameters = { way = "next or previous" }
 # podcasts
 name = "Podcasts"
 tagline = "What’s new"
-about = "What’s new in your podcasts on Spotify."
+about = "Play new episodes of the podcasts you follow on Spotify."
 color = "#14cdb6"
 group = "listen"
 order = 32
@@ -99,7 +99,7 @@ parameters = { name = "Name of the podcast" }
 # ambiance
 name = "Ambiance"
 tagline = "Rain and waves"
-about = "Rain, waves or a fire, in any room."
+about = "Play background sounds like rain, waves or a fire."
 color = "#6b55ff"
 group = "listen"
 order = 34
@@ -114,7 +114,7 @@ parameters = { sound = "Name of the sound", minutes = "How long. 60 unless they 
 # timer
 name = "Timer"
 tagline = "Turn to set"
-about = "Rings over whatever app is open."
+about = "Swipe down in any app to set a timer."
 color = "#ff9416"
 group = "time"
 order = 40
@@ -132,8 +132,8 @@ about = "Stop the countdown"
 # alarm
 name = "Alarm"
 tagline = "Wakes you up"
-about = "Up to four. Rings on your speakers."
-color = "#ff4b88"
+about = "Set up to four alarms. They ring on your speakers."
+color = "#4aa6ff"
 group = "time"
 order = 45
 role = "alarm"
@@ -151,7 +151,7 @@ parameters = { time = "Which one, like 07:30. Empty for the next one" }
 # lights
 name = "Lights"
 tagline = "Your lamps"
-about = "IKEA lamps on a TRÅDFRI gateway."
+about = "Switch and dim IKEA lights. Needs a TRÅDFRI gateway."
 color = "#ffc42e"
 group = "around"
 order = 47
@@ -165,7 +165,7 @@ parameters = { lights = "Names of lights or rooms, with commas between them", ho
 # coffee
 name = "Coffee"
 tagline = "Who made it"
-about = "Who makes the coffee at the office."
+about = "Keep track of who makes coffee at the office."
 color = "#b9764a"
 group = "around"
 order = 49
@@ -176,19 +176,19 @@ permissions = ["network"]
 key = "token"
 label = "Sanity token"
 kind = "secret"
-help = "For Sanity’s own offices. The knob reads who works there from one project and logs coffee in another, so the token has to work for both."
+help = "This app only works at Sanity’s offices. It reads the people from one project and logs coffee in another, so the token needs access to both."
 example = "sk…"
 steps = [
   "Find the organization’s ID with `npx sanity@latest organizations list`",
-  "Make a token with it: `npx sanity@latest tokens create \"Coffee knob\" --organization ID --grant project:r3dzy7he=viewer --grant project:j7764jbe=editor`",
-  "Paste it here. Sanity shows it only once",
+  "Create a token with that ID: `npx sanity@latest tokens create \"Coffee knob\" --organization ID --grant project:r3dzy7he=viewer --grant project:j7764jbe=editor`",
+  "Copy the token and paste it here. It’s only shown once",
 ]
 
 
 # departures
 name = "Departures"
 tagline = "Next one out"
-about = "Your next bus, tram or train in Norway."
+about = "See when the next bus, tram or train leaves. Works in Norway."
 color = "#2b93ff"
 group = "around"
 order = 50
@@ -202,7 +202,7 @@ parameters = { stop = "Name of the stop, if they said one" }
 # slip
 name = "Slip"
 tagline = "Turn to dodge"
-about = "Walls close in. Turn to slip through."
+about = "Turn the knob to get through the gaps before the walls close."
 color = "#8f6bff"
 group = "play"
 order = 55
@@ -210,7 +210,7 @@ order = 55
 # assistant
 name = "Assistant"
 tagline = "Ask out loud"
-about = "Hold the knob and talk. It answers, or does it."
+about = "Ask questions, play music or set a timer with your voice."
 color = "#d8407f"
 group = "around"
 order = 60
@@ -221,7 +221,7 @@ permissions = ["network", "microphone"]
 key = "api_key"
 label = "OpenAI key"
 kind = "secret"
-help = "What you say goes to OpenAI, from when you hold the knob until you let go or stop talking. They charge your account a little for each question."
+help = "The assistant runs on your own OpenAI account, which is charged a small amount for each question. The knob only listens while you hold it."
 example = "sk-…"
 steps = [
   "Create a key at https://platform.openai.com/api-keys",

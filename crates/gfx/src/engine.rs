@@ -28,10 +28,8 @@ pub struct Engine {
     lists: [List; 2],
     now: usize,
     rects: [Rect; MAX_RECTS],
-    /// Pixels in each box that really need redrawing; the rest came along
-    /// when boxes were merged.
-    needed: [i32; MAX_RECTS],
     rect_count: usize,
+    changed: i32,
     tiles: [Rect; MAX_TILES],
     tile_count: usize,
     effects: Effects,
@@ -46,8 +44,8 @@ impl Engine {
             lists: [List::new(), List::new()],
             now: 0,
             rects: [Rect::EMPTY; MAX_RECTS],
-            needed: [0; MAX_RECTS],
             rect_count: 0,
+            changed: 0,
             tiles: [Rect::EMPTY; MAX_TILES],
             tile_count: 0,
             effects: Effects::new(),
@@ -67,11 +65,12 @@ impl Engine {
     pub fn plan(&mut self, scratch: &mut [u16]) -> &[Rect] {
         self.rect_count = 0;
         self.tile_count = 0;
+        self.diff();
+        self.changed = self.rects[..self.rect_count].iter().map(|r| r.area()).sum();
         if self.stale {
+            self.rect_count = 0;
             self.add(Rect::SCREEN);
             self.stale = false;
-        } else {
-            self.diff();
         }
         let (list, last) = (&self.lists[self.now], &self.lists[self.now ^ 1]);
         self.ready.place(list);
@@ -94,6 +93,28 @@ impl Engine {
         raster::draw(&mut target, list, list.cmds(), &self.ready, Some(&self.effects));
         kernels::swap_bytes(&mut px[..rect.area() as usize]);
         rect
+    }
+
+    /// About how many pixels differ from the frame before, even if all are sent.
+    pub fn moved(&self) -> i32 {
+        self.changed
+    }
+
+    /// An empty list for something that isn't a frame, which `paint` draws. There's
+    /// room for that once a frame is planned.
+    pub fn aside(&mut self) -> &mut List {
+        let list = &mut self.lists[self.now ^ 1];
+        list.clear();
+        list
+    }
+
+    /// Draws what's in `rect` of it into `px`, row by row. `scratch` is as in `plan`.
+    pub fn paint(&mut self, rect: Rect, scratch: &mut [u16], px: &mut [u16]) {
+        let list = &self.lists[self.now ^ 1];
+        self.ready.place(list);
+        raster::draw(&mut Target::new(scratch, rect), list, list.cmds(), &self.ready, None);
+        px.copy_from_slice(&scratch[..px.len()]);
+        self.ready.place(&self.lists[self.now]);
     }
 
     /// Whether it would use another frame, even if nothing changes.
@@ -124,7 +145,8 @@ impl Engine {
         loop {
             let old = &self.lists[self.now ^ 1].cmds()[i..];
             let new = &self.lists[self.now].cmds()[j..];
-            if old.is_empty() && new.is_empty() {
+            let whole = self.rect_count > 0 && self.rects[0] == Rect::SCREEN;
+            if whole || old.is_empty() && new.is_empty() {
                 return;
             }
             if let ([a, ..], [b, ..]) = (old, new) {
@@ -209,7 +231,10 @@ impl Engine {
     }
 
     fn merge(&mut self) {
-        for (n, r) in self.needed.iter_mut().zip(&self.rects[..self.rect_count]) {
+        // Pixels in each box that really need redrawing; the rest came along when
+        // boxes were merged.
+        let mut needed = [0; MAX_RECTS];
+        for (n, r) in needed.iter_mut().zip(&self.rects[..self.rect_count]) {
             *n = r.area();
         }
         let mut i = 0;
@@ -218,13 +243,13 @@ impl Engine {
             while j < self.rect_count {
                 let (a, b) = (self.rects[i], self.rects[j]);
                 let both = a.union(b);
-                let needed = self.needed[i] + self.needed[j];
-                if both.area() <= needed + WINDOW_PX {
+                let both_need = needed[i] + needed[j];
+                if both.area() <= both_need + WINDOW_PX {
                     self.rects[i] = both;
-                    self.needed[i] = needed.min(both.area());
+                    needed[i] = both_need.min(both.area());
                     self.rect_count -= 1;
                     self.rects[j] = self.rects[self.rect_count];
-                    self.needed[j] = self.needed[self.rect_count];
+                    needed[j] = needed[self.rect_count];
                     j = i + 1;
                 } else {
                     j += 1;
@@ -323,12 +348,17 @@ fn around(r: Rect, hole: Rect) -> [Rect; 4] {
 
 fn push(rects: &mut [Rect; MAX_RECTS], count: &mut usize, r: Rect) {
     let r = r.intersect(Rect::SCREEN);
-    if r.is_empty() {
+    // All the others are in that one.
+    let whole = *count > 0 && rects[0] == Rect::SCREEN;
+    if r.is_empty() || whole {
         return;
     }
     if *count == MAX_RECTS {
         rects[0] = rects[0].union(r);
         return;
+    }
+    if r == Rect::SCREEN {
+        *count = 0;
     }
     rects[*count] = r;
     *count += 1;

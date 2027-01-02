@@ -78,9 +78,25 @@ pub trait App {
     fn status(&self, _s: &Services) -> Str<48> {
         Str::new()
     }
-    /// What its icon shows as things are right now, over the picture of it. It's
-    /// drawn as if it had the whole screen; see `stage::live`.
+    /// Its icon can be seen, so what that shows should be fresh. It comes before
+    /// each frame.
+    fn on_icon(&mut self, _s: &mut Services) {}
+    /// Whether its icon is the picture of it, and not all drawn in `live`.
+    fn pictured(&self, _s: &Services) -> bool {
+        true
+    }
+    /// What its icon shows as things are right now, as if it had the whole screen.
+    /// `stage::live` has what they're made of.
     fn live(&self, _l: &mut List, _s: &Services) {}
+    /// Which of `assets::badge` is in the corner of what `live` draws, where that
+    /// doesn't tell the app.
+    fn badge(&self) -> Option<usize> {
+        None
+    }
+    /// The light around its icon, if that isn't its color.
+    fn tint(&self, _s: &Services) -> Option<Tint> {
+        None
+    }
     /// The clock shows some of what apps know: put that in `s`. It comes before
     /// each frame while that's up, whichever app is in front.
     fn glance(&mut self, _s: &mut Services) {}

@@ -88,6 +88,14 @@ impl Queue {
     }
 }
 
+/// How far along something is that ends, in ms, as they said at `since`.
+#[derive(Clone, Copy)]
+struct Along {
+    at: u32,
+    of: u32,
+    since: u32,
+}
+
 pub struct Playback {
     pub state: State,
     pub source: Source,
@@ -103,6 +111,7 @@ pub struct Playback {
     expected: bool,
     /// Of the picture.
     pub tint: Tint,
+    along: Option<Along>,
     pub volume: u8,
     /// The knob is on it right now.
     pub turning: bool,
@@ -127,6 +136,7 @@ impl Playback {
         back: false,
         expected: false,
         tint: Tint::PLAIN,
+        along: None,
         volume: 20,
         turning: false,
         quiet_since: 0,
@@ -139,6 +149,21 @@ impl Playback {
     /// There's something to see here: a TV that's on isn't.
     pub fn shows(&self) -> bool {
         self.state.is_on() && matches!(self.source, Source::Station(_) | Source::Spotify | Source::Podcast | Source::Sound(_))
+    }
+
+    pub(super) fn is_along(&mut self, at: u32, of: u32, now: u32) {
+        self.along = Some(Along { at, of, since: now });
+    }
+
+    pub(super) fn forget_along(&mut self) {
+        self.along = None;
+    }
+
+    /// How much of it has played, of 1, if it ends.
+    pub fn part(&self, now: u32) -> Option<f32> {
+        let Along { at, of, since } = self.along.filter(|a| a.of > 0)?;
+        let more = if self.state == State::Playing { now.wrapping_sub(since) } else { 0 };
+        Some(((at + more) as f32 / of as f32).min(1.0))
     }
 
     /// Another one has come, by itself or because someone skipped.
@@ -177,6 +202,12 @@ impl Playback {
 
     pub(super) fn turn(&mut self, state: State, now: u32, stations: &[Station]) {
         let was_on = self.state.is_on();
+        if let Some(along) = &mut self.along {
+            if self.state == State::Playing {
+                along.at += now.wrapping_sub(along.since);
+            }
+            along.since = now;
+        }
         self.state = state;
         if state == State::Stopped {
             // There's nothing left to resume.

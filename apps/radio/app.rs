@@ -2,10 +2,12 @@ use gfx::List;
 
 use crate::anim::{Spring, Step};
 use crate::app::App;
+use crate::assets;
+use crate::color::Tint;
 use crate::host::{Haptic, Preferences, Source, State};
 use crate::services::Services;
-use crate::assets;
-use crate::stage::{self, Carousel, Looking, SMALL, Way};
+use crate::stage::{self, Carousel, Looking, SMALL, Way, live};
+use crate::stations::Station;
 use crate::text::Str;
 
 const STATIONS: Way = Way { icon: assets::LIST, label: "Stations" };
@@ -37,6 +39,11 @@ impl AppMain {
             Source::Station(i) => Some(i),
             _ => None,
         }
+    }
+
+    /// That one, or else the one from last time.
+    fn last(s: &Services) -> &'static Station {
+        &s.stations[AppMain::station(s).unwrap_or(s.preferences.station as usize)]
     }
 
     fn listening(s: &Services) -> bool {
@@ -108,6 +115,24 @@ impl App for AppMain {
 
     fn plays(&self, s: &Services) -> bool {
         s.silent().is_none()
+    }
+
+    fn pictured(&self, s: &Services) -> bool {
+        !AppMain::listening(s)
+    }
+
+    fn badge(&self) -> Option<usize> {
+        Some(assets::RADIO_BADGE)
+    }
+
+    fn live(&self, l: &mut List, s: &Services) {
+        let station = AppMain::last(s);
+        // It has no end, so all of the ring is lit.
+        live::plays(l, Some(station.logo()), station.color, 1.0);
+    }
+
+    fn tint(&self, s: &Services) -> Option<Tint> {
+        AppMain::listening(s).then(|| Tint::of(AppMain::last(s).color))
     }
 
     fn status(&self, s: &Services) -> Str<48> {

@@ -1,17 +1,19 @@
-"""Draws `apps/*/icon.svg`: one thing for each app, lit from below.
+"""Draws `apps/*/icon.svg`, as the install page shows them.
 
     python3 assets/app-icons/draw.py [--into FOLDER]
     cargo run -p bake
 
 An app is a function in `APPS`. The picture is 1024 wide, and a disc at most:
-there's nothing behind it but light, which fades out before the edge, and so
-does a place. What's in `live` is only there where nobody knows better: a knob
-draws that itself, in `App::live`, as things are right now. It has the whole
-screen for it, so a place there is 1024/360 of that here.
+there's nothing behind it but light from below, which fades out before the edge.
 
-What makes these work: one large thing, from the app's own screens where there
-is one, in the color that only that app has. Some have a face, and it's always
-the same one. Look at them at 40 pixels and in gray.
+On a knob some apps draw their own in `App::live`, as things are right now: the
+time left, the next tram, how bright the lamps are. Timer, Alarm, Lights and
+Departures always do, so these are examples of that with the same parts as
+`stage::live`. The ones that play only do while they play: a cover then, with the
+app's badge from `BADGES` in the corner. Otherwise a knob shows what's here.
+
+What makes these work: one large thing, a ring only if there's an amount, and
+the light in the color that only that app has. Look at them at 40 pixels.
 """
 import re
 import sys
@@ -19,23 +21,26 @@ from math import cos, radians, sin, tau
 from pathlib import Path
 
 WHITE='#ffffff'
+BLACK='#000000'
 
 APPS_AT=Path(__file__).parents[2]/'apps'
-# Deeper than the app's own color, from its manifest.
-DEEP={
-    'radio':'#c4103a',
-    'sonos':'#465066',
-    'spotify':'#078a3c',
-    'podcasts':'#067a80',
-    'ambiance':'#2f1fb4',
-    'timer':'#e85400',
-    'alarm':'#cf1462',
-    'lights':'#f08a00',
-    'departures':'#0a52d8',
-    'coffee':'#5a2e14',
-    'slip':'#4a2ad0',
-    'assistant':'#7a1f5c',
-    'settings':'#5d6676',
+# What lights them from below.
+LIGHT={
+    'radio':'#ff2d55',
+    'sonos':'#8a97ad',
+    'spotify':'#15a548',
+    'podcasts':'#16a07c',
+    'ambiance':'#125f6e',
+    'timer':'#e07000',
+    'alarm':'#3f9bff',
+    'lights':'#ffc24d',
+    'bulb':'#ffc24d',
+    'bulb-off':'#4a4232',
+    'departures':'#1c62d8',
+    'coffee':'#a8622c',
+    'slip':'#5a3ce0',
+    'assistant':'#e0442c',
+    'settings':'#8a90a0',
 }
 
 # Angles are clockwise from the top.
@@ -53,10 +58,6 @@ def circled(r,wide,color,alpha=1,x=512,y=512):
     return f'<circle cx="{x}" cy="{y}" r="{r}" fill="none" stroke="{color}" stroke-width="{wide}" stroke-opacity="{alpha}"/>'
 def spoke(a,near,far,wide,color,alpha=1):
     return line(f'M{place(a,near)}L{place(a,far)}',wide,color,alpha)
-def eyes(x,y,apart,ink):
-    return ''.join(line(f'M{x+side*apart/2:g} {y-12}V{y+12}',62,ink) for side in (-1,1))
-def smile(x,y,wide,ink):
-    return line(f'M{x-wide/2:g} {y}Q{x} {y+wide/2:g} {x+wide/2:g} {y}',22,ink)
 def rounded(pts,r):
     """A polygon, each corner a curve that starts `r` before it."""
     d=''
@@ -69,13 +70,13 @@ def rounded(pts,r):
 
 # From the fonts in `assets/fonts`, 1000 to the em: how wide, and the outline.
 GLYPHS={
+    '0':(626,'M312 14Q186 14 110 -90Q34 -194 34 -359Q34 -524 110 -627Q186 -730 312 -730Q438 -730 514 -626Q591 -524 591 -359Q591 -194 514 -90Q438 14 312 14ZM312 -113Q380 -113 418 -177Q456 -242 456 -358Q456 -476 418 -539Q380 -603 312 -603Q246 -603 208 -539Q170 -474 170 -358Q170 -242 207 -178Q245 -113 312 -113Z'),
     '1':(401,'M260 8Q232 8 213 -12Q194 -32 194 -60V-546L108 -484Q88 -470 66 -474Q42 -478 30 -498Q16 -516 20 -540Q24 -563 43 -576L228 -709Q235 -714 245 -718Q254 -722 268 -722Q294 -722 310 -704Q327 -686 327 -658V-60Q327 -32 307 -12Q288 8 260 8Z'),
-    '2':(548,'M100 0Q70 0 49 -20Q28 -40 28 -69Q28 -86 35 -98Q42 -111 51 -120L262 -350Q310 -400 334 -437Q358 -474 358 -512Q358 -554 332 -579Q306 -604 262 -604Q224 -604 200 -585Q174 -566 158 -539Q144 -520 122 -513Q100 -506 79 -516Q55 -527 48 -551Q42 -576 54 -602Q82 -657 138 -693Q194 -730 274 -730Q374 -730 435 -673Q497 -617 497 -526Q497 -468 468 -416Q438 -364 384 -308L214 -121L214 -120H452Q477 -120 495 -102Q512 -84 512 -60Q512 -36 495 -18Q477 0 452 0Z'),
-    '3':(549,'M274 14Q207 14 161 -6Q115 -26 85 -58Q56 -90 43 -122Q33 -148 42 -173Q52 -198 74 -207Q96 -217 117 -210Q138 -203 150 -181Q158 -162 173 -144Q188 -126 210 -115Q232 -104 266 -104Q312 -104 344 -134Q376 -164 376 -213Q376 -262 343 -290Q310 -319 252 -319H234Q213 -319 198 -334Q183 -350 183 -371Q183 -392 198 -407Q213 -422 234 -422H249Q300 -422 329 -449Q358 -476 358 -518Q358 -560 331 -586Q305 -611 262 -611Q235 -611 216 -603Q198 -596 185 -582Q172 -568 162 -550Q150 -532 128 -526Q106 -520 86 -531Q64 -542 57 -566Q50 -591 64 -615Q80 -646 109 -672Q138 -698 178 -714Q218 -730 275 -730Q370 -730 430 -679Q489 -628 489 -544Q489 -488 461 -445Q432 -403 382 -386V-384Q442 -366 479 -320Q515 -273 515 -206Q515 -112 448 -49Q380 14 274 14Z'),
     '4':(584,'M408 7Q382 7 363 -12Q344 -31 344 -57V-197L348 -221V-601L405 -550H346L156 -253H396L427 -254H502Q526 -254 543 -238Q560 -220 560 -197Q560 -174 543 -157Q526 -140 502 -140H92Q62 -140 41 -159Q20 -178 20 -207Q20 -218 23 -228Q26 -238 34 -250L314 -684Q324 -702 344 -713Q364 -724 386 -724Q423 -724 447 -699Q471 -674 471 -638V-57Q471 -30 452 -12Q434 7 408 7Z'),
     '5':(570,'M284 14Q220 14 173 -6Q126 -26 94 -60Q64 -92 50 -129Q38 -156 48 -181Q58 -206 82 -216Q104 -225 126 -218Q147 -211 158 -190Q167 -168 182 -148Q198 -130 222 -118Q246 -106 282 -106Q330 -106 366 -140Q401 -175 401 -230Q401 -286 367 -319Q333 -352 281 -352Q251 -352 232 -344Q212 -336 197 -319Q181 -304 158 -302Q135 -300 112 -310Q89 -320 76 -342Q63 -366 67 -396L96 -639Q100 -672 125 -694Q150 -716 183 -716H440Q464 -716 482 -698Q500 -681 500 -656Q500 -632 482 -614Q464 -597 440 -597H202L180 -418L182 -418Q205 -436 238 -447Q270 -458 315 -458Q412 -458 473 -394Q535 -330 535 -231Q535 -124 464 -55Q392 14 284 14Z'),
     '6':(570,'M288 13Q176 13 104 -55Q32 -124 32 -230Q32 -286 55 -341Q78 -396 132 -468L296 -690Q313 -712 339 -717Q365 -722 387 -706Q410 -691 414 -664Q418 -638 400 -616L277 -453L278 -452Q288 -457 304 -460Q320 -463 337 -463Q424 -463 484 -400Q544 -337 544 -238Q544 -129 471 -58Q398 13 288 13ZM288 -106Q342 -106 379 -141Q415 -176 415 -232Q415 -288 379 -323Q344 -358 289 -358Q232 -358 197 -323Q162 -288 162 -232Q162 -177 198 -141Q236 -106 288 -106Z'),
-    '9':(570,'M284 -729Q396 -729 467 -661Q538 -592 538 -486Q538 -430 515 -375Q492 -320 438 -248L275 -26Q258 -4 232 1Q206 6 184 -10Q160 -25 157 -52Q153 -78 171 -100L294 -263L293 -264Q282 -259 266 -256Q250 -253 234 -253Q146 -253 86 -316Q26 -379 26 -478Q26 -587 100 -658Q172 -729 284 -729ZM282 -610Q228 -610 192 -575Q156 -540 156 -484Q156 -428 191 -393Q227 -358 282 -358Q338 -358 374 -393Q410 -428 410 -484Q410 -539 372 -575Q336 -610 282 -610Z'),
+    '7':(498,'M105 -3Q81 -16 73 -42Q64 -68 78 -94L337 -594L336 -596H72Q48 -596 30 -614Q12 -632 12 -656Q12 -680 30 -698Q48 -716 72 -716H400Q438 -716 462 -692Q487 -668 487 -634Q487 -621 484 -612Q481 -602 476 -594L196 -34Q183 -8 156 0Q130 9 105 -3Z'),
+    '%':(836,'M195 -380Q120 -380 68 -430Q18 -481 17 -554Q17 -628 68 -679Q120 -729 195 -729Q270 -729 322 -679Q374 -628 374 -554Q374 -481 322 -430Q271 -380 195 -380ZM195 -469Q232 -469 256 -494Q280 -518 280 -554Q280 -592 256 -616Q232 -640 195 -640Q160 -640 135 -616Q110 -592 110 -554Q110 -520 135 -494Q159 -469 195 -469ZM176 -2Q160 -12 157 -31Q154 -49 164 -64L598 -704Q609 -718 627 -722Q646 -726 660 -716Q675 -705 678 -687Q682 -668 672 -654L237 -14Q227 1 209 4Q190 8 176 -2ZM640 14Q564 14 514 -37Q462 -88 462 -161Q462 -235 513 -285Q564 -336 640 -336Q716 -336 767 -285Q818 -235 818 -161Q818 -88 767 -37Q716 14 640 14ZM640 -76Q677 -76 701 -100Q725 -124 725 -161Q725 -198 701 -223Q676 -247 640 -247Q604 -247 580 -222Q556 -198 556 -161Q556 -126 580 -101Q604 -76 640 -76Z'),
 }
 def words(text,x,y,size,color):
     k=size/1000; x-=sum(GLYPHS[c][0] for c in text)*k/2; out=''
@@ -84,12 +85,10 @@ def words(text,x,y,size,color):
     return out
 
 class Icon:
-    """Lit from below in its own color. Whatever's added later is on top."""
+    """Lit from below. Whatever's added later is on top."""
     def __init__(self,app):
-        self.deep=DEEP[app]
-        self.color=re.search(r'^color = "(.*)"',(APPS_AT/app/'app.toml').read_text(),re.M)[1]
         self.defs=self.lit=self.body=''; self.count=0
-        self.shine(self.deep,512,980,820,.8); self.shine(self.color,512,1120,600,.5)
+        self.shine(LIGHT[app],512,819,635,.85)
     def add(self,*parts): self.body+=''.join(parts)
     def define(self,tag,inside,**how):
         self.count+=1; i='abcdefghijklmnopqrstuvwxyz'[self.count-1]
@@ -110,107 +109,118 @@ class Icon:
         inside=f'<feDropShadow dx="0" dy="{down}" stdDeviation="{blur}" flood-color="{color}" flood-opacity="{dark}"/>'
         soft=self.define('filter',inside,filterUnits='userSpaceOnUse',x=-64,y=-64,width=1152,height=1152,color_interpolation_filters='sRGB')
         self.add(f'<g filter="{soft}">',*parts,'</g>')
-    def live(self,draw):
-        self.add('<g id="live">'); draw(); self.add('</g>')
-    def horizon(self,*parts):
-        """A place, which is gone before there's an edge."""
-        whole=dict(x=0,y=0,width=1024,height=1024)
-        seen=self.glow([(0,WHITE,1),(.72,WHITE,1),(1,WHITE,0)],512,512,500)
-        soft=self.define('mask',f'<rect width="1024" height="1024" fill="{seen}"/>',maskUnits='userSpaceOnUse',**whole)
-        self.add(f'<g mask="{soft}">',*parts,'</g>')
     def svg(self):
         """The light goes first, with a fine grain and no edge."""
         whole=dict(x=0,y=0,width=1024,height=1024)
-        edge=self.glow([(0,WHITE,1),(.78,WHITE,1),(1,WHITE,0)],512,512,512)
+        edge=self.glow([(0,WHITE,1),(.6,WHITE,1),(1,WHITE,0)],512,512,512)
         soft=self.define('mask',f'<rect width="1024" height="1024" fill="{edge}"/>',maskUnits='userSpaceOnUse',**whole)
         noise='<feTurbulence type="fractalNoise" baseFrequency=".3" numOctaves="2" seed="4"/><feColorMatrix values="2.2 0 0 0 -.6 2.2 0 0 0 -.6 2.2 0 0 0 -.6 0 0 0 0 1" result="n"/><feComposite in="SourceGraphic" in2="n" operator="arithmetic" k1=".3" k2=".85"/>'
         rough=self.define('filter',noise,filterUnits='userSpaceOnUse',color_interpolation_filters='sRGB',**whole)
         return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>{self.defs}</defs><g mask="{soft}"><g filter="{rough}">{self.lit}</g></g>{self.body}</svg>\n'
 
+def ring(i,part,lit=WHITE,rest=WHITE):
+    """Marks all around, `part` of them lit. Clockwise from the top."""
+    i.add(*(spoke(k*6,412,464,20,lit if k<part*60 else rest,1 if k<part*60 else .22) for k in range(60)))
+
+def tile(i,half,color):
+    d=''
+    for k in range(96):
+        c,s=cos(k/96*tau),sin(k/96*tau)
+        out=lambda v: 512+half*(1 if v>0 else -1)*abs(v)**(2/4.6)
+        d+=f'{"L" if d else "M"}{out(c):.1f} {out(s):.1f}'
+    i.add(path(d+'Z',color))
+
+def mast(wide=34):
+    """And what it sends out."""
+    return ''.join(circled(r,wide*.76,WHITE,a,y=440) for r,a in ((104,.9),(176,.45)))+line('M424 690L512 440L600 690M460 590H564',wide,WHITE)+circle(512,440,44,WHITE)
+
+def mic(wide=34):
+    return box(512,402,148,232,74,WHITE)+line('M388 448A124 124 0 0 0 636 448M512 574V668M446 668H578',wide,WHITE)
+
+def larger(by,drawn,y=512): return f'<g transform="translate({n(512-512*by)} {n(512-y*by)}) scale({by:g})">{drawn}</g>'
+
 def radio(i):
-    # A mast, and what it sends out.
-    i.add(*(circle(512,336,r,i.color,a) for r,a in ((300,.2),(214,.24),(130,.34))))
-    i.horizon(ellipse(512,1080,620,300,i.fade(('#b0123f','#b0123f00'),(0,780),(0,990))))
-    i.lift(line('M342 826L512 350L682 826',72,i.fade((WHITE,'#ffe3d8'),(0,330),(0,850))),line('M593 578L392 684L668 786',50,'#fff0ea'),blur=14,dark=.3)
-    i.lift(circle(512,336,96,'#ffd25a'),down=6,dark=.3)
+    tile(i,340,i.fade(('#ff4a5e','#d3123f'),(0,172),(0,852))); i.add(larger(1.24,mast(),y=506))
 
 def sonos(i):
-    # Two that play together.
-    i.add(ellipse(518,806,330,40,i.glow([(0,'#000000',.45),(1,'#000000',0)],518,806,330)))
-    ink='#28303f'
-    for x,y,w,h in ((240,206,336,594),(556,446,238,354)):
-        middle,low=x+w/2,y+h-w/2
-        i.lift(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{w*.24:g}" fill="{i.fade((WHITE,"#c6cfde"),(0,y),(0,y+h))}"/>',blur=20,dark=.35)
-        i.add(circle(middle,y+h*.25,w*.145,ink),*(circle(middle,low,w*r,c) for r,c in ((.33,ink),(.2,'#4a566b'),(.1,ink))))
+    # The logo is theirs, from https://simpleicons.org.
+    logo='M12.988 12.36l-2.813-2.634v4.429h.837V11.7l2.813 2.633V9.905h-.837zM6.464 9.665A2.3 2.3 0 0 0 4.13 12c0 1.257 1.077 2.334 2.334 2.334A2.3 2.3 0 0 0 8.798 12a2.3 2.3 0 0 0-2.334-2.334m0 3.83A1.482 1.482 0 0 1 4.968 12c0-.838.658-1.496 1.496-1.496S7.96 11.162 7.96 12s-.658 1.496-1.496 1.496M2.694 12c-.24-.18-.54-.3-.958-.419-.838-.24-.838-.479-.838-.598 0-.24.299-.48.718-.48.36 0 .658.18.778.24l.06.06.658-.479-.06-.06s-.538-.598-1.436-.598c-.419 0-.838.12-1.137.359-.3.24-.479.598-.479.958s.18.718.479.957c.24.18.538.3.957.42.838.239.838.478.838.598 0 .239-.299.478-.718.478-.359 0-.658-.18-.778-.239l-.06-.06-.658.479.06.06s.538.598 1.436.598c.42 0 .838-.12 1.137-.359.3-.24.48-.598.48-.957 0-.36-.18-.659-.48-.958m14.843-2.334A2.3 2.3 0 0 0 15.202 12a2.337 2.337 0 0 0 2.334 2.334A2.3 2.3 0 0 0 19.87 12a2.337 2.337 0 0 0-2.334-2.334m0 3.83A1.482 1.482 0 0 1 16.04 12c0-.838.658-1.496 1.496-1.496s1.496.658 1.496 1.496-.718 1.496-1.496 1.496m3.77-1.556c.24.18.54.3.958.42.838.239.838.478.838.598 0 .239-.299.478-.718.478-.36 0-.658-.18-.778-.239h-.06l-.658.479.06.06s.538.598 1.436.598c.419 0 .838-.12 1.137-.359s.479-.598.479-.958-.18-.718-.479-.957c-.24-.18-.538-.3-.957-.42-.838-.239-.838-.478-.838-.598 0-.239.299-.478.718-.478.359 0 .658.18.778.239l.06.06.658-.479-.06-.06s-.538-.598-1.436-.598c-.42 0-.838.12-1.137.359-.3.24-.48.598-.48.957-.059.36.12.659.48.898'
+    i.add(f'<g transform="translate(92 92) scale(35)">{path(logo,WHITE)}</g>')
+
+# The logo is theirs, as they want it: https://developer.spotify.com/documentation/design
+SPOTIFY='M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z'
 
 def spotify(i):
-    # A record. The logo is theirs, as they want it: https://developer.spotify.com/documentation/design
-    logo='M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z'
-    i.add(circle(512,512,452,'#17191a'))
-    i.add(*(f'<path d="M512 512L{place(a-17,452)}A452 452 0 0 1 {place(a+17,452)}Z" fill="{i.glow([(0,WHITE,0),(.6,WHITE,.13),(1,WHITE,.05)],512,512,452)}"/>' for a in (38,218)))
-    i.add(*(circled(r,5,'#000000',.55) for r in range(306,450,24)))
-    i.add(f'<g transform="translate(266 266) scale(20.5)">{path(logo,i.color)}</g>')
+    i.add(f'<g transform="translate(212 212) scale(25)">{path(SPOTIFY,"#1ed760")}</g>')
 
 def podcasts(i):
-    i.lift(path('M512 158C722 158 842 288 842 456C842 628 716 752 512 752C466 752 428 746 392 734C346 782 280 816 214 818C242 774 256 722 250 664C204 608 182 538 182 456C182 288 302 158 512 158Z',i.fade((WHITE,'#c9f7ef'),(0,158),(0,818))),blur=22,dark=.3)
-    shades=(i.color,'#0ea99b',i.deep,'#0ea99b',i.color)
-    i.add(*(box(512+(k-2)*100,456,58,h,29,c) for k,(h,c) in enumerate(zip((130,250,360,220,110),shades))))
+    # A microphone in a ring of sound.
+    loud=(34+70*abs(sin(k*1.9)*cos(k*.7)) for k in range(48))
+    i.add(*(spoke(k*7.5,410-v/2,410+v/2,20,'#3fe0b4') for k,v in enumerate(loud)))
+    i.add(mic())
 
 def ambiance(i):
-    ink='#6a4a26'
-    i.add(*(circle(x,y,r,WHITE,.9) for x,y,r in ((196,300,16),(824,250,20),(880,452,12),(312,160,11))))
-    i.lift(circle(520,470,288,i.fade(('#fffbe6','#ffdf8c'),(0,182),(0,758))),down=0,blur=46,dark=.5,color='#ffe9a0')
-    i.add(*(circle(x,y,r,'#f3cf78',.6) for x,y,r in ((670,332,42),(732,440,24),(380,282,26))))
-    i.add(*(line(f'M{x-48} 462Q{x} 514 {x+48} 462',22,ink) for x in (414,612)),ellipse(513,562,23,19,ink))
-    i.horizon(path('M60 990V816A130 130 0 0 1 292 740A150 150 0 0 1 566 738A134 134 0 0 1 742 758A128 128 0 0 1 964 816V990Z',i.fade(('#c9c0ff','#8a78f6','#8a78f600'),(0,660),(0,985))))
+    # Water from above, out of focus.
+    for x,y,r,c in ((512,512,520,'#0f6f80'),(330,330,300,'#7fd0c8'),(680,420,280,'#06303d'),(600,600,220,'#f0c9a0'),(360,700,300,'#0a4a58'),(790,720,240,'#4fb3b0')): i.shine(c,x,y,r,.95)
 
 def timer(i):
-    i.add(*(spoke(k*6,350 if k%5==0 else 382,436,20,WHITE,.3) for k in range(1,60)))
-    i.lift(line('M512 66V250',44,i.color),down=5,blur=10,dark=.5)
-    def left():
-        i.add(*(spoke(k*6,350 if k%5==0 else 382,436,20,'#ffd9a0') for k in range(1,16)))
-        i.lift(words('15',512,680,440,WHITE),blur=16,dark=.3)
-    i.live(left)
+    # The ruler of its own screen.
+    i.add(*(spoke(m*12,387,472,26,'#ff9f0a' if m<0 else WHITE,round((1 if m<0 else .62)*(1-abs(m)/10),2)) for m in range(-9,10) if m),spoke(0,336,460,34,WHITE),words('15',512,668,330,WHITE))
 
 def alarm(i):
-    # Up, or still asleep when none is set.
-    ink='#7a2a10'
-    i.lift('<g transform="translate(0 90)">',*(spoke(a,336,404,46,'#ffe98f') for a in (-90,-64,-38,-12.5,12.5,38,64,90)),circle(512,512,270,i.fade(('#fff0a0','#ffb52e'),(0,242),(0,700))),'</g>',down=0,blur=36,dark=.5,color='#ffb04a')
-    i.add(smile(512,622,96,ink),*(ellipse(x,612,36,23,'#ff9a5c') for x in (364,660)))
-    i.horizon(ellipse(280,1010,520,270,i.fade(('#c01c68','#a3185a','#a3185a00'),(0,740),(0,990))),ellipse(810,1040,490,260,i.fade(('#8c1459','#7d1150','#7d115000'),(0,780),(0,990))))
-    i.live(lambda: i.add(eyes(512,546,204,ink)))
+    ring(i,0)
+    x,y=at(-75,412)
+    i.add(circle(x,y,84,BLACK),circle(x,y,112,i.glow([(.3,'#ffc83d',.8),(1,'#ffc83d',0)],n(x),n(y),112)),circle(x,y,50,'#ffc83d'))
+    i.add(words('07',376,594,222,WHITE),words('00',666,594,222,WHITE),*(circle(518,y,15,WHITE) for y in (477,553)))
+
+def bulb(i,on=True):
+    dark='#57503f'; cap='#d9cdb4' if on else dark
+    glass='M512 262A176 176 0 0 1 636 563C610 590 598 606 594 636Q592 652 576 652H448Q432 652 430 636C426 606 414 590 388 563A176 176 0 0 1 512 262Z'
+    i.add(path(glass,i.fade(('#fff6e0','#ffd37a'),(0,262),(0,652)) if on else dark))
+    i.add(line('M478 636V572C478 538 430 536 430 496C430 452 490 450 512 500C534 450 594 452 594 496C594 536 546 538 546 572V636',19,'#e39a1f' if on else '#3c372b'))
+    i.add(line('M458 704H566',36,cap),line('M488 756H536',36,cap))
 
 def lights(i):
-    # A knob draws over the glass when there's no light.
-    i.shine('#ffb51c',512,640,470,.9)
-    i.horizon(line('M512 20V230',26,'#a85a10'))
-    glass=i.fade((WHITE,'#ffe99a'),(0,400),(0,868))
-    i.lift(circle(512,668,200,glass),line('M512 470V580',176,glass),down=0,blur=44,dark=.7,color='#ffe07a')
-    i.add(path('M418.1 398.2V298A93.9 93.9 0 0 1 605.9 298V398.2Z',i.fade(('#a85a10','#6b3200'),(0,204),(0,300))))
-    i.add(line('M458 420V604Q458 664 485 664Q512 664 512 622Q512 664 539 664Q566 664 566 604V420',20,'#f0a12a'))
+    # As many rays as it's bright.
+    i.add(*(spoke(k*18,404,462,26,'#ffc24d' if k<12 else WHITE,1 if k<12 else .18) for k in range(20))); bulb(i)
 
 def departures(i):
-    ink='#0b2a66'
-    i.horizon(line('M372 800L240 1010M652 800L784 1010',28,'#7fc4ff',.5),line('M316 896H708M276 956H748',20,'#7fc4ff',.35))
-    i.add(line('M440 104L512 162L584 104M420 102H604',20,'#7fc4ff'))
-    i.lift(path('M352 160H672A98 98 0 0 1 770 256L792 714A112 112 0 0 1 680 832H344A112 112 0 0 1 232 714L254 256A98 98 0 0 1 352 160Z',i.fade((WHITE,'#cfe6ff'),(0,160),(0,832))),blur=22,dark=.35)
-    i.add(box(512,218,216,30,15,i.color),box(512,396,444,294,66,ink),circle(330,674,48,'#ffd25a'),circle(694,674,48,'#ffd25a'),smile(512,670,130,ink))
-    i.live(lambda: i.add(words('4',512,506,310,'#ffd25a')))
+    # A tram on its way to the stop at the top.
+    blue='#1f9bff'
+    i.add(*(circle(*at(a,438),11,blue if a<286 else WHITE,1 if a<286 else .28) for a in range(12,360,12) if not 284<a<330))
+    for a in (296,317):
+        x,y=at(a,438)
+        i.add(f'<g transform="translate({n(x)} {n(y)}) rotate({a})">',box(0,0,126,92,26,blue),*(box(k*27,-4,32,40,9,WHITE) for k in (-1,1)),'</g>')
+    i.add(circle(*at(0,438),50,WHITE),circle(*at(0,438),25,BLACK),words('4',500,671,452,WHITE))
+
+def heart(x,y,s,color):
+    p=lambda dx,dy: f'{x+dx*s:.0f} {y+dy*s:.0f}'
+    return path(f'M{p(0,1)}C{p(-.12,.86)} {p(-1.12,.34)} {p(-1.12,-.3)}C{p(-1.12,-.7)} {p(-.82,-.92)} {p(-.52,-.92)}C{p(-.28,-.92)} {p(-.08,-.78)} {p(0,-.58)}C{p(.08,-.78)} {p(.28,-.92)} {p(.52,-.92)}C{p(.82,-.92)} {p(1.12,-.7)} {p(1.12,-.3)}C{p(1.12,.34)} {p(.12,.86)} {p(0,1)}Z',color)
 
 def coffee(i):
-    ink='#4a2411'
-    for x,y,a in ((176,330,-30),(826,232,35),(890,486,-20),(284,158,20)):
-        i.add(f'<g transform="translate({x} {y}) rotate({a})">',ellipse(0,0,42,58,'#b9743f'),line('M0 -44Q16 0 0 44',10,ink),'</g>')
-    i.add(circled(98,56,'#c9b7a4',x=742,y=650),box(484,520,510,130,46,'#c9b7a4'),box(484,526,462,90,32,ink))
-    i.lift(circle(484,404,194,i.fade(('#ffb04a','#f07c1c'),(0,210),(0,598))),dark=.25)
-    i.add(eyes(484,390,164,ink),smile(484,462,80,ink))
-    i.lift(path('M229 542H739V716A158 158 0 0 1 581 874H387A158 158 0 0 1 229 716Z',i.fade(('#fffaf2','#e6d4be'),(0,542),(0,874))),blur=18,dark=.35)
+    # The cup its screen is, with a heart of milk.
+    i.add(line('M690 334L759 265',104,'#d3bfa9'))
+    i.lift(circle(492,532,310,i.fade(('#fffaf2','#dcc8b2'),(0,222),(0,842))),blur=18,dark=.35)
+    i.add(circle(492,532,264,i.fade(('#8a4a22','#5a2a10'),(0,268),(0,796))))
+    i.add(heart(492,546,142,'#f8e6cf'))
 
 def slip(i):
-    ring=lambda r,a,b: 'M'+'L'.join(place(30+60*k,r) for k in range(a,b+1))
-    i.lift(line(ring(408,0,5),80,i.fade(('#f1edff','#b7a3ff',i.color),(0,120),(0,904))),blur=18,dark=.35)
-    i.lift(line(ring(256,2,6),58,i.color),blur=12,dark=.25)
-    i.lift(path(rounded([(512,388),(630,620),(512,568),(394,620)],34),'#ffd25a'),down=6,blur=12,dark=.35)
+    # A wall with a way out, and who has to find it.
+    corner=lambda k,r: place(8+k*60,r)
+    edge=lambda r,ks: 'M'+'L'.join(corner(k,r) for k in ks)
+    walls=''.join(path(f'M512 512L{corner(k,820)}L{corner(k+1,820)}Z','#2c2060' if k%2 else '#171040') for k in range(6))
+    i.lit=f'<rect width="1024" height="1024" fill="#171040"/>{walls}'
+    sharp=lambda r,wide,a: f'<path d="{edge(r,range(3,8))}" fill="none" stroke="#a48cff" stroke-width="{wide}" stroke-opacity="{a}"/>'
+    i.add(sharp(440,51,.14),sharp(404,51,.3),sharp(358,67,1))
+    i.add(f'<path d="{edge(154,range(6))}Z" fill="#0b0824" stroke="#a48cff" stroke-width="31" stroke-linejoin="round"/>')
+    i.add('<g transform="rotate(68 512 512)">',line('M467 297L512 252L557 297',35,WHITE),'</g>')
+
+# What's in the corner of a cover, so it's clear which app that belongs to.
+BADGES={
+    'radio':circle(512,512,512,'#ef2b4a')+larger(1.5,mast(44),y=500),
+    'spotify':f'<g transform="scale({1024/24:.4f})">{path(SPOTIFY,"#1ed760")}</g>',
+    'podcasts':circle(512,512,512,'#12a07c')+larger(1.6,mic(44),y=476),
+}
 
 # One side of a petal, as `gfx::flower::LONG`.
 LEAF=((26,88),(56,161),(88,214),(122,246),(156,255),(191,237),(224,190),(234,167),(241,140),(247,108),(252,74),(254,38),(255,0))
@@ -230,12 +240,12 @@ def assistant(i):
         d='M0 0'+''.join(f'Q{x:.1f} {-y:.1f} {(x+x2)/2:.1f} {-(y+y2)/2:.1f}' for (y,x),(y2,x2) in zip(out[1:],out[2:]))+'Z'
         paint,alpha=((2,.91),(0,.84),(1,.84),(0,.84))[k%4]
         petals.append(f'<path transform="translate(512 512) rotate({turn:.1f})" d="{d}" fill="{i.fade(paints[paint],(0,0),(0,-long))}" fill-opacity="{alpha}"/>')
-    i.lift(*petals,blur=22,dark=.35)
+    i.add(*petals)
 
 def settings(i):
-    cog=''.join(spoke(k*36,300,402,114,WHITE) for k in range(10))+circled(282,148,WHITE)
-    i.lift(f'<rect width="1024" height="1024" mask="{i.define("mask",cog,maskUnits="userSpaceOnUse",x=0,y=0,width=1024,height=1024)}" fill="{i.fade((WHITE,"#a3adbf"))}"/>',down=10,blur=20,dark=.45)
-    i.lift(circle(512,512,86,WHITE),down=6,blur=10,dark=.35)
+    teeth=''.join(f'<rect x="457" y="128" width="110" height="160" rx="17" transform="rotate({k*36} 512 512)" fill="{WHITE}"/>' for k in range(10))
+    cog=i.define('mask',teeth+circled(223,180,WHITE),maskUnits='userSpaceOnUse',x=0,y=0,width=1024,height=1024)
+    i.add(f'<rect width="1024" height="1024" mask="{cog}" fill="{i.fade((WHITE,"#cdd2dc"),(0,128),(0,896))}"/>')
 
 APPS=(radio,sonos,spotify,podcasts,ambiance,timer,alarm,lights,departures,coffee,slip,assistant,settings)
 
@@ -245,3 +255,9 @@ if __name__=='__main__':
         icon=Icon(app.__name__); app(icon)
         to=into/f'{app.__name__}.svg' if into else APPS_AT/app.__name__/'icon.svg'
         to.write_text(icon.svg())
+    # What a knob draws the rays around.
+    for name in ('bulb','bulb-off'):
+        icon=Icon(name); bulb(icon,name=='bulb')
+        ((into or Path(__file__).parent)/f'{name}.svg').write_text(icon.svg())
+    for app,drawn in BADGES.items():
+        ((into or Path(__file__).parent)/f'badge-{app}.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024"/>{drawn}</svg>\n')

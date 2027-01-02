@@ -1,13 +1,13 @@
 <title>Spotify</title>
 <main>
-<div class="about"><img src="{icon}" alt=""><h2>Connect your knob to Spotify</h2><p>You do this once per knob. It takes a few minutes and needs Spotify Premium.</p></div>
+<div class="about"><img src="{icon}" alt=""><h2>Connect to Spotify</h2><p>You only need to do this once. It takes a few minutes and requires Spotify Premium.</p></div>
 <ol>
-<li><h2>Create an app</h2><p>Open <a href="https://developer.spotify.com/dashboard/create" target="_blank" rel="noopener">Spotify’s dashboard</a>. The name and description can be anything.</p></li>
-<li><h2>Add this redirect URI</h2><p>Press Add next to it, then save.</p><button class="copy" type="button"><span>{return}</span><b>Copy</b></button></li>
-<li><h2>Invite the others at home</h2><p>Under User Management, with the email they use for Spotify. Five people at most.</p></li>
-<li><h2>Paste the app’s Client ID</h2>
+<li><h2>Create an app</h2><p>Open <a href="https://developer.spotify.com/dashboard/create" target="_blank" rel="noopener">Spotify’s dashboard</a>. Use any name and description.</p></li>
+<li><h2>Add this redirect URI</h2><p>Paste it under Redirect URIs, click Add, then save.</p><button class="copy" type="button"><span>{return}</span><b>Copy</b></button></li>
+<li><h2>Add people</h2><p>Under User Management, add everyone who’ll use the knob with the email they use for Spotify. You can add up to five.</p></li>
+<li><h2>Paste the Client ID</h2>
 <form method="post" action="/spotify">
-<p class="wrong" role="alert" {hidden}>Spotify doesn’t know that Client ID. Copy it once more.</p>
+<p class="wrong" role="alert" {hidden}>Spotify didn’t recognize that Client ID. Copy it again.</p>
 <input name="id" aria-label="Client ID" placeholder="32 letters and numbers" required minlength="16" maxlength="64" pattern="\s*[A-Za-z0-9]+\s*" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false">
 <button class="main">Continue</button>
 </form></li>

@@ -86,7 +86,18 @@ The design is the LVGL radio's, so both feel like one product. Every screen is b
 - Tiles have an iOS icon's outline. Rows are pills, and round marks show what's chosen.
 - Volume runs around the edge from lower left to lower right. The timer and updates use sixty marks.
 - The background belongs to what's on the screen. Music has the color of its cover, every other app a dark shade of the `color` in its `app.toml`.
-- Home is black, with a light from below in the color of the app in the middle. Icons are lit the same way and fade into the black around them. Each is one large thing, from the app's own screens where there is one, and some have a face. Never a filled disc: its edge is too hard.
+- Home is black, with a light from below in the color of the app in the middle. Icons are lit the same way and fade into the black around them. Each is one large thing, from the app's own screens where there is one. Never a filled disc: its edge is too hard.
+- Icons show how things are right now: how long is left, the next tram, how bright the lamps are. While something plays, it's the cover with the app's own icon as a badge. At rest they're the app's own. [`icons`](../crates/shell/src/icons.rs) paints them ahead, a few rows a frame, as three of them are too slow to draw while they move.
+
+## Words
+
+For the install page and My Knob, after Apple's [guidelines for writing](https://developer.apple.com/design/human-interface-guidelines/writing):
+
+- Say what something does, starting with the verb: "Switch and dim IKEA lights". No slogans and no cleverness.
+- Whole sentences rather than a row of short ones.
+- An error says what happened, then what to do: "Couldn't connect. Check the password and try again."
+- A setting describes what happens when it's on.
+- The same word for the same thing: QR code, Wi-Fi, USB plug, "Couldn't".
 
 The font differs. The radio uses Apple's San Francisco, which can't be released with this. This uses Google Sans Flex, with rounded numerals for the big times.
 
@@ -111,6 +122,7 @@ What plays decides, unless someone is using the knob. Start a song from a phone 
 - It waits until nobody has touched the knob for 5 seconds, or 20 if the music was already on when it was last used. The clock gives way at once.
 - Setup, an alarm, an update, a talking assistant and the Timer app with a timer running stay where they are.
 - While the knob's own room is quiet it shows what plays in another room, and controls that. Starting something here plays it at home, and a timer rings at home. A room someone chose stays for ten minutes.
+- After a restart they're back where they were: in the app, or in all apps with the last one in the middle. From Settings that's all apps, too.
 - The last app, station, timer length and brightness are remembered, and so are the alarms.
 - An alarm needs the time, which comes from the network. After a power cut it's back once Wi-Fi is. One that came due while the knob was off doesn't ring late.
 - A timer or an alarm nobody answers sounds for ten minutes.
@@ -193,7 +205,7 @@ Phones can keep My Knob next to their apps. Three things follow from it being a 
 They come from the page that installs knob-os, in `crates/house/src/update.rs`.
 
 1. A release on GitHub publishes the page, and its tag is the version. Next to the firmware is `latest.txt`: the version, size and hash, the notes of the release and of the ones before it, and a signature over all that. A knob shows what came since the version it had. Knobs don't ask GitHub itself: it sends them on to other servers, and only answers so many strangers. The public key is in the firmware; the private one is a secret of the GitHub repo. The chip can check signatures itself, but switching that on can't be undone, so the firmware does it.
-2. The knob looks about once a day, and when Settings or My Knob opens, and says "Update". What's new can be read there and on My Knob, and either can start it. With Auto-update on, as it is at first, it installs by itself: once the clock has been up and nobody has touched the knob for ten minutes, unless something plays, a timer runs, an alarm is less than fifteen minutes away or the battery is under half. Whoever comes back stops it. It restarts into the dimmed clock, without lighting up a dark room, and says what happened to whoever wakes it. A version that didn't stay isn't tried again like that.
+2. The knob looks about once a day, and when Settings or My Knob opens, and says "Update". What's new can be read there and on My Knob, and either can start it, with at least 30% battery. With Auto-update on, as it is at first, it installs by itself: once the clock has been up and nobody has touched the knob for ten minutes, unless something plays, a timer runs, an alarm is less than fifteen minutes away or the battery is under half. Whoever comes back stops it. It restarts into the dimmed clock, without lighting up a dark room, and says what happened to whoever wakes it. A version that didn't stay isn't tried again like that.
 3. It writes what arrives to the slot it isn't running from, 64 KB at a time, and reads each piece back. Only once the hash of all of it is right does that slot start next, so anything that goes wrong until here changes nothing. The first versions kept all of it in memory until then, and a knob that had been on for days had no room for that.
 4. It restarts, and the new version is on trial. It stays once its interface runs and it has found `latest.txt` again, so whatever stays can always get the next one.
 5. If it crashes, hangs or hasn't managed that in three minutes, the knob restarts, and the bootloader goes back to the version before. Settings then says so. The radio's bootloader can't do that, so this needs ours, which an install from the page puts there.
@@ -231,7 +243,7 @@ The screen doesn't wait for any of it: the network gets the other core.
 
 The person this is for likes how the LVGL radio works day to day, so that's what a knob does when left alone:
 
-- **Switched on**, it shows a flower that opens until the network, the time and what the speakers do are all there, and only then the app. Without speakers it goes on 4 seconds after it's online, without a network after 12 or 20, and right away for a touch or a turn. After 7 seconds it says what it waits for. See `crates/shell/src/boot.rs`.
+- **Switched on**, it shows a flower that opens until the network, the time and what the speakers do are all there, and only then the app for what plays, or where they were. Without speakers it goes on 4 seconds after it's online, without a network after 12 or 20, and right away for a touch or a turn. After 7 seconds it says what it waits for. See `crates/shell/src/boot.rs`.
 - **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after a minute without a touch. "Idle after" in Settings makes it 15 seconds to 10 minutes, though never less than a minute if something is paused. A running timer shows instead. The screen then has 30% of its usual light, and at least 5%.
 - **It doesn't rest while someone waits for something**: an update they asked for, the assistant, a running timer, a round of Slip. With a code for a phone, departures, an alarm being set or the release notes on screen, it waits three minutes longer. "Idle after" counts from the end of all that, so they also see how it went. What someone changes on My Knob that they'd look for here lights the screen up. Apps say which it is with `stays` in `crates/shell/src/app.rs`.
 - **Holding the app in the middle of all apps** picks it up. A turn of the knob moves it, or it follows the finger while the others make room, and at the edge the row comes along. It's put down by letting go, or with a tap if they let go before moving it. The knob keeps the order. An app that's new gets the place its manifest asks for, right after the app it would follow.

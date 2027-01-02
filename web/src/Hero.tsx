@@ -8,12 +8,12 @@ import { useTurning } from "./turning";
 import { Wheel } from "./Wheel";
 
 const FACES: (Shot & { name: string })[] = [
-  { name: "Bloom", scene: "idle-bloom", at: 3000, says: "A clock that's a flower, with a petal for the hour", hands: true },
-  { name: "Prism", scene: "idle-prism", at: 3600, says: "The time inside a ring of light", hands: true },
-  { name: "Sand", scene: "idle-sand", at: 3000, says: "A clock whose hand rakes sand", hands: true },
+  { name: "Bloom", scene: "idle-bloom", at: 3000, says: "A clock shaped like a flower, with one petal marking the hour", hands: true },
+  { name: "Prism", scene: "idle-prism", at: 3600, says: "A clock inside a ring of light", hands: true },
+  { name: "Sand", scene: "idle-sand", at: 3000, says: "A clock that draws lines in sand", hands: true },
   { name: "Bubble", scene: "idle-bubble", at: 3600, says: "A clock with round, blue numbers", hands: true },
   { name: "Glance", scene: "idle-glance", at: 3600, says: "The time, temperature, rain, next tram and battery", hands: true },
-  { name: "Weather", scene: "weather", at: 2700, says: "How warm it is, with the next twelve hours around it" },
+  { name: "Weather", scene: "weather", at: 2700, says: "The temperature, with a ring showing the next 12 hours" },
   { name: "Quarters", scene: "idle", at: 2500, says: "A green clock with four large numbers" },
 ];
 
@@ -86,11 +86,11 @@ export function Hero() {
 
   return (
     <section className="hero">
-      <h1>A small OS for a round knob</h1>
-      <p>Radio and Spotify on your Sonos speakers. Timers, alarms, the weather and your next bus.</p>
+      <h1>One knob for music, lights and timers</h1>
+      <p>Knob OS is free software for the Waveshare ESP32-S3 knob. It plays radio and Spotify on Sonos speakers, dims your lights, and shows the time and weather when you’re not using it.</p>
       <div className="hero-links">
-        <Button label="Choose your apps" size="lg" variant="primary" href="#apps" />
-        <Button label="See the code" size="lg" variant="secondary" href="https://github.com/RostiMelk/knob-os" />
+        <Button label="Choose apps" size="lg" variant="primary" href="#apps" />
+        <Button label="View on GitHub" size="lg" variant="secondary" href="https://github.com/RostiMelk/knob-os" />
       </div>
       <div ref={row} className="turntable lit" style={lit(String(front))}>
         {FACES.map(({ name, ...shot }, i) => (

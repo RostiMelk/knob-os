@@ -215,11 +215,11 @@ impl Desk {
                 App::Known(_) if ask.query == "app" && s.people.is_empty() => form("hidden"),
                 App::Known(app) if !s.people.is_empty() => s.at_home(ask.query == ADDED, &authorize(app, &s.secret, us)),
                 App::Wrong => form(""),
-                App::Asking(_) => wait("Checking with Spotify", "This takes a moment."),
+                App::Asking(_) => wait("Checking Client ID…", "This takes a few seconds."),
                 App::Known(app) => said("Sign in to Spotify",
-                    "Your knob gets to see your playlists, your podcasts and what you played lately. It can\u{2019}t change anything.",
+                    "The knob can see your playlists, podcasts and recently played music. It can\u{2019}t change anything in your account.",
                     &format!(
-                        "<a class=\"main\" href=\"{}\">Continue to Spotify</a><a class=\"quiet\" href=\"{PAGE}?app\">Use another Client ID</a>",
+                        "<a class=\"main\" href=\"{}\">Continue to Spotify</a><a class=\"quiet\" href=\"{PAGE}?app\">Use a different Client ID</a>",
                         html(&authorize(app, &s.secret, us))
                     ),
                 ),
@@ -250,20 +250,20 @@ impl Desk {
                     self.bell.signal(());
                     Reply::See(GUEST.into())
                 }
-                None => Reply::Bad(again("Scan the code on the knob once more.")),
+                None => Reply::Bad(again("Scan the QR code on the knob again.")),
             },
             ("GET", GUEST) => self.with(|s| match &s.guest {
                 Guest::None => Reply::See(PAGE.into()),
-                Guest::Here(_) | Guest::Busy => wait("Signing you in", "Your playlists are on their way to the knob."),
+                Guest::Here(_) | Guest::Busy => wait("Signing in…", "Your playlists are being added to the knob."),
                 Guest::In(name) => said(&format!("Hi, {}", html(name)),
-                    "What you play shows up on the knob, the latest first.",
+                    "Your playlists are on the knob, with the ones you played last at the top.",
                     DONE,
                 ),
-                Guest::Out(Failed::Uninvited) => said("You\u{2019}re not invited yet",
-                    "Whoever set up the knob has to add you under User Management in Spotify\u{2019}s dashboard, with the email you use for Spotify.",
+                Guest::Out(Failed::Uninvited) => said("Your account isn\u{2019}t added yet",
+                    "Ask the person who set up the knob to add you under User Management in Spotify\u{2019}s dashboard, with the email you use for Spotify.",
                     AGAIN,
                 ),
-                Guest::Out(_) => Reply::Page(again("Spotify didn\u{2019}t let the knob in.")),
+                Guest::Out(_) => Reply::Page(again("Spotify didn\u{2019}t accept the sign-in. Try again in a few minutes.")),
             }),
             _ => Reply::Unknown,
         }
@@ -275,8 +275,8 @@ impl State {
     /// `more` is where someone else can sign in.
     fn at_home(&self, added: bool, more: &str) -> Reply {
         match &self.link {
-            Link::Here(_) | Link::Busy if added => return wait("Adding it", "This takes a moment."),
-            Link::In(title) if added => return said(&format!("{} is on the knob", html(title)), "It\u{2019}s among the playlists.", DONE),
+            Link::Here(_) | Link::Busy if added => return wait("Adding playlist…", "This takes a few seconds."),
+            Link::In(title) if added => return said(&format!("Added {}", html(title)), "You\u{2019}ll find it with your other playlists on the knob.", DONE),
             _ => {}
         }
         let person = |(i, name): (usize, &String)| {
@@ -339,5 +339,5 @@ fn wait(title: &str, about: &str) -> Reply {
 }
 
 fn again(about: &str) -> Cow<'static, str> {
-    laid_out("", "That didn\u{2019}t work", about, AGAIN)
+    laid_out("", "Couldn\u{2019}t sign in", about, AGAIN)
 }

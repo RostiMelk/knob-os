@@ -146,12 +146,9 @@ pub const MAX_GLOWS: usize = 2;
 /// An app's, those around two icons, and what rings over all of it.
 pub const MAX_RINGS: usize = 4;
 
-const EMPTY: Cmd = Cmd {
-    shape: Shape::Fill { rect: Rect::EMPTY },
-    color: 0,
-    alpha: 0,
-    bounds: Rect::EMPTY,
-};
+impl Cmd {
+    pub const NONE: Cmd = Cmd { shape: Shape::Fill { rect: Rect::EMPTY }, color: 0, alpha: 0, bounds: Rect::EMPTY };
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align {
@@ -218,7 +215,7 @@ impl Zoom {
 impl List {
     pub const fn new() -> List {
         List {
-            cmds: [EMPTY; MAX_CMDS],
+            cmds: [Cmd::NONE; MAX_CMDS],
             len: 0,
             text: [0; MAX_TEXT],
             text_len: 0,

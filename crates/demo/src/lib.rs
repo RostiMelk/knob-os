@@ -366,6 +366,7 @@ pub struct Home {
     words: usize,
     thinking_since: Option<u32>,
     update_since: Option<u32>,
+    looks_until: Option<u32>,
     /// Since when, what's to come, and which network it's about, if it has a
     /// name.
     setup: Option<(u32, &'static [(u32, Step)], Option<usize>)>,
@@ -390,6 +391,7 @@ impl Home {
             words: 0,
             thinking_since: None,
             update_since: None,
+            looks_until: None,
             setup: None,
             lamps: LAMPS,
             office: Some(0),
@@ -480,6 +482,7 @@ impl Home {
         }
         let (title, by) = self.named(self.song);
         shell.event(Event::Track { source: Source::Spotify, title, by, art: art(self.song).filter(|_| !self.slow), state: State::Playing });
+        shell.event(Event::Along { at: 94, of: 252 });
         shell.event(Event::Queue { at: self.song, of: self.queued() });
         self.tell_songs(self.song, shell);
     }
@@ -553,12 +556,13 @@ impl Home {
             Action::Network(seek) => self.setup = self.seek(seek, now),
             Action::Assistant(ask) => self.talk(ask, shell, now),
             Action::Update => self.update_since = Some(now),
+            Action::Newest => self.looks_until = Some(now + 900),
             Action::Leaving(stop) => leaving(shell, stop),
             Action::Episodes(show) => episodes(shell, show),
             Action::Lamps => self.shine(shell),
             Action::Lamp(which, dim) => self.switch(which as usize, dim, shell),
             Action::Coffee(what) => self.pour(what, shell),
-            Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) | Action::Newest | Action::Unattended(_) => {}
+            Action::Prefer(_) | Action::Haptic(_) | Action::SignOut(_) | Action::Unattended(_) => {}
         }
     }
 
@@ -791,9 +795,13 @@ impl Host for Home {
         }
         self.hear(shell, now);
         self.step(shell, now);
+        if self.looks_until.is_some_and(|t| now >= t) {
+            self.looks_until = None;
+            shell.event(Event::Looked(shell.services.system.bars > 0));
+        }
         if let Some(t) = self.update_since {
             let percent = ((now - t) / 60).min(100) as u8;
-            if matches!(self.data, Data::Crowded) && percent > 30 {
+            if self.slow && percent > 30 {
                 self.update_since = None;
                 shell.event(Event::NotUpdated(Setback::Lost));
             } else {
@@ -801,7 +809,7 @@ impl Host for Home {
             }
         }
         self.listening_since.is_some() || self.thinking_since.is_some() || self.loading_until.is_some()
-            || self.update_since.is_some() || self.setup.is_some()
+            || self.update_since.is_some() || self.looks_until.is_some() || self.setup.is_some()
     }
 }
 

@@ -57,7 +57,7 @@ impl MyKnob<'_> {
             ("GET", PAGE) => Reply::Page(self.page()),
             ("POST", PAGE) => match self.wanted(ask.body) {
                 Some(what) if change(what) => Reply::Json("{}".into()),
-                _ => Reply::Bad("The knob can\u{2019}t do that.".into()),
+                _ => Reply::Bad("The knob doesn\u{2019}t support that setting.".into()),
             },
             // It is.
             ("GET", HERE) => Reply::Json("{}".into()),
@@ -133,7 +133,7 @@ impl MyKnob<'_> {
             // It has the same people.
             (Module::Podcasts, spotify::PAGE, or(self.spotify.names().join(", "), "Not signed in")),
             (Module::Lights, lights::PAGE, or(self.lights.about(), "Not connected")),
-            (Module::Departures, departures::PAGE, or(self.stops.names().join(", "), "No stops yet")),
+            (Module::Departures, departures::PAGE, or(self.stops.names().join(", "), "No stops")),
         ]
         .into_iter()
         .filter(|(app, ..)| self.modules.has(*app) && (*app != Module::Podcasts || !self.modules.has(Module::Spotify)))

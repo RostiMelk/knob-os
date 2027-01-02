@@ -14,7 +14,7 @@ use house::photo::Studio;
 use house::place::Town;
 use house::spotify::Desk;
 use shell::knob::Host;
-use shell::{Action, Event, Module, Modules, Order, Preferences, Shell, Watch};
+use shell::{Action, Event, Module, Power, Modules, Order, Preferences, Shell, Watch};
 
 const US: std::net::Ipv4Addr = std::net::Ipv4Addr::new(10, 0, 0, 200);
 
@@ -105,15 +105,21 @@ fn what_is_set_on_a_phone_is_set_on_the_knob() {
     front.tick(&mut shell, 48);
     assert!(see(&knob, "/").contains("99.0.0 is ready"));
     let page = see(&knob, "/software");
-    assert!(page.contains("<li>Dogs &amp; cats</li>") && page.contains("class=\"main\" >"));
+    assert!(page.contains("<li>Dogs &amp; cats</li>") && page.contains("class=\"main\"  >"));
     assert!(page.contains("New in 98.0.0</h2><ul class=\"rows notes\"><li>Mice</li>"));
+    // Not on a battery that's nearly empty.
+    block_on(tell(Event::Power(Power::Battery(12))));
+    let page = see(&knob, "/software");
+    assert!(page.contains("at least 30%") && page.contains("class=\"main\"  disabled>"));
+    assert!(matches!(ask(&knob, "POST", "/software", ""), Reply::Bad(_)));
+    block_on(tell(Event::Power(Power::Cable)));
     assert_eq!(ask(&knob, "POST", "/software", ""), Reply::Json("{}".into()));
     let so_far = || knob.answer(&Request { method: "GET", path: "/software", query: "so-far", body: "", bytes: &[], from: 0 }, US);
-    assert_eq!(so_far(), Reply::Json("{\"part\":null,\"newer\":\"99.0.0\"}".into()));
+    assert_eq!(so_far(), Reply::Json("{\"part\":null,\"newer\":\"99.0.0\",\"short\":false}".into()));
     front.tick(&mut shell, 64);
     assert_eq!((shell.front(), shell.services.system.progress), (Module::Settings, Some(0)));
     house::link::mention(Event::Updating(40));
-    assert_eq!(so_far(), Reply::Json("{\"part\":40,\"newer\":\"99.0.0\"}".into()));
+    assert_eq!(so_far(), Reply::Json("{\"part\":40,\"newer\":\"99.0.0\",\"short\":false}".into()));
     // Opening the page has the knob look for one first.
     assert_eq!([(); 2].map(|_| block_on(house::link::wanted())), [Want::Look, Want::Update]);
 

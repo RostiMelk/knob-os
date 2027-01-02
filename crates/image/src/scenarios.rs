@@ -382,7 +382,12 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
-        name: "update-lost", data: Data::Crowded, app: Settings, ms: 4400, from: 300, shots: &[1400, 4300],
+        name: "update-short", data: Data::Crowded, app: Settings, ms: 1600, from: 300, shots: &[1500],
+        input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (700, down(180, 218)), (760, Up)],
+        ..BASE
+    },
+    Scenario {
+        name: "update-lost", data: Data::Slow, app: Settings, ms: 4400, from: 300, shots: &[1400, 4300],
         input: &[(180, RIGHT), (200, RIGHT), (220, RIGHT), (240, RIGHT), (260, RIGHT), (280, RIGHT), (300, RIGHT), (700, down(180, 218)), (760, Up), (1500, down(232, 246)), (1560, Up)],
         ..BASE
     },

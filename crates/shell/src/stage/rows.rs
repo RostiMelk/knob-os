@@ -143,6 +143,10 @@ impl Rows {
         self.cursor.jump(to as f32);
     }
 
+    pub fn glide(&mut self, to: usize) {
+        self.cursor.to = to as f32;
+    }
+
     pub fn turn(&mut self, by: i32, count: usize, s: &mut Services) {
         // Quick turns cover more of a list that would take many.
         let by = if count > 40 { by * by.abs().min(8) } else { by };

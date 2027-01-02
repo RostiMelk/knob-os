@@ -314,8 +314,8 @@ impl Door {
                 let how = self.how.lock(|h| h.get());
                 let hidden = |yes| if yes { "" } else { "hidden" };
                 let wrong = match how {
-                    How::Wrong => "The gateway didn’t take that code. Capital letters count.",
-                    How::Nobody => "Can’t find the gateway. Is it on the same network as the knob?",
+                    How::Wrong => "The code didn’t work. Check it again, including capital letters.",
+                    How::Nobody => "Couldn’t find the gateway. Check that it’s on the same network as the knob.",
                     _ => "",
                 };
                 Reply::Page(part(
@@ -345,7 +345,7 @@ impl Door {
                     self.typed.signal(Typed::Blink(id));
                     Reply::Json("{}".into())
                 }
-                Err(_) => Reply::Bad("Which one?".into()),
+                Err(_) => Reply::Bad("Couldn’t find that lamp.".into()),
             },
             ("POST", PAGE) => {
                 let code = field(ask.body, "code").map(|c| c.trim().to_string());

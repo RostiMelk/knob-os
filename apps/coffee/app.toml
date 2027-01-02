@@ -1,6 +1,6 @@
 name = "Coffee"
 tagline = "Who made it"
-about = "Who makes the coffee at the office."
+about = "Keep track of who makes coffee at the office."
 color = "#b9764a"
 group = "around"
 order = 49
@@ -11,11 +11,11 @@ permissions = ["network"]
 key = "token"
 label = "Sanity token"
 kind = "secret"
-help = "For Sanity’s own offices. The knob reads who works there from one project and logs coffee in another, so the token has to work for both."
+help = "This app only works at Sanity’s offices. It reads the people from one project and logs coffee in another, so the token needs access to both."
 example = "sk…"
 steps = [
   "Find the organization’s ID with `npx sanity@latest organizations list`",
-  "Make a token with it: `npx sanity@latest tokens create \"Coffee knob\" --organization ID --grant project:r3dzy7he=viewer --grant project:j7764jbe=editor`",
-  "Paste it here. Sanity shows it only once",
+  "Create a token with that ID: `npx sanity@latest tokens create \"Coffee knob\" --organization ID --grant project:r3dzy7he=viewer --grant project:j7764jbe=editor`",
+  "Copy the token and paste it here. It’s only shown once",
 ]
 

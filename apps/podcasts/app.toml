@@ -1,6 +1,6 @@
 name = "Podcasts"
 tagline = "What’s new"
-about = "What’s new in your podcasts on Spotify."
+about = "Play new episodes of the podcasts you follow on Spotify."
 color = "#14cdb6"
 group = "listen"
 order = 32

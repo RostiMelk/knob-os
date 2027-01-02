@@ -726,6 +726,12 @@ impl<'a, N: Net, M: Memory> Sonos<'a, N, M> {
         }
         let art = self.picture.1;
         self.news.push(News::Track { source: track.source, title: track.title, by: track.by, art, state });
+        let time = |name| seconds(&field(&position, name)).and_then(|s| u32::try_from(s).ok());
+        if matches!(track.source, Source::Spotify | Source::Podcast)
+            && let (Some(at), Some(of)) = (time("RelTime"), time("TrackDuration"))
+        {
+            self.news.push(Event::Along { at, of }.into());
+        }
         state.is_on()
     }
 

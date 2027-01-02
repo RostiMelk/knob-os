@@ -63,7 +63,7 @@ select{appearance:none;flex:0 1 auto;min-width:0;max-width:60%;min-height:44px;m
 <main>
 <h1>My Knob</h1>
 <div class="faces" role="radiogroup" aria-label="Clock">{watches}<a class="new" href="/photo"><i style="--it:{icon:plus}"></i><span>{new}</span></a></div>
-<ul class="rows keep" hidden><li><div class="row"><button><i style="--on:#5c91ff;--it:{icon:smartphone}"></i><span>Add to home screen<small>Opens without a code</small></span></button><button aria-label="Not now"></button></div></li></ul>
+<ul class="rows keep" hidden><li><div class="row"><button><i style="--on:#5c91ff;--it:{icon:smartphone}"></i><span>Add to home screen<small>Open it without a QR code</small></span></button><button aria-label="Not now"></button></div></li></ul>
 <ul class="rows">
 <li><label class="row"><i style="--on:#f5a524;--it:{icon:sun-medium}"></i><span class="light"><input type="range" name="light" aria-label="Brightness" min="5" max="100" step="5" value="{light}"></span></label></li>
 <li><label class="row"><i style="--on:#8b7bff;--it:{icon:moon}"></i><span>Idle after</span><select name="rest">{rests}</select></label></li>
@@ -80,11 +80,11 @@ select{appearance:none;flex:0 1 auto;min-width:0;max-width:60%;min-height:44px;m
 </ul>
 <dialog aria-labelledby="add" tabindex="-1" autofocus>
 <h2 id="add">Add to home screen</h2>
-<ol class="apple"><li><h2>Tap Share <i style="--it:{icon:share}"></i></h2><p>If you don’t see it, it’s behind the button with three dots.</p></li><li><h2>Choose Add to Home Screen</h2><p>It may be further down the list.</p></li></ol>
-<ol class="other"><li><h2>Open the browser’s menu</h2></li><li><h2>Choose Add to home screen</h2></li></ol>
+<ol class="apple"><li><h2>Tap Share <i style="--it:{icon:share}"></i></h2><p>If you don’t see it, tap the three dots first.</p></li><li><h2>Tap Add to Home Screen</h2><p>You may need to scroll down.</p></li></ol>
+<ol class="other"><li><h2>Open the browser’s menu</h2></li><li><h2>Tap Add to home screen</h2></li></ol>
 <form method="dialog"><button class="main">Done</button></form>
 </dialog>
-<p class="toast" role="alert" hidden>That didn’t reach the knob. Is your phone on its Wi-Fi?</p>
+<p class="toast" role="alert" hidden>Couldn’t reach the knob. Check that your phone is on the same Wi-Fi.</p>
 </main>
 <script>
 const toast = document.querySelector('.toast'), light = document.querySelector('[name=light]')

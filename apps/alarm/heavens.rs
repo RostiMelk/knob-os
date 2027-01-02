@@ -29,6 +29,15 @@ impl Heavens {
         Heavens { hour: Spring::bouncy(7.0, 16.0, 0.25) }
     }
 
+    pub fn at(minute: u16) -> Heavens {
+        Heavens { hour: Spring::new(minute as f32 / 60.0, 16.0) }
+    }
+
+    /// What the sky is lit with in the app's icon.
+    pub fn shine(&self) -> u32 {
+        blend(0x4a5fb0, 0x3f9bff, self.light().0)
+    }
+
     /// The short way around to `minute` of the day.
     pub fn tick(&mut self, minute: u16, by: Step) -> bool {
         let to = minute as f32 / 60.0;
@@ -72,7 +81,11 @@ impl Heavens {
             *tick = Tick { out: 80, long, color: WHITE, alpha: (alpha * clear) as u8 };
         }
         l.ring(&ring, 32);
+        self.draw_body(l, rgb(self.sky().colors[1]));
+    }
 
+    /// The sun or the moon, on the color of the `sky` around it.
+    pub fn draw_body(&self, l: &mut List, sky: u16) {
         let way = direction(turn(self.hour.at));
         // In 1/16 px.
         let at = |way: i32| MID * 16 + (way * 154 * 16 >> 14);
@@ -94,7 +107,7 @@ impl Heavens {
             dot(l, x, y, 14.0 * moon, rgb(0xe9ecff));
             // The part that's dark has the color of the sky around it.
             let dark = lerp(0.0, 8.0, moon) * 16.0;
-            dot(l, x + dark as i32, y - dark as i32 * 5 / 8, 12.0 * moon, rgb(self.sky().colors[1]));
+            dot(l, x + dark as i32, y - dark as i32 * 5 / 8, 12.0 * moon, sky);
         }
     }
 }

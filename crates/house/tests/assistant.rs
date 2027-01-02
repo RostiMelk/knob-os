@@ -3,7 +3,6 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[allow(dead_code)]
 mod common;
@@ -287,8 +286,10 @@ fn it_only_offers_what_the_apps_on_the_knob_can_do() {
     assert!(matches!(went, Outcome::Told(_)));
 }
 
-/// How much that is.
-static SPOKEN: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// How much that is, in this test.
+    static SPOKEN: Cell<usize> = const { Cell::new(0) };
+}
 
 /// Someone who says as much as OpenAI wants to hear.
 struct Voice;
@@ -297,7 +298,7 @@ impl Ears for Voice {
     async fn listen(&self, mut hear: impl FnMut(&[i16])) {
         loop {
             hear(&[2000; RATE / 40]);
-            SPOKEN.fetch_add(RATE / 40, Ordering::Relaxed);
+            SPOKEN.set(SPOKEN.get() + RATE / 40);
             Timer::after(Duration::from_millis(2)).await;
         }
     }
@@ -621,7 +622,7 @@ fn hold(net: &OpenAi, before: u64, held: u64, until: impl Fn(Talk) -> bool) -> T
     let (notes, desk, board, town) = (Notes::default(), Desk::new(), Board::new(), Town::new());
     notes.set(Key::Openai, "k");
     let others = Others { desk: &desk, board: &board, town: &town };
-    SPOKEN.store(0, Ordering::Relaxed);
+    SPOKEN.set(0);
     let mut shell = home();
     let start = Instant::now();
     let household = async {
@@ -682,7 +683,7 @@ fn letting_go_is_the_end_of_a_question() {
     let asked = net.asked.borrow();
     assert!(asked[2].contains(r#""turn_detection":null"#), "or it would start over when it notices the silence");
     assert_eq!(kinds(&asked[2..]), ["session.update", "input_audio_buffer.commit", "response.create"]);
-    assert_eq!(net.sound.get(), SPOKEN.load(Ordering::Relaxed), "all of it has to get there");
+    assert_eq!(net.sound.get(), SPOKEN.get(), "all of it has to get there");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 name = "Radio"
 tagline = "Live stations"
-about = "Your stations, one turn apart."
+about = "Listen to live radio. Turn to change the station."
 color = "#ff4a3d"
 group = "listen"
 order = 10

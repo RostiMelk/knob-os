@@ -52,7 +52,7 @@ export function Install({ config, installed, packed, done, ask, shows }: Props) 
       done({ ...config, settings: answers, at: Date.now() });
     } catch (e) {
       if (!(e instanceof Problem)) console.error(e);
-      setState({ is: "failed", why: e instanceof Problem ? e.message : "It stopped halfway. Plug the knob in again and retry." });
+      setState({ is: "failed", why: e instanceof Problem ? e.message : "The knob lost its connection. Unplug it, plug it back in and try again." });
     }
   };
 
@@ -70,7 +70,7 @@ export function Install({ config, installed, packed, done, ask, shows }: Props) 
         </div>
         <Button
           className="install-button"
-          label={busy ? `${Math.floor(part * 100)}%` : !ready ? "Connect" : state.is === "done" ? "Install again" : "Install"}
+          label={busy ? `${Math.floor(part * 100)}%` : !ready ? "Connect" : state.is === "done" ? "Reinstall" : "Install"}
           size="lg"
           variant={state.is === "done" ? "secondary" : "primary"}
           isDisabled={!supported || busy}
@@ -84,24 +84,24 @@ export function Install({ config, installed, packed, done, ask, shows }: Props) 
 const WHEN = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 function words(state: State, plugged: Plugged | undefined, left: string[], last?: string): [string, string] {
-  if (!supported) return ["Open this page in Chrome or Edge to install", "On a computer. Other browsers can’t reach the knob over USB."];
+  if (!supported) return ["Open this page in Chrome or Edge", "You can only install over USB from Chrome or Edge on a computer."];
   switch (state.is) {
     case "busy":
-      return ["Installing", "Keep the knob plugged in. It restarts by itself."];
+      return ["Installing…", "Keep the knob plugged in. It restarts when it’s done."];
     case "done":
-      return ["It’s on your knob", "The screen shows what to do next, and so does the guide below."];
+      return ["Knob OS is installed", "Follow the steps on the knob to finish setting it up."];
     case "failed":
-      return ["That didn’t work", state.why];
+      return ["Couldn’t install", state.why];
   }
   if (plugged?.flipped) {
-    return ["Turn the plug over", "It works one way up only. Unplug it at the knob, flip it, plug it back in and connect again."];
+    return ["Flip the USB plug", "The knob has two chips, and this is the wrong one. Unplug the cable from the knob, flip it, plug it back in and click Connect."];
   }
   if (plugged) {
     return [
-      "Your knob is connected",
-      `${last ?? "This replaces what’s on it."} A knob that already runs these apps keeps its Wi-Fi.${left.length ? ` ${inWords.format(left)} isn’t ready yet, so it’s left out.` : ""}`,
+      "Knob connected",
+      `${last ?? "Installing replaces the software on the knob."} If it already runs Knob OS, it keeps its Wi-Fi settings.${left.length ? ` ${inWords.format(left)} will be left out because it isn’t available yet.` : ""}`,
     ];
   }
-  if (state.is === "missed") return ["Not in the list?", "Unplug it at the knob, turn the plug over and plug it back in. It works one way up only."];
-  return ["Connect your knob", `Plug it into this computer, then choose it in the list. ${last ?? ""}`];
+  if (state.is === "missed") return ["Knob not in the list?", "Unplug the cable from the knob, flip it, plug it back in and try again."];
+  return ["Connect your knob", `Plug it into this computer with a USB cable, click Connect and choose it from the list. ${last ?? ""}`];
 }

@@ -6,10 +6,11 @@ use crate::WHITE;
 use crate::anim::{Spring, Step};
 use crate::app::{App, Module, Stays};
 use crate::assets::{self, ICONS_38, TEXT_16};
+use crate::color::Tint;
 use crate::ground::Ground;
 use crate::host::{Account, Action, Event, Haptic, MAX_EPISODES, MAX_SHOWS, MAX_UNFINISHED, Order, Source, State};
 use crate::services::Services;
-use crate::stage::{self, Carousel, Looking, NEAR, Row, Rows, SMALL, Tile, Waits, Way};
+use crate::stage::{self, Carousel, Looking, NEAR, Row, Rows, SMALL, Tile, Waits, Way, live};
 use crate::text::Str;
 
 /// How long it says how far it jumped.
@@ -375,6 +376,23 @@ impl App for AppMain {
             self.page = Page::Shows;
             self.looking.touch(s.now());
         }
+    }
+
+    fn pictured(&self, s: &Services) -> bool {
+        !AppMain::has_one(s)
+    }
+
+    fn badge(&self) -> Option<usize> {
+        Some(assets::PODCASTS_BADGE)
+    }
+
+    fn live(&self, l: &mut List, s: &Services) {
+        live::along(l, s, self.tint(s).unwrap_or(Module::Podcasts.tint()));
+    }
+
+    /// Around what plays, or is paused.
+    fn tint(&self, s: &Services) -> Option<Tint> {
+        Some(s.playback.tint).filter(|tint| AppMain::has_one(s) && *tint != Tint::PLAIN)
     }
 
     fn status(&self, s: &Services) -> Str<48> {

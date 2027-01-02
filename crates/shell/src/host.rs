@@ -32,7 +32,7 @@ pub enum Action {
     /// Remember these.
     Prefer(Preferences),
     /// Someone looks at the settings. If there's a newer version, say so in
-    /// `Event::Latest`.
+    /// `Event::Latest`, and `Event::Looked` either way.
     Newest,
     /// Install it.
     Update,
@@ -172,6 +172,8 @@ pub enum Event<'a> {
     State(State),
     /// What's on. Saying it again changes nothing.
     Track { source: Source, title: &'a str, by: &'a str, art: Option<Image>, state: State },
+    /// How far it is, in seconds, if it ends.
+    Along { at: u32, of: u32 },
     /// Loudness from the microphone, 0..=255.
     Level(u8),
     /// Everything heard so far.
@@ -191,6 +193,8 @@ pub enum Event<'a> {
     Preferences(Preferences),
     /// The latest version there is, and what it brings. It may be this one.
     Latest { version: &'a str, notes: &'a [&'a str] },
+    /// Whether it could find out about that, after `Action::Newest` too.
+    Looked(bool),
     /// Percent written.
     Updating(u8),
     NotUpdated(Setback),
@@ -602,6 +606,14 @@ pub enum Power {
 }
 
 impl Power {
+    /// An update takes this much, in percent. One that stops halfway does no
+    /// harm, but the knob would be empty soon after.
+    pub const ENOUGH: u8 = 30;
+
+    pub fn is_enough(&self) -> bool {
+        !matches!(self, Power::Battery(left) if *left < Power::ENOUGH)
+    }
+
     /// The battery is about to run out, at so many percent.
     pub fn low(&self) -> Option<u8> {
         match self {
@@ -683,8 +695,9 @@ pub struct Preferences {
     /// With nothing on, the clock comes up this many seconds after someone was
     /// last there. One of `RESTS`.
     pub rest: u16,
-    /// Whose music was on.
+    /// The app they used last, and whether they've gone from there to all apps.
     pub app: Option<Module>,
+    pub home: bool,
     pub order: Lineup,
     pub station: u8,
     /// How long the timer was.
@@ -696,5 +709,5 @@ pub struct Preferences {
 
 impl Preferences {
     pub const RESTS: [u16; 6] = [15, 30, 60, 120, 300, 600];
-    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, updates: true, watch: Watch::Quarters, rest: 60, app: None, order: Module::ALL, station: 0, minutes: 5, alarms: [None; MOST_ALARMS], best: 0 };
+    pub const DEFAULT: Preferences = Preferences { light: 80, calm: false, updates: true, watch: Watch::Quarters, rest: 60, app: None, home: true, order: Module::ALL, station: 0, minutes: 5, alarms: [None; MOST_ALARMS], best: 0 };
 }

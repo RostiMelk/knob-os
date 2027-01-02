@@ -19,7 +19,7 @@ use gfx::photo::BAND;
 use resvg::{tiny_skia, usvg};
 
 /// The shell's own icons, by what it calls them.
-const ICONS: [(&str, &str); 35] = [
+const ICONS: [(&str, &str); 36] = [
     ("BACK", "arrow-left"),
     ("CHECK", "check"),
     ("DOWNLOAD", "download"),
@@ -55,6 +55,7 @@ const ICONS: [(&str, &str); 35] = [
     ("FLAME", "flame"),
     ("TROPHY", "trophy"),
     ("UNDO", "undo-2"),
+    ("TRAM", "tram-front"),
 ];
 
 /// And the ones that say what it's like outside.
@@ -79,6 +80,10 @@ const SKY: [(&str, &str); 14] = [
 const FIRST_ICON: u32 = 0xE000;
 const FIRST_SKY: u32 = 0xE100;
 
+/// In the font with lights.
+const GLOW: char = '0';
+const SHADE: char = '1';
+
 /// As large as four of them fit around a clock.
 const NUMERALS: f32 = 200.0;
 
@@ -86,6 +91,9 @@ const NUMERALS: f32 = 200.0;
 const TILE: usize = 120;
 /// And covers in a list.
 const THUMB: usize = 42;
+/// And what's in the corner of a cover, for these.
+const BADGE: usize = 34;
+const BADGES: [&str; 3] = ["radio", "spotify", "podcasts"];
 /// How wide app icons are on the page, for screens with two pixels per point.
 const PAGE_ICON: usize = 96;
 
@@ -134,10 +142,14 @@ fn main() {
     for size in [18, 26, 38] {
         save(&format!("icons_{size}.font"), icon_font(&root, &ICONS, FIRST_ICON, size));
     }
+    save("lights.font", lights(TILE));
     save("sky_26.font", icon_font(&root, &SKY, FIRST_SKY, 26));
     let icons = (FIRST_ICON..).zip(ICONS).chain((FIRST_SKY..).zip(SKY));
-    let mut names = format!("pub const TILE: i32 = {TILE};\npub const THUMB: i32 = {THUMB};\n");
+    let mut names = format!("pub const TILE: i32 = {TILE};\npub const THUMB: i32 = {THUMB};\npub const BADGE: i32 = {BADGE};\n");
+    names.extend(BADGES.iter().enumerate().map(|(i, app)| format!("pub const {}_BADGE: usize = {i};\n", app.to_uppercase())));
+    names += &format!("const BADGES: usize = {};\n", BADGES.len());
     names.extend(icons.map(|(code, (name, _))| format!("pub const {name}: &str = \"\\u{{{code:x}}}\";\n")));
+    names += &format!("pub const GLOW: &str = \"{GLOW}\";\npub const SHADE: &str = \"{SHADE}\";\n");
     save("names.rs", names.into_bytes());
 
     save("track.dial", faces::track());
@@ -172,11 +184,16 @@ fn main() {
         all.iter().map(|path| Picture::load(path)).collect()
     };
     // One under the other: the apps in launcher order, the sounds, and what goes
-    // with songs they like. And then sand, and the stations. For a knob they're
-    // packed.
-    let icons: Vec<_> = drawn.iter().map(|icon| Picture::draw(&without_live(icon), 1024)).collect();
+    // with songs they like. And then a bulb, off and on, sand, the
+    // stations, and badges: those are last, as tiles after them wouldn't start at
+    // a multiple of 16 bytes, which takes longer to draw. For a knob they're packed.
+    let icons: Vec<_> = drawn.iter().map(|icon| Picture::draw(icon, 1024)).collect();
     let mut all: Vec<u8> = icons.iter().chain(&pictures("assets/sounds")).flat_map(|p| p.shrink(TILE).to_565()).collect();
     all.extend(Picture::draw(&fs::read_to_string(root.join("assets/liked.svg")).unwrap(), TILE).to_565());
+    for name in ["bulb-off", "bulb"] {
+        let drawn = fs::read_to_string(root.join(format!("assets/app-icons/{name}.svg"))).unwrap();
+        all.extend(Picture::draw(&drawn, 1024).shrink(TILE).to_565());
+    }
     all.extend(faces::sand(&root.join("assets/faces")));
     let folder = root.join("assets/stations");
     let mut stations: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(folder.join("stations.json")).unwrap()).unwrap();
@@ -191,6 +208,10 @@ fn main() {
         );
         let png = base64::engine::general_purpose::STANDARD.encode(fs::read(&path).unwrap());
         station["logo"] = format!("data:image/png;base64,{png}").into();
+    }
+    for app in BADGES {
+        let drawn = fs::read_to_string(root.join(format!("assets/app-icons/badge-{app}.svg"))).unwrap();
+        all.extend(Picture::draw(&drawn, 1024).shrink(BADGE).to_565());
     }
     let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
     packed.write_all(&all).unwrap();
@@ -333,6 +354,31 @@ fn sharpen(v: u8) -> u8 {
     ((v as f32 / 255.0).powf(0.8) * 255.0).round() as u8
 }
 
+/// Light from below for an icon, with a fine grain, and what makes a picture end
+/// in the dark. A font has 16 steps, so the grain is also what hides those.
+fn lights(size: usize) -> Vec<u8> {
+    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+    let drawn = |code: char, cover: &dyn Fn(f32, f32, f32) -> f32| {
+        let mut seed = 7u32;
+        let mut coverage = Vec::new();
+        for i in 0..size * size {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let noise = (seed >> 16 & 255) as f32 / 255.0 - 0.5;
+            let at = |v: usize| (v as f32 + 0.5) / size as f32 * 2.0 - 1.0;
+            let cover = cover(at(i % size), at(i / size), noise).clamp(0.0, 1.0);
+            let between = if cover > 0.0 && cover < 1.0 { noise / 15.0 } else { 0.0 };
+            coverage.push(((cover + between).clamp(0.0, 1.0) * 255.0) as u8);
+        }
+        Drawn { code, advance: size as u16 * 16, w: size, h: size, x: 0, y: 0, coverage }
+    };
+    let edge = |x: f32, y: f32, from: f32| smooth(((1.0 - x.hypot(y)) / (1.0 - from)).clamp(0.0, 1.0));
+    let glow = |x: f32, y: f32, noise: f32| {
+        let near = (1.0 - x.hypot(y - 0.6) / 1.24).max(0.0);
+        near.powf(1.25) * edge(x, y, 0.6) * (1.0 + noise * 0.3) * 1.15
+    };
+    pack(size as i32, vec![drawn(GLOW, &glow), drawn(SHADE, &|x, y, _| 1.0 - edge(x, y, 0.5))])
+}
+
 fn icon_font(root: &Path, all: &[(&str, &str)], first: u32, size: u32) -> Vec<u8> {
     let icons: String = (0..all.len()).map(|i| char::from_u32(first + i as u32).unwrap()).collect();
     let glyphs = icons.chars().map(|c| {
@@ -406,18 +452,6 @@ fn logo(path: &Path) -> Vec<u8> {
 struct Picture {
     size: usize,
     px: Vec<[f32; 3]>,
-}
-
-/// An app's icon without what the knob draws itself, in `App::live`.
-fn without_live(icon: &str) -> String {
-    let Some((before, live)) = icon.split_once("<g id=\"live\">") else { return icon.into() };
-    let mut open = 1;
-    let end = live.match_indices('<').find_map(|(at, _)| {
-        let tag = &live[at..];
-        open += tag.starts_with("<g ") as i32 - tag.starts_with("</g>") as i32;
-        (open == 0).then_some(at + "</g>".len())
-    });
-    [before, &live[end.unwrap()..]].concat()
 }
 
 fn svg(drawing: &str, size: usize) -> tiny_skia::Pixmap {

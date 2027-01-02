@@ -2,14 +2,15 @@ use gfx::glow::{COLORS, blend};
 use gfx::{Glow, H, List, W, Zoom};
 
 use crate::anim::{Spring, Step, lerp, smooth, stretch};
-use crate::app::{MODULES, Module};
-use crate::assets::TILE;
+use crate::app::{Apps, MODULES, Module};
+use crate::assets::{BADGE, TILE};
 use crate::color::Tint;
 use crate::ground::whole;
 use crate::host::Haptic;
+use crate::icons::{Icon, Icons};
 use crate::services::Services;
 use crate::stage::{Carousel, MID, TILE_Y};
-use crate::{FLICK, assets, stage};
+use crate::{BLACK, FLICK, assets, stage};
 
 /// Between apps, and before they've closed in on each other.
 const GAP: f32 = 124.0;
@@ -69,21 +70,17 @@ struct Carried {
     edge_ms: u32,
 }
 
-/// Draws what an app's icon shows right now.
-pub type Live<'a> = &'a mut dyn FnMut(Module, &mut List);
-
-/// Its middle is in 1/16 px, and `size` in px.
-pub fn icon(l: &mut List, (x, y): (i32, i32), size: f32, app: Module, live: Live) {
-    let size = (size * 16.0) as i32;
-    l.scaled(x, y, size, app.icon(), 32);
-    l.zoomed(Zoom { size: size / (W / 16), x, y }, |l| live(app, l));
-}
-
-/// Dims what's there by covering it with what's `around` it, as its parts would
-/// show through each other.
-fn dim(l: &mut List, at: (i32, i32), size: f32, around: u16, alpha: u32) {
-    if alpha < 32 {
-        l.disc(at.0, at.1, (size * 16.0) as i32 + 8, around, 32 - alpha);
+/// An app's, its middle in 1/16 px, and `size` in px.
+pub fn icon(l: &mut List, (x, y): (i32, i32), size: f32, icon: Icon, alpha: u32) {
+    /// The middle of a badge from that of its icon, and the gap around it.
+    const OFF: i32 = 37;
+    const GAP: i32 = 6;
+    let part = |px: i32| (size * (px * 16) as f32 / TILE as f32 + 0.5) as i32;
+    l.scaled(x, y, part(TILE), icon.image, alpha);
+    if let Some(badge) = icon.badge {
+        let (x, y) = (x + part(OFF), y + part(OFF));
+        l.disc(x, y, part(BADGE + 2 * GAP), BLACK, 32);
+        l.scaled(x, y, part(BADGE), assets::badge(badge), alpha);
     }
 }
 
@@ -157,14 +154,14 @@ impl Launcher {
 
     /// What comes up from below: the color of the app in the middle, and more of
     /// it where someone pulls that up.
-    pub fn light(&self, around: u16, s: &Services) -> Option<Glow> {
+    pub fn light(&self, around: u16, apps: &mut Apps, s: &Services) -> Option<Glow> {
         // Until then an app covers it.
         let (rest, pulled) = (part(self.away(), 0.3, 1.0), self.light.at);
         let strong = rest.max(pulled);
         if strong < 0.02 {
             return None;
         }
-        let tint = self.tint(s);
+        let tint = self.tint(apps, s);
         let (near, around) = (tint.near(REST), whole(around));
         let colors = core::array::from_fn(|i| {
             let t = i as f32 / (COLORS - 1) as f32;
@@ -175,14 +172,15 @@ impl Launcher {
     }
 
     /// Halfway between two apps, it's that between their colors.
-    fn tint(&self, s: &Services) -> Tint {
+    fn tint(&self, apps: &mut Apps, s: &Services) -> Tint {
+        let mut of = |app: Module| apps.get(app).tint(s).unwrap_or(app.tint());
         if let Some(carried) = &self.carried {
-            return carried.app.tint();
+            return of(carried.app);
         }
         // In steps, as each has all of the light drawn again.
         let at = stage::floor(self.row.at.at * 4.0 + 0.5) as f32 / 4.0;
         let left = stage::floor(at);
-        nth(s, left).tint().toward(&nth(s, left + 1).tint(), at - left as f32)
+        of(nth(s, left)).toward(&of(nth(s, left + 1)), at - left as f32)
     }
 
     /// 0 with the app filling the screen, 1 when it's an icon.
@@ -446,16 +444,15 @@ impl Launcher {
         })
     }
 
-    /// Everything but the app on its way, on the color `around` it. `live` draws
-    /// what an icon shows right now.
-    pub fn draw(&self, l: &mut List, s: &Services, front: Module, status: &str, around: u16, live: Live) {
+    /// How much can be seen of what's around the app on its way.
+    pub fn others(&self) -> f32 {
+        part(self.away(), 0.6, 1.0)
+    }
+
+    /// Everything but the app on its way, on the color `around` it.
+    pub fn draw(&self, l: &mut List, s: &Services, front: Module, status: &str, icons: &Icons) {
         let count = count(s);
-        let t = self.away();
-        let others = part(t, 0.6, 1.0);
-        // Nothing of it can be seen yet.
-        if others == 0.0 {
-            return;
-        }
+        let (t, others) = (self.away(), self.others());
         let on_its_way = self.card(front, s).is_some();
         // The press that opened it isn't meant for the app in the middle.
         let press = if t == 1.0 { s.press } else { 0.0 } - RAISE * self.raised.at;
@@ -464,9 +461,9 @@ impl Launcher {
         l.alpha = (others * there * 32.0) as u8;
         match &self.carried {
             Some(c) => {
-                self.draw_others(l, s, c, around, live);
+                self.draw_others(l, s, c, icons);
                 l.offset.0 = c.hang.at as i32;
-                icon(l, (MID * 16, TILE_Y * 16), stage::pressed(TILE as f32, press), c.app, live);
+                icon(l, (MID * 16, TILE_Y * 16), stage::pressed(TILE as f32, press), icons.of(c.app), 32);
                 l.offset.0 = 0;
             }
             None => {
@@ -475,8 +472,7 @@ impl Launcher {
                     if (count > 2 || (0..count).contains(&i)) && !(on_its_way && app == front) {
                         let size = if far < 0.5 { stage::pressed(size, press) } else { size };
                         let at = ((x * 16.0) as i32, TILE_Y * 16);
-                        icon(l, at, size, app, live);
-                        dim(l, at, size, around, lerp(32.0, FAINT, far) as u32);
+                        icon(l, at, size, icons.of(app), lerp(32.0, FAINT, far) as u32);
                     }
                 }
             }
@@ -502,7 +498,7 @@ impl Launcher {
 
     /// All but the one that's carried. They leave its place free, and pass under
     /// it from one side to the other.
-    fn draw_others(&self, l: &mut List, s: &Services, carried: &Carried, around: u16, live: Live) {
+    fn draw_others(&self, l: &mut List, s: &Services, carried: &Carried, icons: &Icons) {
         let n = count(s) - 1;
         let at = self.row.at.at;
         let near = at as i32;
@@ -515,8 +511,7 @@ impl Launcher {
             let (x, size) = (W as f32 / 2.0 + place * GAP, TILE as f32 * SMALL);
             if x + size / 2.0 > 0.0 && x - size / 2.0 < W as f32 {
                 let at = ((x * 16.0) as i32, TILE_Y * 16);
-                icon(l, at, size, app, live);
-                dim(l, at, size, around, FAINT as u32);
+                icon(l, at, size, icons.of(app), FAINT as u32);
             }
         }
     }

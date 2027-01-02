@@ -8,12 +8,12 @@ li:nth-child(4n) i{--on:#a5e8b4}
 .add i{--on:#ffffff24!important;color:var(--text);font-size:24px;font-weight:400;line-height:1}
 </style>
 <main>
-<div class="about"><img src="{icon}" alt=""><p>Everyone’s playlists and podcasts are on the knob.</p></div>
-<form method="post" action="/spotify"><ul class="rows">{people}<li><a class="row add" href="{more}"><i aria-hidden="true">+</i><span>Add someone</span></a></li></ul></form>
+<div class="about"><img src="{icon}" alt=""><p>Playlists and podcasts from these accounts show up on the knob.</p></div>
+<form method="post" action="/spotify"><ul class="rows">{people}<li><a class="row add" href="{more}"><i aria-hidden="true">+</i><span>Add account</span></a></li></ul></form>
 <form method="post" action="/spotify">
-<label>Is a playlist missing, like Discover Weekly? Open it in Spotify, then tap Share and Copy link.
+<label>Missing a playlist, like Discover Weekly? Open it in Spotify, tap Share and Copy link, then paste the link here.
 <input name="link" type="url" placeholder="https://open.spotify.com/playlist/…" required autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
-<p class="wrong" role="alert" {hidden}>That isn’t a link to a playlist or an album on Spotify.</p>
-<button class="main">Add to the knob</button>
+<p class="wrong" role="alert" {hidden}>Paste a link to a Spotify playlist or album.</p>
+<button class="main">Add playlist</button>
 </form>
 </main>

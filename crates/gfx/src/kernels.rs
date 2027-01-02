@@ -305,10 +305,14 @@ pub struct Across([From; BLOCKS]);
 const BLOCKS: usize = crate::W as usize / 8 + 1;
 
 impl Across {
+    #[inline(always)]
+    pub fn new() -> Across {
+        Across([From { at: [0; 8], part: [0; 8] }; BLOCKS])
+    }
+
     /// `u` and every `step` from there, 16.16, for the first `blocks`.
-    pub fn new(mut u: i32, step: i32, blocks: usize) -> Across {
-        let mut across = Across([From { at: [0; 8], part: [0; 8] }; BLOCKS]);
-        for from in &mut across.0[..blocks] {
+    pub fn put(&mut self, mut u: i32, step: i32, blocks: usize) {
+        for from in &mut self.0[..blocks] {
             for (at, part) in from.at.iter_mut().zip(&mut from.part) {
                 // Past either end nobody looks at it.
                 *at = (u >> 16).clamp(0, PAIRS as i32 - 1) as u16;
@@ -316,7 +320,6 @@ impl Across {
                 u += step;
             }
         }
-        across
     }
 }
 

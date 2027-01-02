@@ -1,4 +1,4 @@
-use gfx::{List, Ring, Tick, rgb};
+use gfx::{List, MARKS, Ring, Tick};
 
 use crate::alarms::DAY;
 use crate::anim::{Spring, Step, lerp};
@@ -117,12 +117,32 @@ impl App for AppMain {
         out
     }
 
+    fn pictured(&self, _s: &Services) -> bool {
+        false
+    }
+
+    /// Its ruler again, with fewer marks and heavier ones.
     fn live(&self, l: &mut List, s: &Services) {
+        // How many marks there'd be all around, and how many are seen either way.
+        const AROUND: i32 = 30;
+        const FAR: i32 = 9;
         let t = &s.timer;
         // What's left, or how long it would be.
-        let minutes = if t.running { t.left.div_ceil(MINUTE) } else { self.minutes(s) as u32 };
-        live::minutes(l, minutes as usize, rgb(0xffd9a0));
-        live::number(l, minutes, 185, 1.84, WHITE);
+        let minutes = if t.left > 0 { t.left.div_ceil(MINUTE) as i32 } else { self.minutes(s) };
+        live::light(l, 0xff8a14, if t.running { 0.9 } else { 0.5 });
+        let mut ring = Ring { turn: (-minutes * 65536 / AROUND) as u16, width: 9 * 16, ..Ring::NONE };
+        for i in (minutes - FAR).max(0)..=(minutes + FAR).min(MAX_MINUTES) {
+            let (color, most) = if i < minutes { (ORANGE, 32) } else { (WHITE, 20) };
+            let alpha = most * (FAR + 1 - (i - minutes).abs()) / (FAR + 1);
+            if i != minutes {
+                ring.ticks[i as usize * MARKS / AROUND as usize % MARKS] = Tick { out: 112, long: 240, color, alpha: alpha as u8 };
+            }
+        }
+        l.ring(&ring, 32);
+        l.bar((MID * 16, 18 * 16), (MID * 16, 62 * 16), 12 * 16, WHITE, 32);
+        let mut text = Str::<8>::new();
+        text.number(minutes as u32);
+        live::says_low(l, text.as_str(), WHITE);
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {

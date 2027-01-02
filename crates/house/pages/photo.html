@@ -30,7 +30,7 @@ label.main{color:var(--ground)}
 </style>
 <div class="stage"><div id="knob" class="knob photo"><div class="lens"><canvas id="photo" width="360" height="360"></canvas><div class="time" aria-hidden="true"><span></span><b></b></div><canvas id="front" width="360" height="360"></canvas></div></div></div>
 <main>
-<div class="about"><h2 id="title">A photo for your knob</h2><p id="about">It shows behind the clock when nothing plays.</p></div>
+<div class="about"><h2 id="title">Photo clock</h2><p id="about">Use a photo as the background for the clock.</p></div>
 <form>
 <fieldset class="options" hidden>
 <div class="option" role="radiogroup" aria-label="Clock"><span>Clock</span><span class="two"><label><input type="radio" name="at" value="top" checked>Top</label><label><input type="radio" name="at" value="bottom">Bottom</label></span></div>
@@ -195,7 +195,7 @@ const show = () => {
   over.clearRect(0, 0, SIDE, SIDE)
   over.putImageData(copy, 0, TOP)
   if (!any) front = null
-  if (behind) hint(any ? about : 'Nothing here can stand in front of the clock. Try moving the photo.')
+  if (behind) hint(any ? about : 'No people or pets near the clock. Try moving the photo.')
 
   // The clock is a pale one of the photo's most colorful color.
   few.drawImage(under.canvas, 0, 0, 36, 36)
@@ -231,7 +231,7 @@ const attempt = async () => {
   await trying
   waits = false
   if (send.hidden || send.disabled) return
-  trying = post('/photo?try').then(() => say('Looks good?', 'Also on your knob. Drag or pinch it.'), () => {})
+  trying = post('/photo?try').then(() => say('Adjust your photo', 'Drag to move, pinch to zoom. The knob shows it too.'), () => {})
 }
 
 /** Carries on above the photo with what's behind, never with what's in front. */
@@ -320,7 +320,7 @@ const see = (photo) => new Promise((done, fail) => {
   worker.onerror = fail
   worker.onmessage = ({ data }) => {
     wait()
-    if (data.percent) return hint(`Downloading, ${data.percent}%`)
+    if (data.percent) return hint(`Downloading… ${data.percent}%`)
     // That was for the photo before this one.
     if (data.id !== id) return
     clearTimeout(quiet)
@@ -333,26 +333,26 @@ const see = (photo) => new Promise((done, fail) => {
 })
 const stop = () => { clearTimeout(quiet); worker?.terminate(); worker = null }
 
-let about = 'People and pets stand in front of the clock. A 5 MB download, once.'
+let about = 'Shows people and pets in front of the clock. Downloads 5 MB the first time.'
 const hint = (text) => { $('#depth').textContent = text }
 hint(about)
 /** Only once they ask, as it's a lot to download. */
 const look = async () => {
   if (!wanted.checked || low || depth) return
   const chosen = photo
-  hint('Looking for what’s in front…')
+  hint('Processing photo…')
   try {
     const seen = await see(photo)
     if (photo !== chosen || !wanted.checked) return
     depth = seen
-    about = 'People and pets stand in front of the clock.'
+    about = 'Shows people and pets in front of the clock.'
     if (!moved) settle()
     show()
   } catch {
     if (photo !== chosen || !wanted.checked) return
     stop()
     wanted.checked = false
-    hint('That didn’t work. Check that the phone is online, then try again.')
+    hint('Couldn’t process the photo. Check your internet connection and try again.')
   }
 }
 wanted.onchange = () => {
@@ -368,7 +368,7 @@ for (const at of document.querySelectorAll('[name=at]')) at.onchange = () => {
   lens.classList.toggle('low', low)
   wanted.disabled = low
   if (low && !depth) stop()
-  hint(low ? 'For a clock at the top.' : about)
+  hint(low ? 'Only available with the clock at the top.' : about)
   look()
   if (!moved) settle()
   show()
@@ -382,7 +382,7 @@ $('#pick').onchange = async ({ target }) => {
   try {
     await image.decode()
   } catch {
-    return fail('This browser can’t open that one. Try another photo.')
+    return fail('Couldn’t open this photo. Try another one.')
   }
   // Large ones are slow to move around.
   const less = Math.min(1, 1080 / Math.min(image.naturalWidth, image.naturalHeight))
@@ -401,7 +401,7 @@ $('#pick').onchange = async ({ target }) => {
   send.hidden = $('.options').hidden = false
   pick.className = 'quiet'
   pick.textContent = 'Choose another'
-  say('Looks good?', 'Drag or pinch it to fit.')
+  say('Adjust your photo', 'Drag to move, pinch to zoom.')
   look()
 }
 
@@ -447,10 +447,10 @@ $('form').onsubmit = async (e) => {
   try {
     await trying
     await post('/photo')
-    say('It’s on your knob', 'You can close this page now.')
+    say('Photo saved', 'You can close this page now.')
     send.hidden = $('.options').hidden = true
   } catch {
-    fail('That didn’t reach the knob. Is the phone on the same Wi-Fi?')
+    fail('Couldn’t reach the knob. Check that your phone is on the same Wi-Fi.')
   }
   send.disabled = false
   send.textContent = 'Set as clock'

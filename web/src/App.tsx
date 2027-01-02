@@ -79,7 +79,7 @@ export function App() {
     const owner = setUpIn(app);
     if (!owner) return;
     const done = isSetUp(owner, settings);
-    return { label: "Set up", name: done ? `${owner.name} is set up` : `Set up ${owner.name}`, done, open: () => setAsking({ app: owner }) };
+    return { label: "Set up", name: done ? `Change ${owner.name} settings` : `Set up ${owner.name}`, done, open: () => setAsking({ app: owner }) };
   };
 
   const tuned = () => {
@@ -91,7 +91,7 @@ export function App() {
   /** How much of an installation is done. */
   const [part, setPart] = useState<number>();
 
-  const [says, setSays] = useState("Pick one to see it, or try it yourself");
+  const [says, setSays] = useState("You can turn, tap and swipe this knob");
   const [shown, setShown] = useState<Shown>();
   const shows = useRef(0);
   /** Up and down take turns. */
@@ -103,25 +103,25 @@ export function App() {
     switch (what) {
       case "Turn":
         if (view === "timer") return ["Turn to set the minutes", "turn"];
-        if (view === "idle") return ["A real turn wakes the clock", "turn"];
-        if (view !== "app") return ["Turn to choose one", "turn"];
-        return ["Turn to browse or adjust", "turn"];
+        if (view === "idle") return ["Turn to wake it up", "turn"];
+        if (view !== "app") return ["Turn to browse your apps", "turn"];
+        return ["Turn to scroll or adjust", "turn"];
       case "Tap":
         if (view === "launcher") return ["Tap to open the app", "tap"];
         if (view === "songs") return ["Tap a song to play it", "tap"];
         if (view === "speakers") return ["Tap to add or remove a speaker", "tap"];
-        if (view === "timer") return ["Tap to start or pause it", "tap"];
+        if (view === "timer") return ["Tap to start or pause", "tap"];
         if (view === "idle") return ["Tap to go back to the app", "tap"];
-        return ["Tap to choose or play", "tap"];
+        return ["Tap to select or play", "tap"];
       case "Hold":
         if (view === "launcher") return ["Hold an app, then turn to move it", "hold"];
-        if (!chosen.has(HOLDS.id)) return [`Hold for the ${HOLDS.name.toLowerCase()}, once it's installed`];
-        return [`Hold for the ${HOLDS.name.toLowerCase()}`, "hold"];
+        if (!chosen.has(HOLDS.id)) return [`Turn on ${HOLDS.name} to hold and talk`];
+        return [`Hold to talk to the ${HOLDS.name.toLowerCase()}`, "hold"];
       case "Swipe":
-        if (view === "launcher") return swipes.current++ % 2 ? ["Swipe down to go back", "down"] : ["Swipe up for the clock", "up"];
+        if (view === "launcher") return swipes.current++ % 2 ? ["Swipe down to go back", "down"] : ["Swipe up to show the clock", "up"];
         if (view === "speakers" || view === "songs") return ["Swipe down to close", "down"];
-        if (view === "timer") return ["Swipe up to put it away", "up"];
-        if (chosen.has(PULLS.id) && swipes.current++ % 2) return [`Swipe down for the ${PULLS.name.toLowerCase()}`, "down"];
+        if (view === "timer") return ["Swipe up to close", "up"];
+        if (chosen.has(PULLS.id) && swipes.current++ % 2) return [`Swipe down to open the ${PULLS.name.toLowerCase()}`, "down"];
         return ["Swipe up to see all apps", "up"];
     }
   };
@@ -190,8 +190,8 @@ export function App() {
 
       <section className="setup">
         <header>
-          <h2 className="title">Choose your apps</h2>
-          <p>Switch one on and it opens on the knob. The home it’s in is made up.</p>
+          <h2 className="title">Choose apps</h2>
+          <p>Turn on an app to try it on the knob here. The preview uses sample data.</p>
         </header>
         {groups.map((g) => (
           <section key={g.id} className="group" aria-labelledby={`group-${g.id}`}>
@@ -274,12 +274,12 @@ function AppRow({ app, chosen, choose, more }: RowProps) {
           <p className="app-about" data-away={fix !== undefined}>
             {app.about}
             {app.pretends
-              ? " Not ready yet, so you can only try it here."
+              ? " Coming soon. You can try it here."
               : uses.length > 0 && ` Uses ${inWords.format(uses)}.`}
           </p>
           {fallback && (
             <div data-away={fix === undefined}>
-              <Button label={`Add ${fallback.name} for sound`} size="sm" onClick={() => choose(fallback.id, true)} />
+              <Button label={`Add ${fallback.name} to play sound`} size="sm" onClick={() => choose(fallback.id, true)} />
             </div>
           )}
         </div>

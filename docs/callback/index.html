@@ -127,12 +127,12 @@ form>.rows{margin-top:0}
 @media (prefers-reduced-motion:reduce){body,button,.main,.quiet,.switch::before{transition:none!important}.knob::after{animation:none}.busy::before{animation-duration:4s}::view-transition-group(root),::view-transition-old(root),::view-transition-new(root){animation:none}}
 </style>
 <meta name="referrer" content="no-referrer">
-<title>Back to your knob</title>
+<title>Sign in to Spotify</title>
 <div class="stage"><div id="knob" class="knob spotify"></div></div>
 <main>
-<h1 id="title">One last tap</h1>
-<p id="about">Your phone has to be on the same Wi-Fi as the knob.</p>
-<a id="go" class="main" hidden>Finish on the knob</a>
+<h1 id="title">Finish signing in</h1>
+<p id="about">Your phone needs to be on the same Wi-Fi as the knob.</p>
+<a id="go" class="main" hidden>Continue</a>
 </main>
 <script>
 // Spotify only sends people to a safe address, and a knob doesn't have one. So
@@ -153,8 +153,8 @@ const sorry = (title, about) => {
   $('about').textContent = about
 }
 
-if (asked.has('error')) sorry('Not signed in', 'Scan the code on the knob again if you change your mind.')
-else if (!code || !atHome) sorry('Something is missing', 'Scan the code on the knob again.')
+if (asked.has('error')) sorry('Sign-in canceled', 'To sign in, scan the QR code on the knob again.')
+else if (!code || !atHome) sorry('Couldn’t sign in', 'Scan the QR code on the knob again.')
 else {
   $('go').href = `http://${state}/callback?code=${encodeURIComponent(code)}`
   $('go').hidden = false

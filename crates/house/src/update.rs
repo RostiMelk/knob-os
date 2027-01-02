@@ -13,7 +13,7 @@ use ed25519_compact::{PublicKey, Signature};
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use sha2::{Digest, Sha256};
-use shell::{Event, Setback, VERSION};
+use shell::{Event, Power, Setback, VERSION};
 
 use crate::link::{self, Change, Latest, News, Want, change, how_it_is_set, tell, Set};
 use crate::net::{Ask, Net, piecemeal};
@@ -40,8 +40,10 @@ const RELEASES: &str = "https://github.com/RostiMelk/knob-os/releases";
 /// How long it leaves everything else to come up first.
 const SETTLED: Duration = Duration::from_secs(20);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-/// Until the next try, and how old an answer still does for Settings.
+/// Until the next try.
 const WHILE: Duration = Duration::from_secs(10 * 60);
+/// How old an answer still does for whoever opens the settings.
+const JUST: Duration = Duration::from_secs(30);
 /// While it's on trial.
 const SOON: Duration = Duration::from_secs(5);
 /// Of the flash, as much as gets wiped at once.
@@ -127,23 +129,28 @@ impl Release {
 
 /// What the latest one brings, and a way to it.
 pub fn answer(ask: &Request) -> Reply {
-    let Set { latest, progress, preferences, .. } = how_it_is_set();
+    let Set { latest, progress, preferences, power, .. } = how_it_is_set();
+    let short = !power.is_enough();
     if ask.method == "POST" {
+        if short {
+            return Reply::Bad("Charge the knob to update.".into());
+        }
         let done = latest.is_some_and(|l| l.version != VERSION) && change(Change::Update);
-        return if done { Reply::Json("{}".into()) } else { Reply::Bad("There\u{2019}s nothing to install.".into()) };
+        return if done { Reply::Json("{}".into()) } else { Reply::Bad("There\u{2019}s no update to install.".into()) };
     }
     let newer = latest.as_ref().is_some_and(|l| l.version != VERSION);
     if ask.query == "so-far" {
         let part = progress.map_or("null".into(), |p| format!("{p}"));
         let newer = latest.filter(|_| newer).map_or("false".into(), |l| format!("\"{}\"", l.version));
-        return Reply::Json(format!("{{\"part\":{part},\"newer\":{newer}}}"));
+        return Reply::Json(format!("{{\"part\":{part},\"newer\":{newer},\"short\":{short}}}"));
     }
     link::look_for_newer();
     let known = latest.is_some();
     let Latest { version, notes, skipped } = latest.unwrap_or_else(|| Latest { version: VERSION.into(), notes: Vec::new(), skipped: Vec::new() });
     let about = match newer {
-        true => format!("The knob has {VERSION} now."),
-        false => "The knob looks for a new version every day, and when you open this.".into(),
+        true if short => format!("Charge the knob to at least {}% to update.", Power::ENOUGH),
+        true => format!("You have version {VERSION}."),
+        false => "The knob checks for updates every day.".into(),
     };
     let list = |notes: &[String]| -> String { notes.iter().map(|note| format!("<li>{}</li>", html(note))).collect() };
     let older: String = skipped.iter().map(|(version, notes)| format!("<h2>New in {}</h2><ul class=\"rows notes\">{}</ul>", html(version), list(notes))).collect();
@@ -157,6 +164,7 @@ pub fn answer(ask: &Request) -> Reply {
         .replace("{about}", &about)
         .replace("{auto}", if preferences.updates { "checked" } else { "" })
         .replace("{newer}", hidden(!newer))
+        .replace("{short}", if short { "disabled" } else { "" })
         .replace("{any}", hidden(notes.is_empty()))
         .replace("{release}", &more)
         .replace("{notes}", &list(&notes))
@@ -333,6 +341,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory, spare: &impl Spare) -> ! 
     }
     loop {
         let found = updates.look().await;
+        tell(Event::Looked(found)).await;
         let again = match found {
             true => DAY,
             false if spare.on_trial() => SOON,
@@ -348,7 +357,7 @@ pub async fn run(net: &impl Net, memory: &impl Memory, spare: &impl Spare) -> ! 
                     }
                 }
                 Either::Second(Want::Unattended(false)) => {}
-                Either::Second(Want::Look) if found && looked.elapsed() < WHILE => {}
+                Either::Second(Want::Look) if found && looked.elapsed() < JUST => tell(Event::Looked(true)).await,
                 _ => break,
             }
         }

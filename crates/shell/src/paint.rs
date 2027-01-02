@@ -31,17 +31,18 @@ impl Shell {
         } else {
             let around = mix(color, BLACK, (self.launcher.dark() * 32.0) as u32);
             l.fill(Rect::SCREEN, around, 32);
-            if let Some(light) = self.launcher.light(around, &self.services) {
+            if let Some(light) = self.launcher.light(around, &mut self.apps, &self.services) {
                 l.spot(light);
             }
             if card.is_none() && self.idle.app().0 < 1.0 {
                 // The clock they woke it from.
                 self.draw_idle(l, 1.0);
             }
-            let selected = self.launcher.selected(&self.services);
-            let status = self.apps.get(selected).status(&self.services);
-            let (apps, services) = (&mut self.apps, &self.services);
-            self.launcher.draw(l, services, self.front, status.as_str(), around, &mut |app, l| apps.get(app).live(l, services));
+            if self.launcher.others() > 0.0 {
+                let selected = self.launcher.selected(&self.services);
+                let status = self.apps.get(selected).status(&self.services);
+                self.launcher.draw(l, &self.services, self.front, status.as_str(), &self.icons);
+            }
             if let Some(card) = card {
                 let size = card.zoom.size * W / 16;
                 if card.icon < 1.0 {
@@ -57,10 +58,8 @@ impl Shell {
                     l.zoom = Zoom::NONE;
                 }
                 if card.icon > 0.0 {
-                    let (apps, services) = (&mut self.apps, &self.services);
-                    let live = &mut |app, l: &mut List| apps.get(app).live(l, services);
                     l.alpha = (card.icon * 32.0) as u8;
-                    icon(l, (card.zoom.x, card.zoom.y), size as f32 / 16.0, self.front, live);
+                    icon(l, (card.zoom.x, card.zoom.y), size as f32 / 16.0, self.icons.of(self.front), 32);
                     l.alpha = 32;
                 }
             }

@@ -61,6 +61,7 @@ pub struct Idle {
     /// What the hands point at, in ms since midnight.
     time: u32,
     outlook: Outlook,
+    stays: bool,
 }
 
 impl Idle {
@@ -76,7 +77,13 @@ impl Idle {
             turned: (0, 0),
             time: 0,
             outlook: Outlook::new(),
+            stays: false,
         }
+    }
+
+    /// The clock and the weather don't take turns anymore.
+    pub fn stay(&mut self) {
+        self.stays = true;
     }
 
     pub fn is_on(&self) -> bool {
@@ -169,8 +176,8 @@ impl Idle {
             self.time = time;
             let next = match self.face {
                 _ if s.timer.running => Face::Timer,
-                Face::Clock if self.since > CLOCK_MS && s.weather.is_some() => Face::Weather,
-                Face::Weather if (self.since <= WEATHER_MS || self.outlook.is_read()) && s.weather.is_some() => Face::Weather,
+                Face::Clock if self.since > CLOCK_MS && !self.stays && s.weather.is_some() => Face::Weather,
+                Face::Weather if (self.since <= WEATHER_MS || self.stays || self.outlook.is_read()) && s.weather.is_some() => Face::Weather,
                 _ => Face::Clock,
             };
             self.go(next, 0);

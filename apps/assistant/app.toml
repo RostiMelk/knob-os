@@ -1,6 +1,6 @@
 name = "Assistant"
 tagline = "Ask out loud"
-about = "Hold the knob and talk. It answers, or does it."
+about = "Ask questions, play music or set a timer with your voice."
 color = "#d8407f"
 group = "around"
 order = 60
@@ -11,7 +11,7 @@ permissions = ["network", "microphone"]
 key = "api_key"
 label = "OpenAI key"
 kind = "secret"
-help = "What you say goes to OpenAI, from when you hold the knob until you let go or stop talking. They charge your account a little for each question."
+help = "The assistant runs on your own OpenAI account, which is charged a small amount for each question. The knob only listens while you hold it."
 example = "sk-…"
 steps = [
   "Create a key at https://platform.openai.com/api-keys",

@@ -32,7 +32,7 @@ const same = (a: Uint8Array, b: Uint8Array) => a.every((v, i) => v === b[i]);
 
 async function file(name: string): Promise<Uint8Array> {
   const got = await fetch(FILES + name).catch(() => undefined);
-  if (!got?.ok) throw new Problem("Couldn’t download the firmware. Try again in a while.");
+  if (!got?.ok) throw new Problem("Couldn’t download the software. Check your internet connection and try again.");
   return new Uint8Array(await got.arrayBuffer());
 }
 
@@ -87,10 +87,10 @@ export async function install(port: SerialPort, { apps, settings, stations }: Ch
   try {
     const loader = new ESPLoader({ transport, baudrate: SPEED });
     const chip = await loader.main().catch(() => {
-      throw new Problem("The knob didn’t answer. Unplug it, plug it in again and retry.");
+      throw new Problem("The knob didn’t respond. Unplug it, plug it back in and try again.");
     });
     if (!chip.includes("ESP32-S3")) {
-      throw new Problem("That’s the knob’s other chip. Turn the plug over at the knob and try again.");
+      throw new Problem("The cable is connected to the knob’s other chip. Flip the plug at the knob and try again.");
     }
     // Something else's settings make no sense to it. Its own, and the radio's, stay.
     const known = same(layout, await loader.readFlash(LAYOUT, layout.length));
