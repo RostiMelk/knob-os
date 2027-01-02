@@ -209,6 +209,7 @@ It's OpenAI's realtime model, over one WebSocket (`crates/house/src/assistant`).
 - Opening a connection takes the knob about two seconds, most of it spent on making it secret. So there's always one open, with a sign of life every ten seconds and a new one before OpenAI ends it after an hour. It costs nothing, and no sound goes over it until someone holds the knob. One that died unnoticed loses nothing: all they said goes over the next one.
 - The microphone is on from the hold, whatever the connection does, and off when they're done.
 - Letting go after talking asks the question right away. Who lets go sooner only opened it: then OpenAI notices when they stop, which takes about half a second longer.
+- A swipe calls it off, and so does sliding the finger that holds the knob. It goes back to what it came up over: the same page of an app, the clock, or its own icon.
 - While someone talks or waits, covers, playlists, the weather and the like wait too (`Patient`). The knob does all of that on one core, and a single cover can take it half a second.
 - The speaker gets its connection when the hold starts, and hears about the answer just before its first sound.
 - Measured on a knob with recorded questions: the first words show 1 to 1.5 seconds after the hold starts, 0.3 to 0.5 seconds behind the voice. From letting go to the first sound takes 0.7 to 1.1 seconds, nearly all of it at OpenAI. It was 1.5 to 2.7 seconds after the last word, and over 5 just after the knob started. What a speaker adds to that isn't in there.

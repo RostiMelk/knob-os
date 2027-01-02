@@ -33,8 +33,9 @@ pub trait App {
     /// `asked` is whether someone chose it, or it's just the one that's there.
     fn enter(&mut self, _asked: bool, _s: &mut Services) {}
     /// Another app took its place, or the launcher shows. It can come back from
-    /// behind that as it was, without `enter`.
+    /// behind that as it was, without `enter`. After another app it hears of it.
     fn leave(&mut self, _s: &mut Services) {}
+    fn resume(&mut self) {}
     /// Whether it had a use for the turn; if not, it's the volume's.
     fn turn(&mut self, _by: i32, _s: &mut Services) -> bool {
         false

@@ -75,7 +75,7 @@ impl App for AppMain {
 
     fn swipe(&mut self, to: Swipe, s: &mut Services) {
         // With nowhere to go back to, it at least stops.
-        if to == Swipe::Down {
+        if to != Swipe::Left {
             AppMain::forget(s);
             s.go = Some(Place::Back);
         }

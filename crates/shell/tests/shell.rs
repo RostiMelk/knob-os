@@ -180,7 +180,8 @@ fn a_swipe_up_opens_all_apps_from_every_app_and_a_nudge_does_not() {
         assert_eq!(h.shell.front(), app);
         h.shell.view()
     };
-    for app in Modules::ALL.shown().iter() {
+    // From the assistant it goes back to what that came up over.
+    for app in Modules::ALL.shown().iter().filter(|app| *app != Module::Assistant) {
         assert_eq!(after(app, -40, 100), shell::View::Launcher, "{app:?}, a flick");
         assert_eq!(after(app, -100, 1500), shell::View::Launcher, "{app:?}, slowly");
         assert_eq!(after(app, -40, 600), shell::View::App, "{app:?}, a nudge");
@@ -679,6 +680,8 @@ fn opened_from_all_apps_the_assistant_goes_back_to_them() {
     };
     let h = asked(|h| h.shell.event(Event::Reply("Done")));
     assert_eq!((h.shell.view(), h.shell.front()), (View::Launcher, Module::Assistant), "answered");
+    let up = asked(|h| h.drag(0, -100, 150));
+    assert_eq!((up.shell.view(), up.shell.front()), (View::Launcher, Module::Assistant), "never mind");
     let mut h = asked(|h| h.drag(0, 100, 150));
     assert_eq!((h.shell.view(), h.shell.front()), (View::Launcher, Module::Assistant), "never mind");
     h.shell.open(Module::Departures);
@@ -712,20 +715,71 @@ fn letting_go_after_talking_asks_and_holding_again_asks_something_else() {
 
 #[test]
 fn leaving_the_assistant_calls_off_what_was_asked() {
-    for away in [-100, 100] {
+    for (dx, dy) in [(0, -100), (0, 100), (100, 0)] {
         let mut h = Hand::new("radio,sonos,assistant");
         h.hold();
         h.shell.event(Event::Heard("Set a timer"));
         h.actions();
-        h.drag(0, away, 150);
-        let (front, view) = if away > 0 {
-            (Module::Radio, shell::View::App)
-        } else {
-            (Module::Assistant, shell::View::Launcher)
-        };
-        assert_eq!((h.shell.front(), h.shell.view()), (front, view));
+        h.drag(dx, dy, 150);
+        assert_eq!((h.shell.front(), h.shell.view()), (Module::Radio, View::App));
         assert_eq!(h.actions(), [Action::Assistant(Ask::Forget)]);
     }
+}
+
+#[test]
+fn called_by_accident_the_assistant_leaves_the_page_as_it_was() {
+    let settings = || {
+        let mut h = Hand::new("radio,sonos,assistant");
+        h.shell.event(Event::Time(LUNCH));
+        h.shell.open(Module::Settings);
+        h.wait(300);
+        h.tap_on("Brightness");
+        h.actions();
+        h
+    };
+    let still = |h: &mut Hand| {
+        assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Settings));
+        assert!(says(h, "Brightness") && !says(h, "Reduce motion"), "not the list");
+        assert_eq!(h.actions(), [Action::Assistant(Ask::Listen), Action::Assistant(Ask::Forget)]);
+    };
+    for (dx, dy) in [(0, -100), (0, 100), (100, 0)] {
+        let mut h = settings();
+        h.hold();
+        h.drag(dx, dy, 150);
+        still(&mut h);
+    }
+
+    // With the finger that's still there, however long it was.
+    for ms in [600, 2500] {
+        let mut h = settings();
+        h.shell.input(Input::Down { x: 180, y: 180 });
+        h.wait(ms);
+        assert_eq!(h.shell.front(), Module::Assistant);
+        for y in [150, 120, 90, 70, 60] {
+            h.shell.input(Input::Move { x: 180, y });
+            h.wait(16);
+        }
+        h.shell.input(Input::Up);
+        h.wait(600);
+        still(&mut h);
+    }
+
+    // Nobody keeps a finger all that still while they talk.
+    let mut h = settings();
+    h.shell.input(Input::Down { x: 180, y: 180 });
+    h.wait(2500);
+    h.shell.input(Input::Move { x: 200, y: 130 });
+    h.wait(16);
+    h.shell.input(Input::Up);
+    assert_eq!(h.actions(), [Action::Assistant(Ask::Listen), Action::Assistant(Ask::Answer)]);
+
+    // Over the clock, it's the clock.
+    let mut h = settings();
+    h.wait(300_000);
+    h.hold();
+    h.drag(0, -100, 150);
+    h.wait(300);
+    assert_eq!(h.shell.view(), View::Idle);
 }
 
 #[test]

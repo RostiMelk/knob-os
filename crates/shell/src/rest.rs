@@ -1,7 +1,7 @@
 //! What happens when nobody does anything: which app comes to the front, when
 //! the clock comes up, and how bright the screen is.
 
-use crate::Shell;
+use crate::{Shell, Why};
 use crate::anim::Step;
 use crate::app::Stays;
 use crate::app::Module;
@@ -78,7 +78,7 @@ impl Shell {
             // Worth lighting up for.
             self.used_at = self.now;
         }
-        self.go(app, false);
+        self.go(app, Why::Fits);
     }
 
     /// As if they had left long ago.

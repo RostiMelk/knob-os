@@ -105,6 +105,17 @@ const BAR_MS: u32 = 2500;
 /// A flick this fast counts however short it is, in px per second.
 const FLICK: f32 = 300.0;
 
+/// Why an app comes to the front.
+#[derive(Clone, Copy, PartialEq)]
+enum Why {
+    /// Someone chose it.
+    Asked,
+    /// It's the one for what goes on.
+    Fits,
+    /// Something else was in front for a moment, so it's still as they left it.
+    Back,
+}
+
 /// What they saw when the app in front came up.
 #[derive(Clone, Copy)]
 enum From {
@@ -235,18 +246,17 @@ impl Shell {
         self.timer.close();
         if !modules.has(self.front) {
             let first = self.services.apps().next().unwrap_or(modules.first());
-            self.go(first, false);
+            self.go(first, Why::Fits);
         }
     }
 
     pub fn open(&mut self, to: Module) {
         self.met = true;
         self.used_at = self.now;
-        self.go(to, true);
+        self.go(to, Why::Asked);
     }
 
-    /// `asked` is whether someone chose this app.
-    fn go(&mut self, to: Module, asked: bool) {
+    fn go(&mut self, to: Module, why: Why) {
         self.from = if self.launcher.is_open() {
             From::Home
         } else if self.idle.is_on() {
@@ -269,9 +279,9 @@ impl Shell {
         }
         self.sheet.drawer.close();
         self.timer.close();
-        if asked && to == self.front && from_icon {
+        if why == Why::Asked && to == self.front && from_icon {
             self.apps.get(to).enter(true, &mut self.services);
-        } else if self.swap(to, asked) && !from_icon {
+        } else if self.swap(to, why) && !from_icon {
             self.rise.jump(0.0);
             self.rise.to = 1.0;
         }
@@ -287,14 +297,16 @@ impl Shell {
     }
 
     /// Says whether that changed anything.
-    fn swap(&mut self, to: Module, asked: bool) -> bool {
+    fn swap(&mut self, to: Module, why: Why) -> bool {
         if to == self.front || !self.services.modules.shown().has(to) {
             return false;
         }
         self.apps.get(self.front).leave(&mut self.services);
+        let asked = why == Why::Asked;
         self.before = asked.then_some(self.front);
         self.front = to;
-        self.apps.get(to).enter(asked, &mut self.services);
+        let app = self.apps.get(to);
+        if why == Why::Back { app.resume() } else { app.enter(asked, &mut self.services) }
         if asked && to.manifest().shows.is_some() {
             self.services.prefer(Preferences { app: Some(to), ..self.services.preferences });
         }
@@ -330,7 +342,7 @@ impl Shell {
             Event::Welcome(own) => self.setup.welcome(own),
             Event::Setup(progress) => self.setup.progress(progress),
             Event::Wifi { bars: 1.., .. } => self.setup.online(),
-            Event::Preferences(Preferences { app: Some(app), .. }) if !self.met => self.go(app, false),
+            Event::Preferences(Preferences { app: Some(app), .. }) if !self.met => self.go(app, Why::Fits),
             _ => {}
         }
         if self.setup.is_on() && !was_on {
@@ -352,6 +364,16 @@ impl Shell {
         self.press.to = 0.0;
     }
 
+    /// The app that was in front before this one came up over it.
+    fn behind(&self) -> Option<Module> {
+        self.before.filter(|app| self.services.modules.has(*app))
+    }
+
+    /// Whether the assistant came up over something, rather than out of its icon.
+    fn interrupts(&self) -> bool {
+        self.services.modules.acting_as(Role::Assistant) == Some(self.front) && self.behind().is_some() && !matches!(self.from, From::Home)
+    }
+
     /// To where an app wants to go. Says whether it did.
     fn travel(&mut self) -> bool {
         let Some(place) = self.services.go.take() else { return false };
@@ -370,8 +392,11 @@ impl Shell {
                     From::Rest { home } => self.to_rest = Some(home),
                     _ => {}
                 }
-                if let Some(to) = plays.or(self.before).filter(|app| self.services.modules.has(*app)) {
+                if let Some(to) = plays {
                     self.open(to);
+                } else if let Some(to) = self.behind() {
+                    self.used_at = self.now;
+                    self.go(to, Why::Back);
                 }
             }
             Place::Networks => {

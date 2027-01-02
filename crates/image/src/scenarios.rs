@@ -74,6 +74,7 @@ const PRESS: Input = down(180, 180);
 /// The name of the speakers.
 const PILL: Input = down(180, 68);
 const DRAG_UP: Input = Move { x: 180, y: 60 };
+const DRAG_UP_START: Input = Move { x: 180, y: 178 };
 const DRAG_DOWN: Input = Move { x: 180, y: 260 };
 const DRAG_LEFT: Input = Move { x: 90, y: 180 };
 
@@ -179,6 +180,12 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "assistant", app: Assistant, ms: 5200, from: 300, shots: &[800, 1700, 3400, 5100],
+        ..BASE
+    },
+    // Called by accident, and called off with the same finger.
+    Scenario {
+        name: "assistant-oops", app: Settings, ms: 3400, from: 1000, shots: &[992, 1952, 2208, 2400, 3300],
+        input: &[(400, down(180, 276)), (460, Up), (1200, PRESS), (2000, DRAG_UP_START), (2160, DRAG_UP), (2180, Up)],
         ..BASE
     },
     Scenario {

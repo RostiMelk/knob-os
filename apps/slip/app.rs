@@ -277,9 +277,13 @@ impl AppMain {
 }
 
 impl App for AppMain {
-    fn enter(&mut self, _asked: bool, _s: &mut Services) {
-        // A round that was left goes on, but not at once.
+    /// A round that was left goes on, but not at once.
+    fn resume(&mut self) {
         self.pace = 0.0;
+    }
+
+    fn enter(&mut self, _asked: bool, _s: &mut Services) {
+        self.resume();
         if self.now != Now::Plays {
             (self.now, self.played, self.record) = (Now::Waits, false, false);
         }

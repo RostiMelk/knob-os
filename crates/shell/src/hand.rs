@@ -10,6 +10,9 @@ use crate::{Input, Module, Shell, View};
 
 /// How long after stopping the alarm a tap still belongs to that.
 const DEAF_MS: u32 = 500;
+/// How far a finger that holds the knob slides to call that off. Whoever talks
+/// meanwhile doesn't keep it all that still.
+const AWAY: i32 = 80;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Grip {
@@ -130,9 +133,18 @@ impl Shell {
     }
 
     fn moved(&mut self, x: i32, y: i32) {
-        let can_time = self.timer_app().is_some();
+        let (can_time, interrupts) = (self.timer_app().is_some(), self.interrupts());
         let Some(hand) = &mut self.hand else { return };
         hand.touch.moved(x, y, self.now);
+        // Never mind, without lifting it first.
+        if hand.grip == Grip::Held {
+            let (dx, dy) = hand.touch.way();
+            if dx.abs().max(dy.abs()) >= AWAY && let Some(swipe) = hand.touch.swipe(self.now) {
+                hand.grip = Grip::Kept;
+                self.apps.get(self.front).swipe(swipe, &mut self.services);
+            }
+            return;
+        }
         let (dx, dy) = (x - hand.from.0, y - hand.from.1);
         let bare = self.launcher.is_gone() && !self.idle.is_on() && self.sheet.page().is_none() && !self.timer.drawer.is_open();
         if hand.grip == Grip::Undecided && !hand.touch.still {
@@ -148,6 +160,8 @@ impl Shell {
                 Grip::List
             } else if self.timer.drawer.is_open() || !sideways && dy > 0 && self.launcher.is_gone() && can_time {
                 if sideways { Grip::Loose } else { Grip::Timer }
+            } else if !sideways && bare && interrupts {
+                Grip::Loose
             } else if !sideways && (dy < 0 || !self.launcher.is_gone()) {
                 Grip::Home
             } else if self.launcher.is_open() {
