@@ -22,6 +22,20 @@ fn shrinks_and_squares_a_cover() {
 }
 
 #[test]
+fn only_so_many_take_the_room_of_a_large_one() {
+    let mut all = Sleeves::default();
+    for i in 0..90 {
+        all.put(&format!("{i}"), TWO_COLORS).unwrap();
+    }
+    let large: Vec<_> = (0..90).filter(|i| all.find(&format!("{i}"), Size::Large).is_some()).collect();
+    assert_eq!(large, (58..90).collect::<Vec<_>>(), "the latest, and more than anyone can leaf through");
+    assert!(all.find("0", Size::Small).is_some());
+    // And it can come back.
+    all.put("0", TWO_COLORS).unwrap();
+    assert!(all.find("0", Size::Large).is_some());
+}
+
+#[test]
 fn what_plays_stays_however_many_others_come_by() {
     let mut all = Sleeves::default();
     for name in ["before", "now"] {

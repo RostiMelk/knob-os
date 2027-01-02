@@ -211,8 +211,10 @@ async fn fetch(net: &impl Net, shelf: &Shelf, sound: Sound) {
     let more = |some: &[u8]| {
         shelf.with(|take| {
             // All of it at once, or it's moved about as it grows.
-            take.bytes.reserve_exact(LOOP - take.bytes.len());
-            take.bytes.extend_from_slice(some);
+            match take.bytes.try_reserve_exact(LOOP - take.bytes.len()) {
+                Ok(()) => take.bytes.extend_from_slice(some),
+                Err(_) => take.lost = true,
+            }
         });
     };
     if !piecemeal(net, &url, LOOP, &here, &more).await {

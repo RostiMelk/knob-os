@@ -48,8 +48,11 @@ impl Net for Page {
         self.asked.set(self.asked.get() + 1);
         let range = ask.headers.iter().find(|h| h.0 == "Range").unwrap().1;
         let from: usize = range.trim_start_matches("bytes=").split('-').next().unwrap().parse().unwrap();
-        let all = self.firmware.borrow();
-        all[from..all.len().min(from + self.most)].chunks(2048).for_each(|some| ask.arrived.unwrap()(206, some));
+        let all = self.firmware.borrow().clone();
+        for some in all[from..all.len().min(from.saturating_add(self.most))].chunks(2048) {
+            ask.arrived.unwrap()(206, some);
+            yield_now().await;
+        }
         Ok(Answer { status: 206, body: vec![] })
     }
 
@@ -170,22 +173,29 @@ fn the_script_that_signs_and_the_knob_understand_each_other() {
 
 #[test]
 fn an_update_gets_there_whole_even_if_the_line_breaks() {
-    let page = Page { most: 2 * BLOCK, ..page("99.0.0") };
+    let page = Page { most: BLOCK + 1, ..page("99.0.0") };
     let (notes, flash) = (Notes::default(), Flash::default());
     let shell = try_out(&page, &notes, &flash, true);
-    assert_eq!(page.asked.get(), 2);
+    assert_eq!(page.asked.get(), 4);
     assert_eq!(*flash.there.borrow(), firmware());
     assert!(flash.chosen.get() && flash.restarted.get());
     assert_eq!(shell.services.system.progress, Some(100));
 }
 
 #[test]
-fn what_arrives_damaged_never_touches_the_flash() {
+fn it_gives_up_on_a_page_that_has_nothing_to_give() {
+    let (page, flash) = (Page { most: 0, ..page("99.0.0") }, Flash::default());
+    let shell = try_out(&page, &Notes::default(), &flash, true);
+    assert_eq!((page.asked.get(), shell.services.system.setback), (4, Some(Setback::Lost)));
+}
+
+#[test]
+fn what_arrives_damaged_never_starts() {
     let page = page("99.0.0");
     page.firmware.borrow_mut()[5000] ^= 1;
     let flash = Flash::default();
     let shell = try_out(&page, &Notes::default(), &flash, true);
-    assert!(flash.there.borrow().is_empty() && !flash.chosen.get() && !flash.restarted.get());
+    assert!(!flash.chosen.get() && !flash.restarted.get());
     assert_eq!((shell.services.system.progress, shell.services.system.setback), (None, Some(Setback::Lost)));
 }
 
@@ -238,6 +248,7 @@ fn an_update_with_nobody_there_goes_unseen_until_it_has_restarted() {
         assert_eq!((shell.services.system.progress, shell.services.system.setback), (None, None));
     };
     alone_at(&flash, true);
+    assert_eq!(flash.there.borrow().len(), BLOCK, "it's written as it comes");
     assert!(!flash.chosen.get() && !flash.restarted.get());
     assert_eq!(alone(&notes), None);
 

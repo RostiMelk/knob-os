@@ -11,7 +11,6 @@ use core::cmp::Ordering;
 
 use ed25519_compact::{PublicKey, Signature};
 use embassy_futures::select::{Either, select};
-use embassy_futures::yield_now;
 use embassy_time::{Duration, Instant, Timer};
 use sha2::{Digest, Sha256};
 use shell::{Event, Setback, VERSION};
@@ -47,8 +46,6 @@ const WHILE: Duration = Duration::from_secs(10 * 60);
 const SOON: Duration = Duration::from_secs(5);
 /// Of the flash, as much as gets wiped at once.
 pub const BLOCK: usize = 64 * 1024;
-/// In percent of all the time it takes: the rest is for writing it.
-const ARRIVES: usize = 25;
 
 /// Where the next version goes, while this one runs.
 pub trait Spare {
@@ -250,13 +247,24 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
 
     /// `watched` is whether someone is there to see how far it is.
     async fn bring(&self, next: &Release, watched: bool) -> Option<()> {
-        let progress = |percent| if watched { progress(percent) };
-        let firmware = self.download(next, &progress).await?;
-        for (i, some) in firmware.chunks(BLOCK).enumerate() {
-            self.spare.write(i * BLOCK, some).then_some(())?;
-            progress(ARRIVES + i * BLOCK * (100 - ARRIVES) / firmware.len());
-            // Everyone else gets a turn.
-            Timer::after(Duration::from_millis(10)).await;
+        let pour = RefCell::new(Pour::new(self.spare, next.size)?);
+        let so_far = || pour.borrow().so_far();
+        let more = |some: &[u8]| {
+            let percent = || so_far() * 100 / next.size;
+            let before = percent();
+            pour.borrow_mut().take(some);
+            if watched && percent() != before {
+                progress(percent());
+            }
+        };
+        // Each version has an address of its own, or something on the way might
+        // still give out the one before.
+        let url = format!("{HOME}knob.bin?{}", next.latest.version);
+        let arrived = piecemeal(self.net, &url, next.size, &so_far, &more).await;
+        let pour = pour.into_inner();
+        if !arrived || pour.worn || pour.sum.finalize()[..] != next.sum {
+            log::warn!("{} of {} bytes came{}", pour.written, next.size, if pour.worn { ", and the flash is worn" } else { "" });
+            return None;
         }
         self.memory.set(Key::Tried, &next.latest.version);
         self.memory.set(Key::Before, VERSION);
@@ -268,32 +276,44 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
         }
         chosen.then_some(())
     }
+}
 
-    /// To memory first: what's in the flash stays until this is known to be
-    /// right.
-    async fn download(&self, next: &Release, progress: &impl Fn(usize)) -> Option<Vec<u8>> {
-        let here = RefCell::new(Vec::new());
-        here.borrow_mut().try_reserve_exact(next.size).ok()?;
-        let so_far = || here.borrow().len();
-        let more = |some: &[u8]| {
-            let percent = || so_far() * ARRIVES / next.size;
-            let before = percent();
-            here.borrow_mut().extend_from_slice(some);
-            if percent() != before {
-                progress(percent());
+/// Takes a version as it comes, and has it written block by block: in a knob
+/// that's been on for days, there's no room in memory for all of it. Nothing
+/// starts from there before its hash is known to be right.
+struct Pour<'a, S> {
+    spare: &'a S,
+    size: usize,
+    written: usize,
+    block: Vec<u8>,
+    sum: Sha256,
+    /// The flash didn't keep some of it.
+    worn: bool,
+}
+
+impl<'a, S: Spare> Pour<'a, S> {
+    fn new(spare: &'a S, size: usize) -> Option<Self> {
+        let mut block = Vec::new();
+        block.try_reserve_exact(BLOCK).ok()?;
+        Some(Pour { spare, size, written: 0, block, sum: Sha256::new(), worn: false })
+    }
+
+    fn so_far(&self) -> usize {
+        self.written + self.block.len()
+    }
+
+    fn take(&mut self, mut some: &[u8]) {
+        while !some.is_empty() {
+            let (now, later) = some.split_at(some.len().min(BLOCK - self.block.len()));
+            self.block.extend_from_slice(now);
+            some = later;
+            if self.block.len() == BLOCK || self.so_far() == self.size {
+                self.sum.update(&self.block);
+                self.worn = self.worn || !self.spare.write(self.written, &self.block);
+                self.written += self.block.len();
+                self.block.clear();
             }
-        };
-        // Each version has an address of its own, or something on the way might
-        // still give out the one before.
-        let url = format!("{HOME}knob.bin?{}", next.latest.version);
-        piecemeal(self.net, &url, next.size, &so_far, &more).await.then_some(())?;
-        let here = here.into_inner();
-        let mut sum = Sha256::new();
-        for some in here.chunks(16 * 1024) {
-            sum.update(some);
-            yield_now().await;
         }
-        (sum.finalize()[..] == next.sum).then_some(here)
     }
 }
 

@@ -83,6 +83,9 @@ pub struct Sleeves {
 }
 
 const SLEEVES: usize = 96;
+/// Of those, as many as also have a large one: they take eight times the room.
+/// Still more than the interface can hold on to.
+const LARGE: usize = shell::MAX_SONGS + 8;
 
 struct Sleeve {
     name: String,
@@ -141,16 +144,29 @@ impl Sleeves {
             (s.small.filled, s.large.filled) = (false, false);
             i
         });
+        let large = picture.w.min(picture.h) >= SIZE;
+        if large && self.all[i].large.frame.is_none() {
+            self.all[i].large.frame = self.spare_large();
+        }
         let s = &mut self.all[i];
         self.clock += 1;
         s.used = self.clock;
         if !s.small.filled {
             s.small.draw(&picture, THUMB);
         }
-        if !s.large.filled && picture.w.min(picture.h) >= SIZE {
+        if !s.large.filled && large {
             s.large.draw(&picture, SIZE);
         }
         Some(())
+    }
+
+    /// The one that wasn't looked at for longest, once there are enough.
+    fn spare_large(&mut self) -> Option<Frame> {
+        if self.all.iter().filter(|s| s.large.frame.is_some()).count() < LARGE {
+            return None;
+        }
+        let old = self.all.iter_mut().filter(|s| s.large.frame.is_some() && !self.kept.contains(&s.name)).min_by_key(|s| s.used)?;
+        core::mem::take(&mut old.large).frame
     }
 }
 

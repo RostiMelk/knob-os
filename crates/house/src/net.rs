@@ -129,7 +129,8 @@ impl<W: Wire> Wire for &W {
     }
 }
 
-/// How often it goes on with something that broke off.
+/// How often it goes on with something that broke off, with nothing to show for
+/// it.
 const TRIES: u32 = 4;
 
 /// Gets something large, from where it broke off if it did: `so_far` says how
@@ -141,13 +142,16 @@ pub async fn piecemeal(net: &impl Net, url: &str, size: usize, so_far: &dyn Fn()
             more(&some[..some.len().min(room)]);
         }
     };
-    for _ in 0..TRIES {
-        let range = format!("bytes={}-{}", so_far(), size - 1);
+    let mut tries = 0;
+    while tries < TRIES {
+        let before = so_far();
+        let range = format!("bytes={before}-{}", size - 1);
         let ask = Ask { headers: &[("Range", &range)], wait: Duration::from_secs(90), arrived: Some(&arrived), ..Ask::get(url) };
         _ = net.fetch(&ask).await;
         if so_far() == size {
             return true;
         }
+        tries = if so_far() > before { 0 } else { tries + 1 };
         Timer::after(Duration::from_secs(1)).await;
     }
     false

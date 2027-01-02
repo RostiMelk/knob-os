@@ -29,7 +29,7 @@ version=$(dd if="$1/knob.bin" bs=1 skip=48 count=32 2> /dev/null | tr -d '\0')
   echo "sha256=$(shasum -a 256 "$1/knob.bin" | cut -d ' ' -f 1)"
   [ ! -f "$2/$version.md" ] || lines "$2/$version.md" note=
   # For whoever skips some, the newest first.
-  for past in $(ls "$2" | sed -n 's/\.md$//p' | sort -rV | sed "1,/^$version\$/d"); do
+  for past in $(ls "$2" | sed -n 's/\.md$//p' | sort -rV | awk -v new="$version" 'older; $0 == new { older = 1 }'); do
     lines "$2/$past.md" "past=$past "
   done
 } > "$work/about"
