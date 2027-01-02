@@ -257,7 +257,7 @@ impl App for AppMain {
     }
 
     fn stays(&self, _s: &Services) -> Stays {
-        if matches!(self.page, Page::One | Page::Scan) { Stays::Long } else { Stays::Briefly }
+        if self.page == Page::Stops { Stays::Briefly } else { Stays::Long }
     }
 
     fn status(&self, _s: &Services) -> Str<48> {

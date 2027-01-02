@@ -2,6 +2,7 @@
 name = "Radio"
 tagline = "Live stations"
 about = "Your stations, one turn apart."
+color = "#ff4a3d"
 group = "listen"
 order = 10
 shows = "stations"
@@ -17,6 +18,7 @@ parameters = { station = "Name of the station" }
 name = "Sonos"
 tagline = "Speakers"
 about = "Plays the other apps on your speakers."
+color = "#8f9db6"
 group = "listen"
 screen = false
 order = 20
@@ -45,6 +47,7 @@ about = "Go on with what is paused"
 name = "Spotify"
 tagline = "Your music"
 about = "Everyone’s playlists on one knob."
+color = "#1ed760"
 group = "listen"
 order = 30
 shows = "spotify"
@@ -80,6 +83,7 @@ parameters = { way = "next or previous" }
 name = "Podcasts"
 tagline = "What’s new"
 about = "What’s new in your podcasts on Spotify."
+color = "#14cdb6"
 group = "listen"
 order = 32
 shows = "podcasts"
@@ -96,6 +100,7 @@ parameters = { name = "Name of the podcast" }
 name = "Ambiance"
 tagline = "Rain and waves"
 about = "Rain, waves or a fire, in any room."
+color = "#6b55ff"
 group = "listen"
 order = 34
 shows = "sounds"
@@ -110,6 +115,7 @@ parameters = { sound = "Name of the sound", minutes = "How long. 60 unless they 
 name = "Timer"
 tagline = "Turn to set"
 about = "Rings over whatever app is open."
+color = "#ff9416"
 group = "time"
 order = 40
 role = "timer"
@@ -127,6 +133,7 @@ about = "Stop the countdown"
 name = "Alarm"
 tagline = "Wakes you up"
 about = "Up to four. Rings on your speakers."
+color = "#ff4b88"
 group = "time"
 order = 45
 role = "alarm"
@@ -145,6 +152,7 @@ parameters = { time = "Which one, like 07:30. Empty for the next one" }
 name = "Lights"
 tagline = "Your lamps"
 about = "IKEA lamps on a TRÅDFRI gateway."
+color = "#ffc42e"
 group = "around"
 order = 47
 permissions = ["network"]
@@ -158,6 +166,7 @@ parameters = { lights = "Names of lights or rooms, with commas between them", ho
 name = "Departures"
 tagline = "Next one out"
 about = "Your next bus, tram or train in Norway."
+color = "#2b93ff"
 group = "around"
 order = 50
 permissions = ["network"]
@@ -171,6 +180,7 @@ parameters = { stop = "Name of the stop, if they said one" }
 name = "Slip"
 tagline = "Turn to dodge"
 about = "Walls close in. Turn to slip through."
+color = "#b04dff"
 group = "play"
 order = 55
 
@@ -178,6 +188,7 @@ order = 55
 name = "Assistant"
 tagline = "Ask out loud"
 about = "Hold the knob and talk. It answers, or does it."
+color = "#a45cff"
 group = "around"
 order = 60
 role = "assistant"
@@ -199,6 +210,7 @@ steps = [
 name = "Settings"
 tagline = "Wi-Fi, updates"
 about = "Wi-Fi, speakers, brightness, battery and updates."
+color = "#a9b1c0"
 order = 100
 system = true
 permissions = ["network"]

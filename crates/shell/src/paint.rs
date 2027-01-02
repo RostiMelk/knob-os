@@ -1,11 +1,11 @@
 //! The screen: the app in front, and what goes around and over it.
 
-use gfx::{List, Rect, W, Zoom, mix};
+use gfx::{List, Rect, W, Zoom, mix, rgb};
 
 use crate::ground::Ground;
 use crate::hand::Grip;
 use crate::launcher::icon;
-use crate::{BLACK, Shell, WHITE, assets, stage};
+use crate::{BLACK, Shell, assets, stage};
 
 impl Shell {
     pub fn draw(&mut self, l: &mut List) {
@@ -24,10 +24,9 @@ impl Shell {
             ground.draw(l);
             self.draw_app(l, self.rise.at);
         } else {
-            // Darker, so that the app stands out from it.
-            let around = mix(color, BLACK, 16 - (self.launcher.lift() * 16.0) as u32);
+            let around = mix(color, BLACK, (self.launcher.dark() * 32.0) as u32);
             l.fill(Rect::SCREEN, around, 32);
-            if let Some(light) = self.launcher.light(around) {
+            if let Some(light) = self.launcher.light(around, &self.services) {
                 l.spot(light);
             }
             if card.is_none() && self.idle.app().0 < 1.0 {
@@ -44,7 +43,7 @@ impl Shell {
                     let away = self.launcher.away();
                     // Lighter as soon as it's off the glass.
                     let ground = match ground {
-                        Ground::Plain(color) => Ground::Plain(mix(color, WHITE, (away * 16.0).min(3.0) as u32)),
+                        Ground::Plain(color) => Ground::Plain(mix(color, rgb(self.front.tint().light), (away * 16.0).min(3.0) as u32)),
                         lit => lit,
                     };
                     ground.draw_icon(l, card.zoom.x, card.zoom.y, size);

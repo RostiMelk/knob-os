@@ -438,6 +438,7 @@ impl Front {
 fn apply(shell: &mut Shell, change: Change) {
     let s = &mut shell.services;
     let now = s.preferences;
+    let shows = matches!(change, Change::Light(_) | Change::Watch(_));
     match change {
         Change::Light(light) => s.prefer(Preferences { light, ..now }),
         Change::Calm(calm) => s.prefer(Preferences { calm, ..now }),
@@ -455,6 +456,9 @@ fn apply(shell: &mut Shell, change: Change) {
             shell.open(Module::Settings);
         }
         Change::Room(_) | Change::Update => {}
+    }
+    if shows {
+        shell.look();
     }
 }
 

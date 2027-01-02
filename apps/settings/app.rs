@@ -366,7 +366,7 @@ impl App for AppMain {
     fn stays(&self, _s: &Services) -> Stays {
         match self.page {
             Page::Update => Stays::On,
-            Page::Scan | Page::Town | Page::Phone => Stays::Long,
+            Page::Scan | Page::Town | Page::Phone | Page::Notes => Stays::Long,
             _ => Stays::Briefly,
         }
     }

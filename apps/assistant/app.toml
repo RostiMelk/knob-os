@@ -1,6 +1,7 @@
 name = "Assistant"
 tagline = "Ask out loud"
 about = "Hold the knob and talk. It answers, or does it."
+color = "#a45cff"
 group = "around"
 order = 60
 role = "assistant"

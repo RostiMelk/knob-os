@@ -5,6 +5,7 @@ use gfx::{Image, List};
 
 use crate::anim::Step;
 use crate::assets::app_icon;
+use crate::color::Tint;
 use crate::ground::Ground;
 use crate::host::Event;
 use crate::services::Services;
@@ -12,12 +13,13 @@ use crate::stage::{self, Rows};
 use crate::text::Str;
 use crate::touch::Swipe;
 
-/// Whether an app can make way for the clock, or for one that starts playing.
+/// How long the screen stays as it is with nobody at the knob, before an app
+/// makes way for the clock, or for one that starts playing.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Stays {
-    /// Once nobody uses the knob.
+    /// For as long as they set it to.
     Briefly,
-    /// They're busy with what it shows, though not with the knob.
+    /// Longer: they're busy with what it shows, though not with the knob.
     Long,
     /// Until it's done.
     On,
@@ -88,7 +90,7 @@ pub trait App {
     fn keeps(&self, _x: i32, _y: i32, _s: &Services) -> bool {
         false
     }
-    /// What's behind it, if that isn't up to what plays.
+    /// What's behind it, if that isn't its color, or that of what it plays.
     fn ground(&self, _s: &Services) -> Option<Ground> {
         None
     }
@@ -123,6 +125,8 @@ pub struct Manifest {
     pub id: &'static str,
     pub name: &'static str,
     pub tagline: &'static str,
+    /// `0xRRGGBB`.
+    pub color: u32,
     pub gives: &'static [Ability],
     pub shows: Option<Shows>,
     pub role: Option<Role>,
@@ -142,6 +146,10 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 impl Module {
     pub fn manifest(self) -> &'static Manifest {
         &MODULES[self as usize]
+    }
+
+    pub fn tint(self) -> Tint {
+        Tint::of(self.manifest().color)
     }
 
     pub fn icon(self) -> Image {

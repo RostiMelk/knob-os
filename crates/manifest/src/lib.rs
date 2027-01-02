@@ -26,6 +26,8 @@ pub struct Manifest {
     pub tagline: String,
     /// On the installer page, where one line has space for about 40 characters.
     pub about: String,
+    /// As in `#2b93ff`. Of its icon, and a little of what's behind it.
+    pub color: String,
     /// What it stands under there. Only an app that can be left out has one.
     #[serde(default)]
     pub group: Option<Group>,
@@ -231,6 +233,9 @@ impl Manifest {
         if self.tagline.is_empty() || self.tagline.chars().count() > 16 {
             return Err("tagline has to be 1 to 16 characters".into());
         }
+        if self.rgb().is_none() {
+            return Err("color has to be like #2b93ff".into());
+        }
         if self.group.is_none() != self.system {
             return Err("needs either a group or system = true".into());
         }
@@ -243,6 +248,12 @@ impl Manifest {
             return Err(format!("{bad} has to be lowercase letters, digits and _"));
         }
         Ok(())
+    }
+
+    /// Its color, as `0xRRGGBB`.
+    pub fn rgb(&self) -> Option<u32> {
+        let digits = self.color.strip_prefix('#').filter(|d| d.len() == 6)?;
+        u32::from_str_radix(digits, 16).ok()
     }
 
     /// `radio` becomes `Radio`, for the generated code.

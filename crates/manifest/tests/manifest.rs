@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-const GOOD: &str = "name = \"Lamp\"\ntagline = \"Lights\"\nabout = \"Dims a lamp.\"\nsystem = true\n";
+const GOOD: &str = "name = \"Lamp\"\ntagline = \"Lights\"\nabout = \"Dims a lamp.\"\ncolor = \"#ffc42e\"\nsystem = true\n";
 
 /// An `apps` folder holding just these, as (folder, app.toml).
 fn apps(test: &str, all: &[(&str, &str)]) -> PathBuf {
@@ -24,6 +24,7 @@ fn error(test: &str, all: &[(&str, &str)]) -> String {
 fn a_good_one_loads_with_its_folder_as_id() {
     let all = manifest::load(&apps("good", &[("lamp", GOOD)])).unwrap();
     assert_eq!((all[0].id.as_str(), all[0].system), ("lamp", true));
+    assert_eq!(all[0].rgb(), Some(0xffc42e));
 }
 
 #[test]
@@ -32,6 +33,8 @@ fn mistakes_are_named_with_their_file() {
     assert!(e.contains("lamp/app.toml") && e.contains("tagLine"), "{e}");
     let e = error("long", &[("lamp", &GOOD.replace("Lamp", "Living room lamp"))]);
     assert!(e.contains("12 characters"), "{e}");
+    let e = error("gray", &[("lamp", &GOOD.replace("#ffc42e", "yellow"))]);
+    assert!(e.contains("like #2b93ff"), "{e}");
     let e = error("nowhere", &[("lamp", &GOOD.replace("system = true", ""))]);
     assert!(e.contains("a group"), "{e}");
 }

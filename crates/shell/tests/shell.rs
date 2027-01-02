@@ -1690,8 +1690,90 @@ fn an_update_stays_in_sight() {
     h.tap_on("Update");
     h.tap_at(232, 246);
     h.shell.event(Event::Updating(10));
+    h.wait(240_000);
+    assert_eq!((h.shell.view(), h.shell.front(), h.shell.light()), (View::App, Module::Settings, 80));
+    // Also from elsewhere, and for a while after it's over.
+    h.shell.open(Module::Radio);
     h.wait(120_000);
-    assert_eq!((h.shell.view(), h.shell.front()), (View::App, Module::Settings));
+    assert_eq!((h.shell.view(), h.shell.light()), (View::App, 80));
+    h.shell.event(Event::NotUpdated(Setback::Lost));
+    h.wait(50_000);
+    assert_eq!((h.shell.view(), h.shell.light()), (View::App, 80));
+    h.wait(20_000);
+    assert_eq!(h.shell.view(), View::Idle);
+}
+
+/// With the clock as soon as they can have it.
+fn hasty(ids: &str) -> Hand {
+    let mut h = Hand::new(ids);
+    h.shell.event(Event::Time(LUNCH));
+    h.shell.event(Event::Codes(CODES));
+    h.shell.services.preferences.rest = 15;
+    h
+}
+
+#[test]
+fn whoever_did_something_on_their_phone_sees_that_it_worked() {
+    let mut h = hasty("radio,departures");
+    h.shell.event(Event::Stops(&[]));
+    h.shell.open(Module::Departures);
+    h.wait(100_000);
+    assert!(shows_code(&mut h));
+    h.shell.event(Event::Stops(&["Home"]));
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.shell.input(Input::Turn(4));
+    h.wait(300);
+    h.tap_on("Location");
+    h.wait(100_000);
+    assert!(shows_code(&mut h));
+    h.shell.event(Event::Place("Bergen"));
+    h.wait(10_000);
+    assert_eq!((h.shell.view(), h.shell.light()), (View::App, 80));
+    h.find("Bergen");
+    h.wait(7000);
+    assert_eq!(h.shell.view(), View::Idle);
+}
+
+#[test]
+fn an_answer_stays_until_it_is_read() {
+    let mut h = hasty("radio,assistant");
+    h.hold();
+    h.shell.event(Event::Heard("Tell me a story"));
+    h.tap();
+    h.wait(12_000);
+    h.shell.event(Event::Reply(&"Once upon a time. ".repeat(20)));
+    h.wait(7000);
+    assert_eq!((h.shell.view(), h.shell.front(), h.shell.light()), (View::App, Module::Assistant, 80));
+    h.wait(60_000);
+    assert_eq!((h.shell.view(), h.shell.front()), (View::Idle, Module::Radio));
+}
+
+#[test]
+fn what_is_new_can_be_read_without_a_hand_on_it() {
+    let mut h = hasty("radio");
+    h.shell.event(Event::Latest { version: shell::VERSION, notes: &["Something new"] });
+    h.shell.open(Module::Settings);
+    h.wait(300);
+    h.shell.input(Input::Turn(5));
+    h.wait(300);
+    h.tap_on("Software");
+    h.wait(90_000);
+    h.find("Something new");
+    h.wait(200_000);
+    assert_eq!(h.shell.view(), View::Idle, "not forever");
+}
+
+#[test]
+fn a_look_lights_it_up_but_leaves_the_clock() {
+    let mut h = left_alone();
+    h.wait(5000);
+    assert!(h.shell.light() <= 12);
+    h.shell.look();
+    h.wait(1000);
+    assert_eq!((h.shell.view(), h.shell.light()), (View::Idle, 80));
+    h.wait(70_000);
+    assert!(h.shell.light() <= 12);
 }
 
 /// Nobody has been there for that long, and there's a newer version.
@@ -2902,4 +2984,43 @@ fn a_round_waits_while_something_else_is_in_front() {
     h.wait(100);
     assert_eq!(h.shell.view(), View::App);
     assert_eq!(h.shell.services.preferences.best, 0, "it would have ended by now");
+}
+
+#[test]
+fn what_is_behind_an_app_is_its_own_unless_it_shows_the_music() {
+    let behind = |app, plays| {
+        let mut h = Hand::new("radio,sonos,spotify,departures,timer");
+        if plays {
+            let cover = Image::new(42, 42, &[0xf800; 42 * 42]);
+            let Event::Track { source, title, by, state, .. } = SONG else { panic!() };
+            h.shell.event(Event::Track { source, title, by, art: Some(cover), state });
+        }
+        h.shell.open(app);
+        h.wait(3000);
+        let mut l = Box::new(List::new());
+        h.shell.draw(&mut l);
+        (l.cmds()[0].shape, l.cmds()[0].color)
+    };
+    assert!(behind(Module::Spotify, true) != behind(Module::Spotify, false));
+    for app in [Module::Departures, Module::Timer, Module::Settings] {
+        assert!(behind(app, true) == behind(app, false), "{app:?}");
+    }
+    assert!(behind(Module::Departures, false) != behind(Module::Timer, false));
+}
+
+#[test]
+fn at_home_the_light_is_that_of_the_app_in_the_middle() {
+    let mut h = Hand::new("radio,spotify,timer");
+    h.all_apps();
+    let light = |h: &mut Hand| {
+        h.wait(1000);
+        let mut l = Box::new(List::new());
+        h.shell.draw(&mut l);
+        l.cmds().iter().find_map(|c| matches!(c.shape, Shape::Glow { .. }).then_some(c.shape)).expect("there's light")
+    };
+    let radio = light(&mut h);
+    h.shell.input(Input::Turn(1));
+    assert!(light(&mut h) != radio);
+    h.shell.input(Input::Turn(-1));
+    assert!(light(&mut h) == radio);
 }

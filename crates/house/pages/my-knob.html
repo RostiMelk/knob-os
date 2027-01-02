@@ -12,11 +12,10 @@
 body{--light:{lit}}
 .stage{padding-top:calc(40px + env(safe-area-inset-top))}
 .knob{width:212px}
-.knob img,.knob b{position:absolute;inset:15.4%;width:69.2%;height:69.2%;border-radius:50%}
-.knob img{animation:shown .5s}
+.knob img{position:absolute;inset:15.4%;width:69.2%;height:69.2%;border-radius:50%;animation:shown .5s}
 @keyframes shown{from{opacity:0}}
-.knob b{display:none;padding-top:21%;color:var(--ink,#fff);text-align:center;font-size:47px;line-height:1;font-weight:600;letter-spacing:-.03em}
-.knob b.low{padding-top:61%}
+.knob b{display:none;position:absolute;inset:36.2% 0 auto;translate:0 -50%;color:var(--ink,#fff);text-align:center;font-size:47px;line-height:1;font-weight:600;letter-spacing:-.03em}
+.knob b.low{top:63.8%}
 .photo b{display:block}
 .knob s{position:relative;top:-.09em;text-decoration:none}
 main{padding-top:22px}

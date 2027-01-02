@@ -73,7 +73,7 @@ fn aimed<T>(x: i32, y: i32, all: impl Iterator<Item = (Rect, i32, T)>) -> Option
         .map(|(.., it)| it)
 }
 
-fn floor(v: f32) -> i32 {
+pub fn floor(v: f32) -> i32 {
     (v + 1000.0) as i32 - 1000
 }
 

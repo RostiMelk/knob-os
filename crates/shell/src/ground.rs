@@ -31,7 +31,7 @@ impl Ground {
     /// How many steps to another one are fine enough to look like none, for each
     /// has the whole screen drawn again.
     fn steps(&self, to: &Ground) -> f32 {
-        const FINE: i32 = 4;
+        const FINE: i32 = 8;
         let (a, b) = (self.glow(), to.glow());
         let apart = |a: u32, b: u32| [16, 8, 0].map(|shift| ((a >> shift & 255) as i32 - (b >> shift & 255) as i32).abs());
         let most = a.colors.iter().zip(&b.colors).flat_map(|(a, b)| apart(*a, *b)).max().unwrap_or(0);
@@ -87,7 +87,7 @@ const DELAY: f32 = 0.1;
 const FAR: f32 = 440.0;
 
 pub struct Backdrop {
-    to: Ground,
+    pub to: Ground,
     from: Ground,
     share: Spring,
     steps: f32,
@@ -98,6 +98,11 @@ pub struct Backdrop {
 impl Backdrop {
     pub const fn new(color: u16) -> Backdrop {
         Backdrop { to: Ground::Plain(color), from: Ground::Plain(color), share: Spring::new(1.0, 15.0), steps: 1.0, wave: None }
+    }
+
+    pub fn jump(&mut self, to: Ground) {
+        (self.to, self.from, self.wave) = (to, to, None);
+        self.share.jump(1.0);
     }
 
     /// If it changes `with` a color, that takes it along to the edge.

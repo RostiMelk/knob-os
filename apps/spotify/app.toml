@@ -1,6 +1,7 @@
 name = "Spotify"
 tagline = "Your music"
 about = "Everyone’s playlists on one knob."
+color = "#1ed760"
 group = "listen"
 order = 30
 shows = "spotify"

@@ -1,6 +1,7 @@
 name = "Lights"
 tagline = "Your lamps"
 about = "IKEA lamps on a TRÅDFRI gateway."
+color = "#ffc42e"
 group = "around"
 order = 47
 permissions = ["network"]

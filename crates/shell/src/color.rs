@@ -30,13 +30,25 @@ impl Tint {
         Tint { light, dark: scaled(color, 0x1c), pale: blend(light, 0xffffff, 0.7) }
     }
 
-    /// Light from behind the cover, `strong` of 1. Yellow takes less of it than
-    /// blue does, and gray even less.
+    pub fn toward(&self, to: &Tint, t: f32) -> Tint {
+        Tint { light: blend(self.light, to.light, t), dark: blend(self.dark, to.dark, t), pale: blend(self.pale, to.pale, t) }
+    }
+
+    /// Light from behind the cover, `strong` of 1.
     pub fn ground(&self, strong: f32) -> Glow {
+        Glow::halo(180, 150, 256, self.dark, self.light, self.soft(strong))
+    }
+
+    /// The most there is of that.
+    pub fn near(&self, strong: f32) -> u32 {
+        blend(self.dark, self.light, self.soft(strong))
+    }
+
+    /// Yellow takes less light than blue does, and gray even less.
+    fn soft(&self, strong: f32) -> f32 {
         let [r, g, b] = [16, 8, 0].map(|shift| (self.light >> shift & 255) as f32 / 255.0);
         let bright = 0.3 * r + 0.6 * g + 0.1 * b;
-        let strong = strong * (1.0 - 0.5 * bright) * (0.35 + 0.65 * self.vivid());
-        Glow::halo(180, 150, 256, self.dark, self.light, strong)
+        strong * (1.0 - 0.5 * bright) * (0.35 + 0.65 * self.vivid())
     }
 
     /// Of something the eye would call gray, there's less to see.

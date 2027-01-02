@@ -1,6 +1,7 @@
 name = "Departures"
 tagline = "Next one out"
 about = "Your next bus, tram or train in Norway."
+color = "#2b93ff"
 group = "around"
 order = 50
 permissions = ["network"]

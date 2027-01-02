@@ -84,7 +84,8 @@ The design is the LVGL radio's, so both feel like one product. Every screen is b
 - One layout: a small pill on top, a 120 px tile, a title and two quieter lines. Moving between apps, only the content changes.
 - Tiles have an iOS icon's outline. Rows are pills, and round marks show what's chosen.
 - Volume runs around the edge from lower left to lower right. The timer and updates use sixty marks.
-- The background is a dark shade of whatever is playing, in every app.
+- The background belongs to what's on the screen. Music has the color of its cover, every other app a dark shade of the `color` in its `app.toml`.
+- Home is black, with a light from below in the color of the app in the middle. Icons are lit the same way and fade into the black around them.
 
 The font differs. The radio uses Apple's San Francisco, which can't be released with this. This uses Google Sans Flex, with rounded numerals for the big times.
 
@@ -222,6 +223,7 @@ The screen doesn't wait for any of it: the network gets the other core.
 The person this is for likes how the LVGL radio works day to day, so that's what a knob does when left alone:
 
 - **At rest** it shows the clock for 20 seconds, then the weather for 10, and so on. That starts after a minute without a touch. "Idle after" in Settings makes it 15 seconds to 10 minutes, though never less than a minute if something is paused. A running timer shows instead.
+- **It doesn't rest while someone waits for something**: an update they asked for, the assistant, a running timer, a round of Slip. With a code for a phone, departures, an alarm being set or the release notes on screen, it waits three minutes longer. "Idle after" counts from the end of all that, so they also see how it went. What someone changes on My Knob that they'd look for here lights the screen up. Apps say which it is with `stays` in `crates/shell/src/app.rs`.
 - **Holding the app in the middle of all apps** picks it up. A turn of the knob moves it, or it follows the finger while the others make room, and at the edge the row comes along. It's put down by letting go, or with a tap if they let go before moving it. The knob keeps the order. An app that's new gets the place its manifest asks for, right after the app it would follow.
 - **A swipe up from all apps** shows the clock right away. It then stays, even over music that's playing, until a tap or until something new starts.
 - **The weather has the next twelve hours around the edge**, each where a clock has it: yellow for sun, gray for clouds, blue and longer for rain, dots for snow. The sun or the moon is where the hour hand would be, and lights up what's behind. One line says what changes next, such as "Rain at 18:00". Turning the knob goes through the next day an hour at a time, and seven seconds later it's now again. Rain and snow move, unless there's less motion in Settings.

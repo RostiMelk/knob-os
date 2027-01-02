@@ -1,6 +1,7 @@
 name = "Ambiance"
 tagline = "Rain and waves"
 about = "Rain, waves or a fire, in any room."
+color = "#6b55ff"
 group = "listen"
 order = 34
 shows = "sounds"

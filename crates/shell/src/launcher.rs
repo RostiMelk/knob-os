@@ -4,7 +4,7 @@ use gfx::{Glow, H, List, W, Zoom};
 use crate::anim::{Spring, Step, lerp, smooth, stretch};
 use crate::app::{MODULES, Module};
 use crate::assets::TILE;
-use crate::color::{Tint, tint};
+use crate::color::Tint;
 use crate::ground::whole;
 use crate::host::Haptic;
 use crate::services::Services;
@@ -24,6 +24,8 @@ const PULL: f32 = (H - TILE) as f32 / 2.0;
 const HOP: f32 = 5.0;
 /// How far up the row goes to make way for the clock, in px.
 const LIFT: f32 = 110.0;
+/// How much light there is below them, of 1.
+const REST: f32 = 0.5;
 /// How much larger an app is that's picked up, in presses of a finger.
 const RAISE: f32 = 3.0;
 /// How far a finger takes it past the middle between two places before the
@@ -50,9 +52,8 @@ pub struct Launcher {
     carried: Option<Carried>,
     /// How far that has come off the others. It points at 1 until it's put down.
     raised: Spring,
-    /// The light that comes up with a finger from below, and its color.
+    /// The light that comes up with a finger from below.
     light: Spring,
-    tint: Tint,
     /// How far that stretches the bar.
     bar: Spring,
 }
@@ -121,7 +122,7 @@ impl Carried {
 
 impl Launcher {
     pub const fn new() -> Launcher {
-        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), lift: Spring::new(0.0, 26.0), grabbed: 0.0, row: Carousel::new(), carried: None, raised: Spring::new(0.0, 26.0), light: Spring::new(0.0, 24.0), tint: Tint::PLAIN, bar: Spring::bouncy(0.0, 26.0, 0.4) }
+        Launcher { away: Spring::new(0.0, 22.0), aside: Spring::new(0.0, 22.0), lift: Spring::new(0.0, 26.0), grabbed: 0.0, row: Carousel::new(), carried: None, raised: Spring::new(0.0, 26.0), light: Spring::new(0.0, 24.0), bar: Spring::bouncy(0.0, 26.0, 0.4) }
     }
 
     pub fn is_open(&self) -> bool {
@@ -143,19 +144,45 @@ impl Launcher {
         self.bar.at
     }
 
-    /// What comes up from below `around` the app, if anything.
-    pub fn light(&self, around: u16) -> Option<Glow> {
-        let strong = self.light.at;
+    /// There's nothing but the row to see.
+    pub fn is_all(&self) -> bool {
+        self.away.at > 0.9 && self.lift.at == 0.0
+    }
+
+    /// How dark it is behind the row, 1 for black. An app stands out from it
+    /// at once, and its icon has no other edge than that.
+    pub fn dark(&self) -> f32 {
+        lerp(0.5, 1.0, part(self.away(), 0.0, 0.4)) * (1.0 - self.lift())
+    }
+
+    /// What comes up from below: the color of the app in the middle, and more of
+    /// it where someone pulls that up.
+    pub fn light(&self, around: u16, s: &Services) -> Option<Glow> {
+        // Until then an app covers it.
+        let (rest, pulled) = (part(self.away(), 0.3, 1.0), self.light.at);
+        let strong = rest.max(pulled);
         if strong < 0.02 {
             return None;
         }
-        let Tint { light, pale, .. } = self.tint;
-        let around = whole(around);
+        let tint = self.tint(s);
+        let (near, around) = (tint.near(REST), whole(around));
         let colors = core::array::from_fn(|i| {
             let t = i as f32 / (COLORS - 1) as f32;
-            blend(around, blend(pale, light, t * 2.5), strong * smooth(1.0 - t) * 0.8)
+            let there = smooth(1.0 - t);
+            blend(blend(around, near, rest * there), blend(tint.pale, tint.light, t * 2.5), pulled * there * 0.8)
         });
-        Some(Glow { x: MID, y: 400, r: lerp(60.0, 240.0, strong) as i32, colors, ..Glow::NONE })
+        Some(Glow { x: MID, y: 430, r: lerp(90.0, 200.0, strong) as i32, colors, ..Glow::NONE })
+    }
+
+    /// Halfway between two apps, it's that between their colors.
+    fn tint(&self, s: &Services) -> Tint {
+        if let Some(carried) = &self.carried {
+            return carried.app.tint();
+        }
+        // In steps, as each has all of the light drawn again.
+        let at = stage::floor(self.row.at.at * 4.0 + 0.5) as f32 / 4.0;
+        let left = stage::floor(at);
+        nth(s, left).tint().toward(&nth(s, left + 1).tint(), at - left as f32)
     }
 
     /// 0 with the app filling the screen, 1 when it's an icon.
@@ -246,9 +273,6 @@ impl Launcher {
     pub fn grab(&mut self, front: Module, s: &Services) {
         self.line_up(front, s);
         self.grabbed = self.away.at;
-        if self.is_gone() {
-            self.tint = tint(&front.icon());
-        }
     }
 
     /// It was an icon when a finger took hold of it.

@@ -53,9 +53,9 @@ fn main() {
         let list = |a: &[manifest::Ability]| a.iter().map(|a| format!("Ability::{a:?},")).collect::<String>();
         writeln!(
             o,
-            "Manifest {{ id: {:?}, name: {:?}, tagline: {:?}, \
+            "Manifest {{ id: {:?}, name: {:?}, tagline: {:?}, color: {:#08x}, \
              gives: &[{}], shows: {}, role: {}, tools: &[{}] }},",
-            m.id, m.name, m.tagline, list(&m.gives),
+            m.id, m.name, m.tagline, m.rgb().unwrap(), list(&m.gives),
             m.shows.map_or("None".into(), |s| format!("Some(Shows::{s:?})")),
             m.role.map_or("None".into(), |r| format!("Some(Role::{r:?})")),
             m.tools.iter().map(tool).collect::<String>(),

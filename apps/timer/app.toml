@@ -1,6 +1,7 @@
 name = "Timer"
 tagline = "Turn to set"
 about = "Rings over whatever app is open."
+color = "#ff9416"
 group = "time"
 order = 40
 role = "timer"

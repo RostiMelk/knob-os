@@ -1,16 +1,17 @@
-"""Draws `apps/*/icon.svg`: small dials, dark and lit from below.
+"""Draws `apps/*/icon.svg`: small dials on black, lit from below.
 
     python3 assets/app-icons/draw.py [--into FOLDER]
     cargo run -p bake
 
-An app is a function in `APPS`. The picture is 1024 wide, and everything cuts it
-to a disc. What's in `live` is only there where nobody knows better: a knob
+An app is a function in `APPS`. The picture is 1024 wide, and a disc at most:
+there's nothing behind it but light, which fades out before the edge. What's in `live` is only there where nobody knows better: a knob
 draws that itself, in `App::live`, as things are right now. It has the whole
 screen for it, so a place there is 1024/360 of that here.
 
 What makes these work: one color that only that app has, one ring, one thing in
 the middle. Look at them at 40 pixels and in gray.
 """
+import re
 import sys
 from math import cos, radians, sin
 from pathlib import Path
@@ -19,20 +20,21 @@ from pathlib import Path
 R,WIDE=424,84
 WHITE='#ffffff'
 
-# Light, the color itself, deep, and nearly black.
-COLORS={
-    'radio':('#ff9a6b','#ff4a3d','#c4103a','#2a070e'),
-    'sonos':('#dfe6f2','#8f9db6','#465066','#12151c'),
-    'spotify':('#7ef59a','#1ed760','#078a3c','#04200f'),
-    'podcasts':('#8af5e0','#14cdb6','#067a80','#04201f'),
-    'ambiance':('#b9a8ff','#6b55ff','#2f1fb4','#0e0a2c'),
-    'timer':('#ffd06a','#ff9416','#e85400','#2a1403'),
-    'alarm':('#ffb0c6','#ff4b88','#cf1462','#2b0716'),
-    'lights':('#fff0a8','#ffc42e','#f08a00','#2a1b02'),
-    'departures':('#9fe0ff','#2b93ff','#0a52d8','#04142e'),
-    'slip':('#eeb0ff','#b04dff','#6a14c8','#1a062c'),
-    'assistant':('#ffb3d6','#a45cff','#3a45f0','#130a2c'),
-    'settings':('#f0f3f8','#a9b1c0','#5d6676','#15171c'),
+APPS_AT=Path(__file__).parents[2]/'apps'
+# Next to the app's own color, from its manifest: light and deep.
+SHADES={
+    'radio':('#ff9a6b','#c4103a'),
+    'sonos':('#dfe6f2','#465066'),
+    'spotify':('#7ef59a','#078a3c'),
+    'podcasts':('#8af5e0','#067a80'),
+    'ambiance':('#b9a8ff','#2f1fb4'),
+    'timer':('#ffd06a','#e85400'),
+    'alarm':('#ffb0c6','#cf1462'),
+    'lights':('#fff0a8','#f08a00'),
+    'departures':('#9fe0ff','#0a52d8'),
+    'slip':('#eeb0ff','#6a14c8'),
+    'assistant':('#ffb3d6','#3a45f0'),
+    'settings':('#f0f3f8','#5d6676'),
 }
 
 # Angles are clockwise from the top.
@@ -85,10 +87,10 @@ def words(text,x,y,size,color):
 class Icon:
     """Lit from below in its own color. Whatever's added later is on top."""
     def __init__(self,app):
-        self.light,self.color,self.deep,self.night=COLORS[app]
-        self.defs=self.body=''; self.count=0
-        self.add(f'<rect width="1024" height="1024" fill="{self.night}"/>')
-        self.shine(self.deep,512,1060,900,.75); self.shine(self.color,512,1180,620,.55)
+        self.light,self.deep=SHADES[app]
+        self.color=re.search(r'^color = "(.*)"',(APPS_AT/app/'app.toml').read_text(),re.M)[1]
+        self.defs=self.lit=self.body=''; self.count=0
+        self.shine(self.deep,512,980,820,.8); self.shine(self.color,512,1120,600,.5)
     def add(self,*parts): self.body+=''.join(parts)
     def define(self,tag,inside,**how):
         self.count+=1; i='abcdefghijklmnopqrstuvwxyz'[self.count-1]
@@ -102,11 +104,7 @@ class Icon:
         inside=''.join(f'<stop offset="{o}" stop-color="{c}" stop-opacity="{a:g}"/>' for o,c,a in stops)
         return self.define('radialGradient',inside,gradientUnits='userSpaceOnUse',cx=x,cy=y,r=r)
     def shine(self,color,x,y,r,a):
-        self.add(f'<rect width="1024" height="1024" fill="{self.glow([(0,color,a),(.35,color,a*.62),(.7,color,a*.16),(1,color,0)],x,y,r)}"/>')
-    def grain(self):
-        noise='<feTurbulence type="fractalNoise" baseFrequency=".3" numOctaves="2" seed="4"/><feColorMatrix values="2.2 0 0 0 -.6 2.2 0 0 0 -.6 2.2 0 0 0 -.6 0 0 0 0 1"/>'
-        rough=self.define('filter',noise,filterUnits='userSpaceOnUse',x=0,y=0,width=1024,height=1024,color_interpolation_filters='sRGB')
-        self.add(f'<rect width="1024" height="1024" filter="{rough}" opacity=".16" style="mix-blend-mode:soft-light"/>')
+        self.lit+=f'<rect width="1024" height="1024" fill="{self.glow([(0,color,a),(.35,color,a*.62),(.7,color,a*.16),(1,color,0)],x,y,r)}"/>'
     def lift(self,*parts,down=8,blur=14,dark=.4,color='#000'):
         """With a soft shadow, or a light of some `color`."""
         inside=f'<feDropShadow dx="0" dy="{down}" stdDeviation="{blur}" flood-color="{color}" flood-opacity="{dark}"/>'
@@ -123,44 +121,48 @@ class Icon:
     def number(self,text): self.lift(words(text,512,604,330,WHITE),blur=16,dark=.3)
     def below(self,text): self.add(words(text,512,766,128,self.light))
     def svg(self):
-        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>{self.defs}</defs>{self.body}</svg>\n'
+        """The light goes first, with a fine grain and no edge."""
+        whole=dict(x=0,y=0,width=1024,height=1024)
+        edge=self.glow([(0,WHITE,1),(.78,WHITE,1),(1,WHITE,0)],512,512,512)
+        soft=self.define('mask',f'<rect width="1024" height="1024" fill="{edge}"/>',maskUnits='userSpaceOnUse',**whole)
+        noise='<feTurbulence type="fractalNoise" baseFrequency=".3" numOctaves="2" seed="4"/><feColorMatrix values="2.2 0 0 0 -.6 2.2 0 0 0 -.6 2.2 0 0 0 -.6 0 0 0 0 1" result="n"/><feComposite in="SourceGraphic" in2="n" operator="arithmetic" k1=".3" k2=".85"/>'
+        rough=self.define('filter',noise,filterUnits='userSpaceOnUse',color_interpolation_filters='sRGB',**whole)
+        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>{self.defs}</defs><g mask="{soft}"><g filter="{rough}">{self.lit}</g></g>{self.body}</svg>\n'
 
 def radio(i):
     # A mast, and a scale with a needle at the station it's on.
-    i.grain(); i.add(*(spoke(-135+k*7.5,418 if k%4 else 384,462,14 if k%4 else 20,WHITE,.32 if k%4 else .75) for k in range(37)))
+    i.add(*(spoke(-135+k*7.5,418 if k%4 else 384,462,14 if k%4 else 20,WHITE,.32 if k%4 else .75) for k in range(37)))
     i.lift(line('M366 728L512 360L658 728',60,WHITE),line('M585 544L405.4 628.6L658 728',46,WHITE),blur=16,dark=.3)
     i.lift(circle(512,350,74,i.light),down=5,dark=.35)
     i.live(lambda: i.lift(spoke(37.5,340,470,34,i.color),down=5,blur=10,dark=.5))
 
 def sonos(i):
-    i.grain(); i.add(arc(-135,135,WHITE,alpha=.13)); i.along(-135,-10); i.number('24')
+    i.add(arc(-135,135,WHITE,alpha=.13)); i.along(-135,-10); i.number('24')
 
 def spotify(i):
     # Theirs, as they want it: https://developer.spotify.com/documentation/design
     logo='M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z'
-    i.grain(); i.add(circled(R,66,WHITE,.13)); i.along(0,212,66)
+    i.add(circled(R,66,WHITE,.13)); i.along(0,212,66)
     i.add(f'<g transform="translate(236 236) scale(23)">{path(logo,i.color)}</g>')
 
 def podcasts(i):
-    i.grain(); i.add(circled(R,66,WHITE,.13)); i.along(0,118,66)
+    i.add(circled(R,66,WHITE,.13)); i.along(0,118,66)
     i.lift(*(box(307+k*82,512,50,h,25,i.light if k<2 else WHITE) for k,h in enumerate((150,290,420,250,340,170))),dark=.3)
 
 def ambiance(i):
     for r,a in ((452,.16),(338,.22),(226,.32)):
         i.add(circle(512,512,r,i.glow([(0,i.light,0),(.62,i.light,a*.25),(1,i.light,a*1.5)],512,512,r)))
-    i.grain()
     i.lift(f'<g transform="translate(-28 18)">{path("M610 250A226 226 0 1 0 770 560A190 190 0 0 1 610 250Z","#fff2c4")}</g>',down=0,blur=40,dark=.55,color='#ffe9a0')
     i.add(*(circle(x,y,r,WHITE) for x,y,r in ((690,330,20),(770,430,12),(300,250,13))))
 
 def timer(i):
-    i.grain(); i.add(dots(13,WHITE,.3))
+    i.add(dots(13,WHITE,.3))
     def left():
         i.lift(dots(20,i.color,1,lambda a: a<90),down=4,blur=10)
         i.number('15'); i.below('min')
     i.live(left)
 
 def alarm(i):
-    i.grain()
     i.add(*(circle(*at(k*30,410),22,WHITE,.5) for k in range(12) if k%3))
     i.add(*(words(t,x,y,190,WHITE) for t,x,y in (('12',512,242),('3',812,580),('6',512,918),('9',212,580))))
     def hands():
@@ -168,7 +170,7 @@ def alarm(i):
     i.live(hands)
 
 def lights(i):
-    i.shine('#ffb51c',512,450,470,.8); i.grain(); i.add(arc(-135,135,WHITE,alpha=.13))
+    i.shine('#ffb51c',512,450,470,.8); i.add(arc(-135,135,WHITE,alpha=.13))
     i.add(box(512,712,136,40,20,WHITE),box(512,768,84,36,18,WHITE))
     def lit():
         i.along(-135,38,colors=('#ff7a1a','#ffd75a'))
@@ -177,7 +179,7 @@ def lights(i):
     i.live(lit)
 
 def departures(i):
-    i.grain(); i.add(dots(13,WHITE,.3))
+    i.add(dots(13,WHITE,.3))
     def leaves():
         i.lift(dots(20,i.color,1,lambda a: a<72),down=4,blur=10)
         x,y=at(72,R-14)
@@ -187,12 +189,11 @@ def departures(i):
 
 def slip(i):
     ring=lambda r,a,b: 'M'+'L'.join(place(30+60*k,r) for k in range(a,b+1))
-    i.grain()
     i.add(line(ring(246,2,7),62,i.light,.4)); i.lift(line(ring(398,0,5),88,i.fade((i.light,i.color,i.deep))),blur=16,dark=.35)
     i.lift(path(rounded([(512,396),(612,612),(512,564),(412,612)],32),WHITE),down=6,blur=12)
 
 def assistant(i):
-    i.shine('#ff5fa2',120,900,560,.6); i.shine('#3a8bff',930,900,560,.6); i.grain()
+    i.shine('#ff5fa2',120,900,560,.6); i.shine('#3a8bff',930,900,560,.6)
     colors=[tuple(int(c[k:k+2],16) for k in (1,3,5)) for c in ('#ff5fa2','#ff9a5a','#ffd25a','#6ee7a8','#5ab6ff','#9a6bff')]
     def between(t):
         k=min(int(t),4); return '#%02x%02x%02x'%tuple(round(a+(b-a)*(t-k)) for a,b in zip(colors[k],colors[k+1]))
@@ -204,7 +205,6 @@ def assistant(i):
 
 def settings(i):
     cog=''.join(spoke(k*36,300,410,116,WHITE) for k in range(10))+circled(286,150,WHITE)
-    i.grain()
     i.lift(f'<rect width="1024" height="1024" mask="{i.define("mask",cog,maskUnits="userSpaceOnUse",x=0,y=0,width=1024,height=1024)}" fill="{i.fade((i.light,i.color))}"/>',down=10,blur=20,dark=.45)
     i.lift(circle(512,512,76,WHITE),down=6,blur=10,dark=.35)
 
@@ -214,5 +214,5 @@ if __name__=='__main__':
     into=Path(sys.argv[2]) if sys.argv[1:2]==['--into'] else None
     for app in APPS:
         icon=Icon(app.__name__); app(icon)
-        to=into/f'{app.__name__}.svg' if into else Path(__file__).parents[2]/'apps'/app.__name__/'icon.svg'
+        to=into/f'{app.__name__}.svg' if into else APPS_AT/app.__name__/'icon.svg'
         to.write_text(icon.svg())

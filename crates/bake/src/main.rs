@@ -155,7 +155,7 @@ fn main() {
         .zip(&drawn)
         .map(|(a, icon)| {
             let mut app = serde_json::to_value(a).unwrap();
-            let png = base64::engine::general_purpose::STANDARD.encode(Picture::draw(icon, 1024).shrink(PAGE_ICON).to_png());
+            let png = base64::engine::general_purpose::STANDARD.encode(svg(icon, PAGE_ICON).encode_png().unwrap());
             app["icon"] = format!("data:image/png;base64,{png}").into();
             app
         })
@@ -491,27 +491,6 @@ impl Picture {
             let c = level(p[0], 31.0) << 11 | level(p[1], 63.0) << 5 | level(p[2], 31.0);
             out.extend(c.to_le_bytes());
         }
-        out
-    }
-
-    fn to_png(&self) -> Vec<u8> {
-        let mut out = vec![];
-        let mut encoder = png::Encoder::new(&mut out, self.size as u32, self.size as u32);
-        encoder.set_color(png::ColorType::Rgba);
-        // Cut to a disc, like on the knob.
-        let half = self.size as f32 / 2.0;
-        let inside = |at: usize, sub: i32| ((at as f32 + (sub as f32 + 0.5) / 4.0 - half) / half).powi(2);
-        let cover = |x, y| {
-            let hits = (0..16).filter(|s| inside(x, s % 4) + inside(y, s / 4) <= 1.0).count();
-            (hits * 255 / 16) as u8
-        };
-        let bytes: Vec<u8> = (self.px.iter().enumerate())
-            .flat_map(|(i, px)| {
-                let [r, g, b] = px.map(|v| (Picture::screen(v) * 255.0).round() as u8);
-                [r, g, b, cover(i % self.size, i / self.size)]
-            })
-            .collect();
-        encoder.write_header().unwrap().write_image_data(&bytes).unwrap();
         out
     }
 }

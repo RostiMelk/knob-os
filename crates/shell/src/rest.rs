@@ -11,7 +11,7 @@ use crate::services::Talk;
 /// The clock leaves at least this long for something that was paused, which they
 /// may be coming back to.
 const PAUSED_MS: u32 = 60_000;
-/// And while they're busy with their phone because of what the knob shows.
+/// A phone takes both hands, and a while.
 const PATIENT_MS: u32 = 180_000;
 /// Whoever has been gone for this long isn't about to come back.
 const GONE_MS: u32 = 600_000;
@@ -27,12 +27,25 @@ const DIM: f32 = 10.0;
 const DIM_SHARE: f32 = 0.5;
 
 impl Shell {
+    /// For as long as there's something to see, nobody has left. That's counted
+    /// from when it's over, so they also see how it went.
+    pub(crate) fn watch(&mut self) {
+        let stays = if self.services.covered { Stays::Briefly } else { self.apps.get(self.front).stays(&self.services) };
+        let patient = stays == Stays::Long && self.now.wrapping_sub(self.used_at) < PATIENT_MS;
+        if patient || stays == Stays::On || self.services.system.progress.is_some() {
+            self.seen_at = self.now;
+        }
+    }
+
+    /// Someone looks at it, without a hand on it.
+    pub fn look(&mut self) {
+        self.used_at = self.now;
+    }
+
     /// Nobody has touched it for so long that they're done with it.
-    pub(crate) fn left(&mut self) -> bool {
-        let stays = self.apps.get(self.front).stays(&self.services);
-        // A phone takes both hands, and a while.
-        let patience = self.services.rest_ms().max(if stays == Stays::Long { PATIENT_MS } else { 0 });
-        self.hand.is_none() && self.now.wrapping_sub(self.used_at) > patience
+    pub(crate) fn left(&self) -> bool {
+        let rest = self.services.rest_ms();
+        self.hand.is_none() && self.now.wrapping_sub(self.used_at) > rest && self.now.wrapping_sub(self.seen_at) > rest
     }
 
     pub(crate) fn covered(&self) -> bool {
@@ -72,6 +85,7 @@ impl Shell {
     #[inline(never)]
     pub(crate) fn stay_dark(&mut self) {
         self.used_at = self.now.wrapping_sub(GONE_MS);
+        self.seen_at = self.used_at;
         self.services.playback.quiet_since = self.used_at;
         (self.dark, self.hinted) = (true, true);
         self.light.jump(0.0);

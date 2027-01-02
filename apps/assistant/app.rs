@@ -79,7 +79,7 @@ impl App for AppMain {
     }
 
     fn stays(&self, s: &Services) -> Stays {
-        if matches!(s.assistant.talk, Talk::Listening | Talk::Thinking) { Stays::On } else { Stays::Briefly }
+        if s.assistant.talk == Talk::Idle { Stays::Briefly } else { Stays::On }
     }
 
     fn tap(&mut self, _x: i32, _y: i32, s: &mut Services) {

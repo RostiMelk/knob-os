@@ -1,6 +1,7 @@
 name = "Settings"
 tagline = "Wi-Fi, updates"
 about = "Wi-Fi, speakers, brightness, battery and updates."
+color = "#a9b1c0"
 order = 100
 system = true
 permissions = ["network"]

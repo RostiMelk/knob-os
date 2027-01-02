@@ -46,8 +46,9 @@ pub use gfx;
 use gfx::rgb;
 
 use anim::{Spring, Step};
+use color::Tint;
 pub use app::{Lineup, MODULES, Module, Modules, lineup};
-use app::{Apps, Role};
+use app::{Ability, Apps, Role};
 pub use assets::{THUMB, TILE};
 use ground::{Backdrop, Ground};
 use hand::{Grip, Hand};
@@ -61,6 +62,9 @@ use stage::Dial;
 pub use sounds::Sound;
 pub use stations::Station;
 pub use text::{DAYS, Str};
+
+/// How much there is of an app's own color behind it, of 1.
+const FAINT: f32 = 0.2;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Input {
@@ -112,6 +116,8 @@ pub struct Shell {
     /// Whether the bar at the bottom shows, and when someone last did something.
     bar: Spring,
     used_at: u32,
+    /// When there was last something to see that they wait for.
+    seen_at: u32,
     /// Someone has been shown that apps can be pulled up, or knew.
     hinted: bool,
     /// Someone has used it since it was switched on.
@@ -154,6 +160,7 @@ impl Shell {
             backdrop: Backdrop::new(stage::PLAIN),
             bar: Spring::new(1.0, 14.0),
             used_at: 0,
+            seen_at: 0,
             hinted: false,
             met: false,
             called: false,
@@ -269,12 +276,12 @@ impl Shell {
 
     pub fn event(&mut self, e: Event) {
         let before = self.playing();
-        if matches!(e, Event::Trial(_)) {
-            // They're at their phone, and look here to see it.
-            if self.view() != View::App || self.front != Module::Settings {
-                self.open(Module::Settings);
-            }
-            self.used_at = self.now;
+        // They're at their phone, and look here to see it.
+        match e {
+            Event::Trial(_) if self.view() != View::App || self.front != Module::Settings => self.open(Module::Settings),
+            Event::Trial(_) => self.look(),
+            Event::Photo(_) if self.services.trial.is_some() => self.look(),
+            _ => {}
         }
         self.services.event(e);
         self.apps.event(&e, &mut self.services);
@@ -353,14 +360,37 @@ impl Shell {
         self.apps.get(self.front).plays(&self.services)
     }
 
-    /// What's behind everything now.
+    /// What's behind everything now. It belongs to what they look at: music has
+    /// the color of its cover, but only where it's shown.
     fn settle(&mut self, by: Step) -> bool {
         let s = &self.services;
-        let app = self.apps.get(self.front);
-        let own = if self.setup.is_on() { Some(Ground::Plain(setup::PAPER.around)) } else { self.idle.ground(s).or_else(|| app.ground(s)) };
+        let own = |app: Module| {
+            let tint = app.tint();
+            // Gray light is hardly there, and takes as long to draw.
+            if tint.vivid() < 0.25 { Ground::Plain(rgb(tint.dark)) } else { Ground::Lit(tint.ground(FAINT)) }
+        };
+        let music = s.playback.tint != Tint::PLAIN && (s.music_app() == Some(self.front) || self.front.manifest().gives.contains(&Ability::Speakers));
+        let to = if self.setup.is_on() {
+            Ground::Plain(setup::PAPER.around)
+        } else if let Some(clock) = self.idle.ground(s) {
+            clock
+        } else if let Some(app) = self.apps.get(self.front).ground(s) {
+            app
+        } else if music {
+            s.playback.ground()
+        } else {
+            own(self.front)
+        };
+        if self.launcher.is_all() {
+            self.backdrop.jump(Ground::Plain(to.color()));
+        }
+        // First the app, then the light behind it. Both are too much at once.
+        if !self.idle.is_on() && (!self.launcher.is_gone() || self.idle.app().0 < 0.6) {
+            return self.backdrop.tick(self.backdrop.to, None, by);
+        }
         // The color of what starts comes out of its cover.
-        let with = (own.is_none() && s.playback.state.is_on() && self.launcher.is_gone() && self.rise.at == 1.0).then_some(s.playback.tint);
-        self.backdrop.tick(own.unwrap_or_else(|| s.playback.ground()), with, by)
+        let with = (music && to == s.playback.ground() && s.playback.state.is_on() && self.launcher.is_gone() && self.rise.at == 1.0).then_some(s.playback.tint);
+        self.backdrop.tick(to, with, by)
     }
 
     /// Moves time on to `now` ms. Says whether anything is still moving; if
@@ -384,6 +414,7 @@ impl Shell {
             self.press.to = 0.0;
             self.let_go(hand.grip, 0.0, 0.0);
         }
+        self.watch();
         self.follow();
         let left = self.left();
         busy |= self.press.step(by);

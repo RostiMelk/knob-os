@@ -1,5 +1,6 @@
 name = "Slip"
 tagline = "Turn to dodge"
 about = "Walls close in. Turn to slip through."
+color = "#b04dff"
 group = "play"
 order = 55

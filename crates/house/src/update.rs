@@ -219,7 +219,7 @@ impl<'a, N: Net, M: Memory, S: Spare> Updates<'a, N, M, S> {
     /// Has the newer version start next, if there's one. They asked for it, and
     /// watch.
     pub async fn install(&self) {
-        let Some(next) = &self.next else { return };
+        let Some(next) = &self.next else { return tell(Event::NotUpdated(Setback::Lost)).await };
         if self.bring(next, true).await.is_none() {
             log::warn!("version {} didn't make it", next.latest.version);
             return tell(Event::NotUpdated(Setback::Lost)).await;
