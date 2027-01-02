@@ -24,7 +24,7 @@ pub enum Op {
     MoveqzS, MovnezS, MovltzS, MovgezS,
     // PIE, 128-bit
     Vld128ip, Vst128ip, Vldbc16, Vldbc16ip, Vldbc32ip, Ld128usarip, SrcQ,
-    Andq, Orq, ZeroQ, VmulU16, VmulS16, VaddsS16, VsubsS16, VminS16, Vzip8, Vunzip8, Vzip16, Vunzip16, Ldxq32,
+    Andq, Orq, Notq, ZeroQ, VmulU16, VmulS16, VaddsS16, VsubsS16, VminS16, Vzip8, Vunzip8, Vzip16, Vunzip16, Ldxq32,
 }
 
 /// Fields are named for their role, not their position in the encoding:

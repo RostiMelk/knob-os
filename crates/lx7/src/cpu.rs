@@ -203,6 +203,11 @@ impl Cpu {
         &self.regions[r].mem[o..o + len]
     }
 
+    pub fn put(&mut self, addr: u32, bytes: &[u8]) {
+        let (r, o) = self.locate(addr, bytes.len()).expect("address in memory");
+        self.regions[r].mem[o..o + bytes.len()].copy_from_slice(bytes);
+    }
+
     #[inline]
     fn wait(&mut self, cycles: u64) {
         self.cycles += cycles;
@@ -814,6 +819,10 @@ impl Cpu {
             }
             Op::Orq => {
                 let v = self.v(i.s) | self.v(i.t);
+                self.set_q(i.r, v, 0);
+            }
+            Op::Notq => {
+                let v = !self.v(i.s);
                 self.set_q(i.r, v, 0);
             }
             Op::ZeroQ => self.set_q(i.r, 0, 0),

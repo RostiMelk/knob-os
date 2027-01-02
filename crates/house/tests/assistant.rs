@@ -346,7 +346,7 @@ impl Net for OpenAi {
 
     async fn stay(&self, host: &str, with: &mut impl Conversation) -> Result<(), Trouble> {
         assert_eq!(host, "api.openai.com");
-        let mut pieces = 0;
+        let (mut pieces, mut short) = (0, false);
         self.opened.set(self.opened.get() + 1);
         self.sound.set(0);
         let fate = self.lines.borrow_mut().pop_front().unwrap_or(Fate::Fine);
@@ -361,7 +361,9 @@ impl Net for OpenAi {
             if kind == "input_audio_buffer.append" {
                 let mut sound = Vec::new();
                 base64::decode(&json::text(text, "audio").unwrap(), &mut sound);
-                assert!(sound.len() >= RATE / 5 && sound.chunks(2).all(|s| s == 2000i16.to_le_bytes()));
+                assert!(sound.chunks(2).all(|s| s == 2000i16.to_le_bytes()));
+                assert!(!short, "only what's left at the end may be");
+                short = sound.len() < RATE / 5;
                 pieces += 1;
                 self.sound.set(self.sound.get() + sound.len() / 2);
                 if !self.attentive {

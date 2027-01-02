@@ -36,6 +36,17 @@ pub extern "C" fn knob_start(data: usize, apps: u32, calm: bool, app: usize) {
     k.host.start(&mut k.shell, Data::ALL[data], Modules::from_bits(apps), calm, Module::ALL.get(app).copied());
 }
 
+/// Where the simulator puts the cups of the coffee app: outside of the chip, as
+/// on a knob.
+#[cfg(target_arch = "xtensa")]
+#[unsafe(no_mangle)]
+pub extern "C" fn knob_cups() -> usize {
+    const AT: usize = 0x3c60_0000;
+    // SAFETY: there's memory there that nothing else is in.
+    shell::assets::cups_at(unsafe { &mut *core::ptr::with_exposed_provenance_mut(AT) });
+    AT
+}
+
 /// Returns how many tiles there are to render.
 #[unsafe(no_mangle)]
 pub extern "C" fn knob_frame(now: u32) -> usize {

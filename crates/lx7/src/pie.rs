@@ -40,6 +40,9 @@ pub fn decode24(w: u32) -> Option<Insn> {
     if w & 0xcf_7fff == 0xcd_7fa4 {
         return i(Op::ZeroQ, qu, 0, 0, 0);
     }
+    if w & 0xcf_7f2f == 0xcd_7f04 {
+        return i(Op::Notq, qu, pick(w, [4, 6, 7]), 0, 0);
+    }
     let (lx, ly) = (pick(w, [4, 6, 7]), pick(w, [5, 10, 11]));
     match w & 0xcf_730f {
         0xcd_3004 => return i(Op::Andq, qu, lx, ly, 0),

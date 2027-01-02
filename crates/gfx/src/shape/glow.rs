@@ -271,28 +271,28 @@ impl<'a> Rows<'a> {
             below: [0; SQUARES + 1],
             next: area.y0 & -EVERY,
         };
-        rows.corners();
+        for i in rows.squares.clone().chain([rows.squares.end]) {
+            rows.below[i] = rows.corner(i);
+        }
         rows.squares(area.y0);
         rows
     }
 
-    /// Works out the levels at `next`.
-    fn corners(&mut self) {
-        let dy = self.next * 16 - self.light.at.1;
-        for i in self.squares.start..=self.squares.end {
-            self.below[i] = self.light.level(i as i32 * EVERY * 16 - self.light.at.0, dy, self.inv);
-        }
+    /// How far through the colors corner `i` is, at `next`.
+    #[inline(always)]
+    fn corner(&self, i: usize) -> i16 {
+        self.light.level(i as i32 * EVERY * 16 - self.light.at.0, self.next * 16 - self.light.at.1, self.inv)
     }
 
     /// Goes on to the next squares, and starts with row `y` of them.
     fn squares(&mut self, y: i32) {
-        let above = self.below;
-        let top = self.next;
+        let down = (y - self.next) as i16;
         self.next += EVERY;
-        self.corners();
         for i in self.squares.start..=self.squares.end {
-            self.levels.down[i] = (self.below[i] - above[i]) / EVERY as i16;
-            self.levels.at[i] = above[i] + self.levels.down[i] * (y - top) as i16;
+            let (above, below) = (self.below[i], self.corner(i));
+            self.below[i] = below;
+            self.levels.down[i] = (below - above) / EVERY as i16;
+            self.levels.at[i] = above + self.levels.down[i] * down;
         }
     }
 

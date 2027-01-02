@@ -12,10 +12,11 @@ use core::cell::RefCell;
 
 use embassy_futures::join::join;
 use embassy_futures::select::select;
+use embassy_futures::yield_now;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
-use shell::assets::TEXT_18;
+use shell::assets::{TEXT_18, paint_cups};
 use shell::{Coffee, Event, MAX_COLLEAGUES, OFFICES, TILE, Tally, Token};
 
 use crate::art::Shelf;
@@ -297,6 +298,9 @@ pub async fn run(net: &impl Net, memory: impl Memory, random: impl Fn() -> u32) 
     machine.tell().await;
     if machine.token.is_empty() {
         core::future::pending::<()>().await;
+    }
+    for () in paint_cups() {
+        yield_now().await;
     }
     join(machine.listen(random), machine.work()).await.0
 }

@@ -32,6 +32,12 @@ pub fn mix_spread(d: u16, s: u32, a: u32) -> u16 {
     unspread((spread(d) * (OPAQUE - a) + s * a) >> 5)
 }
 
+/// The same, but rounded up.
+#[inline(always)]
+fn mix_up(d: u16, s: u16, a: u32) -> u16 {
+    !mix(!d, !s, a)
+}
+
 /// Splits a run so the middle part's destination is 16-byte aligned and a
 /// whole number of 8-pixel vectors.
 #[cfg(target_arch = "xtensa")]
@@ -89,6 +95,9 @@ pub fn blend_color(dst: &mut [u16], color: u16, a: u32) {
         return fill(dst, color);
     }
     let n = dst.len();
+    if color == 0 {
+        return shade(dst, a);
+    }
     let s = spread(color) * a;
     ragged!(
         dst, n,
@@ -97,6 +106,17 @@ pub fn blend_color(dst: &mut [u16], color: u16, a: u32) {
             knob_blend_color(dst.as_mut_ptr().add(at), &color, blocks, &constants(a))
         }
     );
+}
+
+/// Black rounds up, or the least of it would take away most of what there is of a
+/// dark color.
+#[inline]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
+fn shade(dst: &mut [u16], a: u32) {
+    let n = dst.len();
+    ragged!(dst, n, |i| dst[i] = mix_up(dst[i], 0, a), |at, blocks| unsafe {
+        knob_shade(dst.as_mut_ptr().add(at), blocks, &constants(a))
+    });
 }
 
 #[inline]
@@ -316,7 +336,8 @@ impl Pairs {
 }
 
 /// Blocks `to` of a row on the screen, from what `across` says of `row`. That's in
-/// its blocks `of`; `pairs` is for working in.
+/// its blocks `of`; `pairs` is for working in. It rounds up where `between` rounds
+/// down, so a picture that's put through both is as light as it was.
 #[inline]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 pub fn resample(out: &mut Line, to: core::ops::Range<usize>, row: &Line, of: core::ops::Range<usize>, across: &Across, pairs: &mut Pairs) {
@@ -329,7 +350,7 @@ pub fn resample(out: &mut Line, to: core::ops::Range<usize>, row: &Line, of: cor
     #[cfg(not(target_arch = "xtensa"))]
     for (out, from) in out.0.chunks_exact_mut(8).zip(&across.0).take(to.end).skip(to.start) {
         for ((o, at), part) in out.iter_mut().zip(from.at).zip(from.part) {
-            *o = mix(row.0[at as usize], row.0[at as usize + 1], part as u32);
+            *o = mix_up(row.0[at as usize], row.0[at as usize + 1], part as u32);
         }
     }
     _ = (pairs, of);
@@ -362,6 +383,7 @@ unsafe extern "C" {
     fn knob_fill(dst: *mut u16, color: *const u16, blocks: usize);
     fn knob_copy(dst: *mut u16, src: *const u16, blocks: usize);
     fn knob_blend_color(dst: *mut u16, color: *const u16, blocks: usize, k: *const [u16; 5]);
+    fn knob_shade(dst: *mut u16, blocks: usize, k: *const [u16; 5]);
     fn knob_ink(dst: *mut u16, coverage: *const u8, from: usize, w: usize, rows: usize, ink: *mut Ink);
     fn knob_blend_pixels(out: *mut u16, src: *const u16, blocks: usize, k: *const [u16; 5], dst: *const u16);
     fn knob_swap(px: *mut u16, pairs: usize);
@@ -402,6 +424,9 @@ knob_pair:
     ee.vld.128.ip q2, a5, 16
     ee.src.q q3, q1, q2
     ee.orq q1, q2, q2
+    // So that what rounds down from here on has rounded up in the end.
+    ee.notq q0, q0
+    ee.notq q3, q3
     ee.vzip.16 q0, q3
     ee.vst.128.ip q0, a2, 16
     ee.vst.128.ip q3, a2, 16
@@ -463,6 +488,7 @@ knob_resample:
     ee.vmul.u16 q3, q3, q0
     nop.n
     ee.orq q2, q2, q3
+    ee.notq q2, q2
     ee.vst.128.ip q2, a2, 16
 1:  retw.n
     .size knob_resample, . - knob_resample
@@ -553,6 +579,45 @@ knob_blend_color:
     ee.vst.128.ip q0, a2, 16
 1:  retw.n
     .size knob_blend_color, . - knob_blend_color
+
+    .align 4
+    .global knob_shade
+    .type knob_shade, @function
+knob_shade:
+    // From each channel, what `a` takes of it.
+    entry a1, 32
+    ssai 5
+    movi.n a9, 1
+    s16i a9, a1, 12
+    addi a10, a1, 12
+    ee.vldbc.16.ip q4, a4, 2
+    ee.vldbc.16.ip q5, a4, 2
+    ee.vldbc.16.ip q6, a4, 2
+    ee.vldbc.16.ip q7, a4, 2
+    loopnez a3, 1f
+    ee.vld.128.ip q0, a2, 0
+    ee.vldbc.16 q3, a10
+    ee.andq q1, q0, q4
+    ee.vmul.u16 q3, q0, q3
+    ee.vmul.s16 q2, q1, q7
+    ee.andq q0, q0, q5
+    ee.andq q3, q3, q6
+    ee.vsubs.s16 q1, q1, q2
+    ee.vmul.s16 q2, q0, q7
+    nop.n
+    ee.andq q2, q2, q5
+    ee.vsubs.s16 q0, q0, q2
+    ee.vmul.s16 q2, q3, q7
+    ee.orq q0, q0, q1
+    ee.andq q2, q2, q6
+    ee.vldbc.16 q1, a4
+    ee.vsubs.s16 q3, q3, q2
+    ee.vmul.u16 q3, q3, q1
+    nop.n
+    ee.orq q0, q0, q3
+    ee.vst.128.ip q0, a2, 16
+1:  retw.n
+    .size knob_shade, . - knob_shade
 
     .align 4
     .global knob_ink

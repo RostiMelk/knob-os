@@ -21,10 +21,10 @@ const ALARM_MS: u32 = 900_000;
 const CHARGED: u8 = 50;
 /// When music starts elsewhere, they may just be doing something else here.
 const START_MS: u32 = 5000;
-/// How bright the screen is with nobody there, in percent, and at most how much
-/// of what it is otherwise.
-const DIM: f32 = 10.0;
-const DIM_SHARE: f32 = 0.5;
+/// How much of its light the screen keeps with nobody there, and the least that
+/// can be, in percent: below that there's nothing to read.
+const DIM_SHARE: f32 = 0.15;
+const DIMMEST: f32 = 3.0;
 
 impl Shell {
     /// For as long as there's something to see, nobody has left. That's counted
@@ -156,7 +156,7 @@ impl Shell {
         self.dark &= left && !self.idle.is_on() && s.ring.is_none() && !s.playback.shows();
         let lit = !left || s.timer.running || s.is_loud() || self.setup.is_on();
         let bright = s.preferences.light as f32;
-        self.light.to = if self.dark { 0.0 } else if lit { bright } else { DIM.min(bright * DIM_SHARE) };
+        self.light.to = if self.dark { 0.0 } else if lit { bright } else { (bright * DIM_SHARE).max(DIMMEST) };
         // There at once for a hand, and off again unnoticed.
         self.light.rate = if lit { 30.0 } else { 5.0 };
         self.light.step(by) | self.idle.tick(by, rests, covered, &self.services)

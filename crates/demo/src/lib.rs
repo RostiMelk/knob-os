@@ -404,6 +404,10 @@ impl Home {
 
     /// Jumps straight to an app, with something for it to show.
     pub fn open(&mut self, shell: &mut Shell, app: Module) {
+        // The simulator does it for its chip, which has no room for them.
+        if app == Module::Coffee && !cfg!(target_arch = "xtensa") {
+            shell::assets::paint_cups().for_each(drop);
+        }
         if app == Module::Spotify && self.data != Data::Stranger {
             self.play_song(shell);
         }

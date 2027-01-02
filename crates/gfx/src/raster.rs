@@ -12,7 +12,7 @@ use crate::shape::glow::{Light, Ramp};
 use crate::shape::ring::MARKS;
 use crate::shape::shade::Faded;
 use crate::shape::swarm::Dots;
-use crate::shape::{arc, bar, bow, burn, code, dial, flower, glow, mark, photo, pour, ring, round, sand, shade, squircle, swarm, text, web};
+use crate::shape::{arc, bar, bow, burn, code, cup, dial, flower, glow, mark, photo, ring, round, sand, shade, squircle, swarm, text, web};
 use crate::tile::Target;
 
 /// What every tile needs, worked out once for each frame.
@@ -42,7 +42,7 @@ impl Ready {
                 Shape::Flower { zoom, .. } => self.flower.place(list.the_flower(), *zoom),
                 Shape::Sand { .. } => self.sand.place(&list.the_sand().shades),
                 Shape::Ring { slot, .. } => self.ways[*slot as usize] = list.ring_at(*slot).directions(),
-                Shape::Glow { slot, .. } | Shape::LitText { slot, .. } | Shape::Pour { slot, .. } => {
+                Shape::Glow { slot, .. } | Shape::LitText { slot, .. } => {
                     let glow = list.glow_at(*slot);
                     self.ramps[*slot as usize].place(&glow.colors);
                     self.each[*slot as usize] = 1.0 / glow.r.max(1) as f32;
@@ -117,8 +117,8 @@ fn put(t: &mut Target, c: &Cmd, area: Rect, list: &List, ready: &Ready, fx: Opti
         Shape::Glow { slot, cut, .. } => {
             glow::draw(t, area, light(list, ready, slot), cut, a);
         }
-        Shape::Pour { slot, cut, .. } => pour::draw(t, area, list.the_pour(), c.color, light(list, ready, slot), cut, a),
         Shape::Sand { cut, .. } => sand::draw(t, area, list.the_sand(), &ready.sand, cut, a),
+        Shape::Cup { cut, .. } => cup::draw(t, area, list.the_cup(), cut, a),
         Shape::LitText { slot, x, y, zoom, words, .. } => {
             text::lit(t, area, words.font, x, y, zoom, list.text(words), light(list, ready, slot), a)
         }
@@ -159,11 +159,11 @@ fn hides(c: &Cmd, tile: Rect) -> bool {
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn opaque(c: &Cmd) -> Option<Rect> {
     let inside = match c.shape {
-        Shape::Fill { .. } | Shape::Shade { r: None, .. } | Shape::Glow { cut: None, .. } | Shape::Sand { cut: None, .. } | Shape::Web { .. } => Rect::SCREEN,
+        Shape::Fill { .. } | Shape::Shade { r: None, .. } | Shape::Glow { cut: None, .. } | Shape::Sand { cut: None, .. } | Shape::Cup { cut: None, .. } | Shape::Web { .. } => Rect::SCREEN,
         Shape::Photo { size: photo::WHOLE, front: false, .. } => Rect::SCREEN,
         Shape::Round { rect, radius } | Shape::Frost { rect, radius } => Rect { x0: rect.x0 + radius, x1: rect.x1 - radius, ..rect },
         Shape::Squircle { cx, cy, size, round } => squircle::inside(round, cx, cy, size),
-        Shape::Glow { cut: Some(Cut { cx, cy, size }), .. } | Shape::Sand { cut: Some(Cut { cx, cy, size }), .. } => squircle::inside(true, cx, cy, size),
+        Shape::Glow { cut: Some(Cut { cx, cy, size }), .. } | Shape::Sand { cut: Some(Cut { cx, cy, size }), .. } | Shape::Cup { cut: Some(Cut { cx, cy, size }), .. } => squircle::inside(true, cx, cy, size),
         Shape::Scaled { cx, cy, size, image } => squircle::inside(image.round, cx, cy, size),
         Shape::Picture { x, y, image } => squircle::inside(image.round, x * 16 + image.w as i32 * 8, y * 16 + image.h as i32 * 8, image.w as i32 * 16),
         _ => return None,

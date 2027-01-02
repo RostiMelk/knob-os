@@ -1544,9 +1544,12 @@ fn turning_sets_how_bright_it_is_and_it_shows_at_once() {
     h.shell.input(Input::Turn(-100));
     h.wait(300);
     assert_eq!(h.shell.light(), 5, "never off");
-    // Left alone it's darker still.
-    h.wait(70_000);
-    assert!(h.shell.light() < 5);
+    // Left alone it's darker still, but there's something to see.
+    for (light, dim) in [(5, 3), (20, 3), (40, 6), (100, 15)] {
+        h.shell.event(Event::Preferences(Preferences { light, ..Preferences::DEFAULT }));
+        h.wait(70_000);
+        assert_eq!(h.shell.light(), dim, "{light}");
+    }
 }
 
 #[test]
@@ -1917,7 +1920,7 @@ fn after_an_update_it_stays_dark_until_the_clock_is_up_and_says_so_once() {
     h.shell.event(Event::Time(LUNCH));
     h.shell.event(Event::Latest { version: shell::VERSION, notes: &["Something new"] });
     h.wait(3000);
-    assert_eq!((h.shell.view(), h.shell.light()), (View::Idle, 10), "as it was left");
+    assert_eq!((h.shell.view(), h.shell.light()), (View::Idle, 12), "as it was left");
     h.tap();
     h.tap_on("What\u{2019}s new");
     h.find("Something new");

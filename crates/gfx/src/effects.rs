@@ -23,7 +23,7 @@ pub struct Effects {
 /// Whether swapping one for the other goes unnoticed behind frosted glass. A
 /// thin arc that moves does, and so do marks.
 fn alike(a: &Cmd, b: &Cmd) -> bool {
-    a == b || matches!((a.shape, b.shape), (Shape::Arc { .. }, Shape::Arc { .. }) | (Shape::Ring { .. }, Shape::Ring { .. }) | (Shape::Sand { .. }, Shape::Sand { .. }))
+    a == b || matches!((a.shape, b.shape), (Shape::Arc { .. }, Shape::Arc { .. }) | (Shape::Ring { .. }, Shape::Ring { .. }) | (Shape::Sand { .. }, Shape::Sand { .. }) | (Shape::Cup { .. }, Shape::Cup { .. }))
 }
 
 impl Effects {

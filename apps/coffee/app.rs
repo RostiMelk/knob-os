@@ -1,6 +1,8 @@
+mod brew;
+
 use alloc::vec::Vec;
 
-use gfx::{Arc, Glow, List, Pour, Rect, Wave, rgb, trig};
+use gfx::{List, cup, rgb, trig};
 
 use crate::anim::{Spring, Step, lerp};
 use crate::app::App;
@@ -8,9 +10,10 @@ use crate::assets::{self, ICONS_18, ICONS_38, TEXT_16, TEXT_22, TITLE_28};
 use crate::ground::Ground;
 use crate::host::{Coffee, Colleague, Event, Haptic, MAX_COLLEAGUES, OFFICES, Office, Tally, Token};
 use crate::services::Services;
-use crate::stage::{self, Button, Carousel, LINE_Y, MID, NOTE_Y, Person, Row, Rows, TILE_Y, TITLE_Y};
+use crate::stage::{self, Button, Carousel, LINE_Y, MID, NOTE_Y, Person, Row, Rows, TITLE_Y};
 use crate::text::{Str, fit};
 use crate::{Action, BLACK, WHITE};
+use brew::{Brew, Look, Milk, earned};
 
 /// How often to ask what's new while someone looks.
 const FRESH_MS: u32 = 30_000;
@@ -22,23 +25,19 @@ const LEFT_MS: u32 = 5000;
 /// Until the line comes back once it's quiet.
 const QUIET_MS: u32 = 250;
 const LINE_MS: u32 = 450;
+/// For how long the cup shows what they just had.
+const HAD_MS: u32 = 2600;
 
-const LIGHT: u32 = 0x96552c;
-const DOT: u16 = rgb(0x8a7464);
-const QUARTER: u16 = rgb(0xcdb39c);
 const AMBER: u16 = rgb(0xffc98d);
 const CREAM: u16 = rgb(0xfbeedd);
-const MUG: u16 = rgb(0xf6ebdd);
-const HANDLE: u16 = rgb(0xc9b7a4);
 const BROWN: u16 = rgb(0x4a2411);
-const BEAN: u16 = rgb(0xb9743f);
-const CREASE: u16 = rgb(0x3d1d0c);
 
-/// How wide the picture in the middle is.
-const PICTURE: f32 = 132.0;
+/// How wide the picture in the middle is, and how far down.
+const PICTURE: f32 = 112.0;
+const PICTURE_Y: i32 = cup::SPOUT.1;
 /// Where everyone is around it, and where those nearby come closer.
-const EDGE: f32 = 171.0;
-const NEARBY: f32 = 157.0;
+const EDGE: f32 = 176.0;
+const NEARBY: f32 = 155.0;
 /// From here on a finger is on the edge.
 const ON_EDGE: i32 = 136;
 /// From one to the next for a finger.
@@ -49,14 +48,6 @@ const SPREAD: [f32; 4] = [0.0, 38.0, 68.0, 88.0];
 /// Clicks for a pot, and for a cup the other way.
 const POT: i32 = 3;
 const CUP: i32 = 2;
-/// Where the coffee stands before anyone pours, with one pot, two, and less a
-/// cup. None of it is ever level with the text.
-const START: f32 = 311.0;
-const ONE: f32 = 214.0;
-const TWO: f32 = 104.0;
-const LESS: f32 = 350.0;
-const EMPTY: f32 = 392.0;
-
 const UNDO: Button = Button::new(MID, 289, 104);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -76,34 +67,6 @@ struct Drinker {
 }
 
 const NOBODY: Drinker = Drinker { id: 0, person: Person { name: Str::new(), picture: None, color: 0 }, tally: None };
-
-/// How much there is, and how it still moves.
-struct Liquid {
-    level: Spring,
-    tilt: Spring,
-    /// How high the waves are.
-    swell: Spring,
-    phase: f32,
-}
-
-#[derive(Clone, Copy)]
-struct Bean {
-    x: f32,
-    y: f32,
-    vx: f32,
-    vy: f32,
-    /// In turns.
-    angle: f32,
-    spin: f32,
-}
-
-/// Beans that rain on whoever made a pot.
-struct Rain {
-    left: u32,
-    wait: u32,
-    seed: u32,
-    beans: Vec<Bean>,
-}
 
 /// What they get to hear for what they logged, their streak before that, and
 /// when it was.
@@ -133,16 +96,11 @@ pub struct AppMain {
     pours: Option<i32>,
     /// How much that's what the screen is for.
     pouring: Spring,
-    liquid: Liquid,
-    rain: Rain,
-    /// Since when they've had the mug.
-    sip: Option<u32>,
-    mug: Spring,
-    sink: Spring,
+    brew: Brew,
+    /// Since when they've had what they logged, and how many pots that was.
+    had: Option<(u32, u8)>,
     /// The picture, when something lands on it.
     pop: Spring,
-    /// How far the marks of the heroes are out.
-    grown: Spring,
     said: Option<Said>,
     cheers: usize,
     looked: Option<u32>,
@@ -190,11 +148,6 @@ fn away(k: usize, at: f32, of: usize) -> f32 {
     d - of * stage::floor(d / of + 0.5) as f32
 }
 
-/// Whether that's the one at a quarter of the way round, or nearest to it.
-fn on_quarter(k: usize, of: usize) -> bool {
-    (0..4).any(|q| (q * of + 2) / 4 == k)
-}
-
 /// What's `d` places away, in turns. Nearby they make room for each other, and
 /// whoever is further away closes up, so that nobody else moves.
 fn spread(d: f32, of: usize) -> f32 {
@@ -208,118 +161,6 @@ fn spread(d: f32, of: usize) -> f32 {
 
 fn part(alpha: f32) -> u32 {
     (alpha.clamp(0.0, 1.0) * 32.0 + 0.5) as u32
-}
-
-impl Liquid {
-    const fn new() -> Liquid {
-        Liquid { level: Spring::bouncy(EMPTY, 9.0, 0.15), tilt: Spring::bouncy(0.0, 9.0, 0.7), swell: Spring::new(0.0, 2.2), phase: 0.0 }
-    }
-
-    fn pushed(&mut self, by: i32) {
-        self.tilt.speed += by.clamp(-3, 3) as f32 * 45.0;
-        self.swell.at = (self.swell.at + 1.2 * by.abs() as f32).min(4.0);
-    }
-
-    fn shows(&self) -> bool {
-        self.level.at < EMPTY - 10.0
-    }
-
-    fn step(&mut self, by: Step) -> bool {
-        let moving = self.level.step(by) | self.tilt.step(by) | self.swell.step(by);
-        if self.shows() {
-            self.phase = (self.phase + by.ms as f32 / 1000.0) % 100.0;
-        }
-        moving
-    }
-
-    fn draw(&self, l: &mut List) {
-        let px = |v: f32| (v * 16.0) as i32;
-        let wave = |high: f32, speed: f32, step: i32| Wave { high: px(high), at: angle(self.phase * speed), step };
-        let waves = [wave(1.6 + self.swell.at, 0.45, 300), wave(1.0 + self.swell.at * 0.5, -0.32, 520)];
-        l.pour(Pour { y: px(self.level.at), tilt: px(self.tilt.at), waves }, &coffee(), CREAM, 32);
-    }
-}
-
-/// Lighter the nearer to the top of the screen.
-fn coffee() -> Glow {
-    const ABOVE: i32 = 260;
-    const R: i32 = 640;
-    let colors = core::array::from_fn(|i| {
-        let y = (i as i32 * R / 32 - ABOVE) as f32;
-        gfx::glow::blend(0x9a5a30, 0x2c1408, ((y - 90.0) / 270.0).clamp(0.0, 1.0))
-    });
-    Glow { x: MID, y: -ABOVE, r: R, colors, ..Glow::NONE }
-}
-
-impl Rain {
-    /// How far the middle of a bean is from that of the picture when they touch.
-    const TOUCH: f32 = PICTURE / 2.0 + 11.0;
-
-    /// From -0.5 to 0.5.
-    fn random(&mut self) -> f32 {
-        self.seed = self.seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        (self.seed >> 16 & 0x3ff) as f32 / 1023.0 - 0.5
-    }
-
-    /// Whether one landed on the picture, and whether any are left.
-    fn step(&mut self, by: Step) -> (bool, bool) {
-        if by.calm {
-            self.left = 0;
-        }
-        self.wait = self.wait.saturating_sub(by.ms);
-        if self.left > 0 && self.wait == 0 {
-            (self.left, self.wait) = (self.left - 1, 60);
-            let [x, vx, angle, spin] = [0; 4].map(|_| self.random());
-            self.beans.push(Bean { x: MID as f32 + x * 160.0, y: -20.0, vx: vx * 60.0, vy: 120.0, angle, spin: spin * 3.0 });
-        }
-        let mut landed = false;
-        for b in &mut self.beans {
-            let mut left = by.ms;
-            while left > 0 {
-                let ms = left.min(6);
-                landed |= b.step(ms as f32 / 1000.0);
-                left -= ms;
-            }
-        }
-        self.beans.retain(|b| b.y < 380.0);
-        (landed, self.left > 0 || !self.beans.is_empty())
-    }
-}
-
-impl Bean {
-    fn step(&mut self, s: f32) -> bool {
-        self.vy += 1000.0 * s;
-        self.x += self.vx * s;
-        self.y += self.vy * s;
-        self.angle += self.spin * s;
-        let (dx, dy) = (self.x - MID as f32, self.y - TILE_Y as f32);
-        let square = dx * dx + dy * dy;
-        if square >= Rain::TOUCH * Rain::TOUCH {
-            return false;
-        }
-        // That's close to the root, for it has only just got there.
-        let far = (square / Rain::TOUCH + Rain::TOUCH) * 0.5;
-        let (nx, ny) = (dx / far, dy / far);
-        (self.x, self.y) = (MID as f32 + nx * Rain::TOUCH, TILE_Y as f32 + ny * Rain::TOUCH);
-        let into = self.vx * nx + self.vy * ny;
-        if into < 0.0 {
-            self.vx -= 1.55 * into * nx;
-            self.vy -= 1.55 * into * ny;
-            self.spin += nx * 0.5;
-        }
-        into < -200.0
-    }
-
-    fn draw(&self, l: &mut List) {
-        let (x, y) = trig::direction(angle(self.angle));
-        let mut line = |long: i32, width: i32, color: u16| {
-            let (cx, cy) = ((self.x * 16.0) as i32, (self.y * 16.0) as i32);
-            let (dx, dy) = (x * long >> 14, y * long >> 14);
-            l.bar((cx - dx, cy - dy), (cx + dx, cy + dy), width, color, 32);
-        };
-        line(5 * 16, 21 * 16, BEAN);
-        line(9 * 16, 40, CREASE);
-    }
 }
 
 impl AppMain {
@@ -337,13 +178,9 @@ impl AppMain {
             offices: Rows::new(122, 3),
             pours: None,
             pouring: Spring::new(0.0, 15.0),
-            liquid: Liquid::new(),
-            rain: Rain { left: 0, wait: 0, seed: 7, beans: Vec::new() },
-            sip: None,
-            mug: Spring::bouncy(0.0, 11.0, 0.12),
-            sink: Spring::bouncy(0.0, 10.0, 0.3),
+            brew: Brew::new(),
+            had: None,
             pop: Spring::bouncy(1.0, 14.0, 0.5),
-            grown: Spring::bouncy(0.0, 8.0, 0.2),
             said: None,
             cheers: 0,
             looked: None,
@@ -410,7 +247,7 @@ impl AppMain {
     }
 
     /// Has the home get what's near them first.
-    fn look(&mut self, s: &mut Services) {
+    fn ask(&mut self, s: &mut Services) {
         self.looked = Some(s.now());
         let best = || self.heroes.first().copied().unwrap_or(0);
         let who = match self.page {
@@ -423,29 +260,26 @@ impl AppMain {
     fn start(&mut self) {
         self.stop();
         self.pours = Some(0);
-        self.liquid.level.to = START;
+        self.brew.ripple(1);
     }
 
     /// Nothing is poured, and nothing celebrated.
     fn stop(&mut self) {
-        (self.pours, self.said, self.sip, self.rain.left) = (None, None, None, 0);
-        (self.mug.to, self.sink.to, self.liquid.level.to) = (0.0, 0.0, EMPTY);
+        (self.pours, self.said, self.had) = (None, None, None);
     }
 
     fn pour(&mut self, by: i32, clicks: i32, s: &mut Services) {
         let most = if self.two_at_once() { POT * 2 } else { POT };
         let to = (clicks + by).clamp(-CUP, most);
         let what = poured(to);
-        s.act(if what != poured(clicks) && what.is_some() { Haptic::Bump } else { Haptic::Tick });
+        let more = what != poured(clicks) && what.is_some();
+        s.act(if more { Haptic::Bump } else { Haptic::Tick });
         self.pours = Some(to);
-        self.liquid.pushed(by);
-        self.liquid.level.to = match what {
-            Some((2, ..)) => TWO,
-            Some((1, ..)) => ONE,
-            Some(_) => LESS,
-            None if to > 0 => lerp(START, 306.0, to as f32 / 2.0),
-            None => lerp(START, LESS, -to as f32 / 2.0),
-        };
+        self.brew.push(by);
+        if to != clicks {
+            self.brew.ripple(1 + more as usize);
+            self.pop.speed += if more { 1.4 } else { 0.5 };
+        }
     }
 
     /// They've poured what they wanted to, if anything.
@@ -459,15 +293,32 @@ impl AppMain {
         let text = if pots > 1 { "Double hero!" } else { CHEERS[pots as usize][self.cheers % 4] };
         self.said = Some(Said { text: Str::from(text), before, at: s.now() });
         self.cheers += 1;
-        match pots {
-            0 => (self.sip, self.mug.to) = (Some(s.now()), 1.0),
-            _ => (self.rain.left, self.rain.wait) = (6 + 7 * pots as u32, 250),
-        }
+        self.had = Some((s.now(), pots));
+        self.brew.ripple(3);
+        self.pop.speed += if pots > 0 { 2.6 } else { -2.0 };
     }
 
-    /// Whether something is going on that takes all of the screen.
-    fn is_busy(&self) -> bool {
-        self.pours.is_some() || self.rain.left > 0 || !self.rain.beans.is_empty() || self.mug.at > 0.02
+    /// What's in the cup.
+    fn look(&self) -> Look {
+        if let Some(clicks) = self.pours {
+            return match poured(clicks) {
+                Some((2, ..)) => brew::HERO,
+                Some((1, ..)) => Look { foam: 1.0, milk: Milk::Rings },
+                Some(_) => brew::BLACK,
+                None => Look { foam: brew::PLAIN.foam + clicks as f32 * 0.16, milk: Milk::None },
+            };
+        }
+        match self.had {
+            Some((_, 0)) => return brew::BLACK,
+            Some(_) => return brew::HERO,
+            None => {}
+        }
+        let who = match self.page {
+            Page::Heroes => self.hero(self.rank.center(self.ranks())),
+            _ if self.choice.center(self.places()) == 0 => return brew::HERO,
+            _ => self.chosen(),
+        };
+        who.and_then(|d| d.tally).map_or(brew::PLAIN, |t| earned(t.balance))
     }
 }
 
@@ -508,6 +359,7 @@ impl App for AppMain {
         self.stop();
         (self.page, self.looked) = (Page::People, None);
         self.choice.jump(0);
+        self.brew.empty();
     }
 
     fn leave(&mut self, _s: &mut Services) {
@@ -528,13 +380,15 @@ impl App for AppMain {
                 }
                 self.stop();
                 self.choice.by(by);
+                self.brew.push(by);
                 s.act(Haptic::Tick);
-                self.look(s);
+                self.ask(s);
             }
             Page::Heroes => {
                 self.rank.by(by);
+                self.brew.push(by);
                 s.act(Haptic::Tick);
-                self.look(s);
+                self.ask(s);
             }
         }
         true
@@ -572,16 +426,14 @@ impl App for AppMain {
                     self.stop();
                     self.choice.follow(to, of);
                     s.act(Haptic::Click);
-                    self.look(s);
+                    self.ask(s);
                 } else if self.chosen().is_some() {
                     self.start();
                     s.act(Haptic::Click);
                 } else {
                     self.rank.jump(0);
-                    self.grown.jump(0.0);
-                    self.grown.to = 1.0;
                     self.page = Page::Heroes;
-                    self.look(s);
+                    self.ask(s);
                 }
             }
             Page::Heroes => {
@@ -589,11 +441,11 @@ impl App for AppMain {
                 if let Some(turns) = edge {
                     self.rank.follow((turns * self.ranks() as f32 + 0.5) as usize % self.ranks(), self.ranks());
                     s.act(Haptic::Click);
-                    self.look(s);
+                    self.ask(s);
                 } else if let Some(i) = self.heroes.get(at) {
                     self.choice.jump(*i as i32 + 1);
                     self.page = Page::People;
-                    self.look(s);
+                    self.ask(s);
                 } else {
                     self.offices.jump(self.office.unwrap_or(0) as usize);
                     self.page = Page::Offices;
@@ -616,7 +468,7 @@ impl App for AppMain {
 
     fn drop(&mut self, speed: f32, s: &mut Services) {
         self.choice.drop(speed, GAP, 8.0);
-        self.look(s);
+        self.ask(s);
     }
 
     fn back(&mut self, _s: &mut Services) {
@@ -649,12 +501,8 @@ impl App for AppMain {
             self.said = None;
             self.still = 0;
         }
-        if let Some(then) = self.sip {
-            let t = since(then);
-            (self.mug.to, self.sink.to) = ((t < 2100) as u32 as f32, (1000..2100).contains(&t) as u32 as f32);
-            if t >= 2100 {
-                self.sip = None;
-            }
+        if self.had.is_some_and(|(then, _)| since(then) > HAD_MS) {
+            self.had = None;
         }
         if let Some(clicks) = self.pours
             && idle > if poured(clicks).is_some() { DONE_MS } else { LEFT_MS }
@@ -662,22 +510,19 @@ impl App for AppMain {
             self.done(clicks, s);
         }
         if self.office.is_some() && self.looked.is_none_or(|then| s.now().wrapping_sub(then) > FRESH_MS) {
-            self.look(s);
+            self.ask(s);
         }
         self.pouring.to = self.pours.is_some() as u32 as f32;
         let turns = self.choice.step(by) | self.rank.step(by);
         let apart = |c: &Carousel| (c.at.at - c.at.to).abs() > 0.1 || c.held();
-        self.still = if apart(&self.choice) || apart(&self.rank) || self.is_busy() { 0 } else { (self.still + by.ms).min(LINE_MS) };
+        let stirs = apart(&self.choice) || apart(&self.rank);
+        self.still = if stirs || self.pours.is_some() { 0 } else { (self.still + by.ms).min(LINE_MS) };
         if by.calm {
             self.still = LINE_MS;
         }
-        let (landed, rains) = self.rain.step(by);
-        if landed {
-            self.pop.speed -= 0.25;
-        }
-        let pours = self.liquid.step(by) | self.pouring.step(by) | self.pours.is_some();
-        let sips = self.mug.step(by) | self.sink.step(by) | self.sip.is_some() | self.pop.step(by);
-        turns | pours | rains | sips | self.grown.step(by) | self.offices.tick(by) | self.said.is_some() | (self.still < LINE_MS)
+        let brews = self.brew.step(by, self.look(), stirs);
+        let pours = self.pouring.step(by) | self.pours.is_some() | self.had.is_some() | self.pop.step(by);
+        turns | brews | pours | self.offices.tick(by) | self.said.is_some() | (self.still < LINE_MS)
     }
 
     fn ground(&self, _s: &Services) -> Option<Ground> {
@@ -691,7 +536,7 @@ impl App for AppMain {
         match self.page() {
             Page::People if self.all.is_empty() => self.draw_nobody(l, s),
             Page::People => self.draw_people(l, s),
-            Page::Heroes => self.draw_heroes(l),
+            Page::Heroes => self.draw_heroes(l, s),
             Page::Offices => {
                 stage::heading(l, "Your office", "Where is this knob?");
                 self.offices.draw(l, OFFICES.len(), |i| Row::new(OFFICES[i].name).chosen(self.office == Some(i as u8)));
@@ -700,34 +545,9 @@ impl App for AppMain {
     }
 }
 
-/// What's on the edge is lit from there.
-fn lamp(l: &mut List, turn: u16, strong: f32) {
-    if strong > 0.02 {
-        let (x, y) = at(turn, 176.0);
-        l.spot(Glow::halo(x >> 4, y >> 4, 185, 0, LIGHT, strong));
-    }
-}
-
 fn words(l: &mut List, title: &str, about: &str, (strong, quiet): (f32, f32)) {
     stage::line(l, TITLE_Y, TITLE_28, fit(&TITLE_28, title, 250).as_str(), WHITE, part(strong));
     stage::line(l, LINE_Y, TEXT_16, about, WHITE, part(quiet) * 24 / 32);
-}
-
-/// Its front, `x` being its middle and `y` its top. What's in it is drawn
-/// between that and its `back`.
-fn mug_back(l: &mut List, x: i32, y: i32, w: i32, h: i32) {
-    let outside = core::mem::replace(&mut l.offset, (0, 0));
-    l.offset = (outside.0 + x + w / 2 - MID, outside.1 + y + h * 2 / 5 - MID);
-    l.arc(Arc { outer: h * 5, inner: h * 3, start: 0, sweep: 0x8000 }, HANDLE, 32);
-    l.offset = outside;
-    l.round(Rect::sized(x - w / 2, y - 9, w, 30), 9, HANDLE, 32);
-    l.round(Rect::sized(x - w / 2 + 6, y - 5, w - 12, 20), 6, BROWN, 32);
-}
-
-fn mug_front(l: &mut List, x: i32, y: i32, w: i32, h: i32, label: &str) {
-    l.round(Rect::sized(x - w / 2, y, w, h / 2), 7, MUG, 32);
-    l.round(Rect::sized(x - w / 2, y + 8, w, h - 8), h / 3, MUG, 32);
-    stage::line(l, y + h / 2 + 1, TITLE_28, label, BROWN, 32);
 }
 
 impl AppMain {
@@ -747,43 +567,15 @@ impl AppMain {
 
     fn draw_people(&self, l: &mut List, s: &Services) {
         let pouring = self.pouring.at.clamp(0.0, 1.0);
-        let busy = self.is_busy() && self.pours.is_none();
-        let here = angle(self.choice.at.at / self.places() as f32);
-        if self.liquid.shows() {
-            self.liquid.draw(l);
-        } else {
-            // It comes back as the last of the coffee leaves.
-            lamp(l, here, 0.5 * (1.0 - (EMPTY - self.liquid.level.at).abs() / 10.0));
-        }
-        if !busy {
-            let whole = l.alpha;
-            l.alpha = (whole as u32 * part(1.0 - pouring * 2.0) / 32) as u8;
-            self.draw_edge(l);
-            l.alpha = whole;
-        }
-
-        // It follows the turn a little.
-        let off = (self.choice.at.at - self.choice.points_at() as f32).clamp(-1.0, 1.0);
-        let (sin, cos) = (trig::sin(here) as f32 / 16384.0, trig::cos(here) as f32 / 16384.0);
-        let (x, y) = (MID as f32 - cos * off * 22.0, TILE_Y as f32 - sin * off * 10.0 + self.sink.at * 14.0);
-        let seen = 1.0 - off.abs() * 0.75;
-        let size = stage::pressed(PICTURE * (1.0 - off.abs() * 0.04) * self.pop.at, s.press);
-
-        let mug = self.mug.at.max(0.0);
-        let mug_y = lerp(376.0, 200.0, mug) as i32;
-        if mug > 0.01 {
-            mug_back(l, MID, mug_y, 142, 112);
-        }
+        self.brew.draw(l);
+        let whole = l.alpha;
+        l.alpha = (whole as u32 * part(1.0 - pouring * 2.0) / 32) as u8;
+        self.draw_edge(l, &self.choice, self.places(), |k| self.all.get(k.wrapping_sub(1)), assets::TROPHY);
+        l.alpha = whole;
+        let (x, y, size, seen) = self.middle(&self.choice, self.places(), s);
         let Some(who) = self.chosen() else { return self.draw_start(l, (x, y, size), seen) };
-        if pouring > 0.02 {
-            l.disc((x * 16.0) as i32, (y * 16.0) as i32, ((size + 6.0 * pouring) * 16.0) as i32, CREAM, part(pouring));
-        }
-        stage::face(l, &who.person, x, y, size, part(seen));
-        if mug > 0.01 {
-            mug_front(l, MID, mug_y, 142, 112, "-1");
-        }
-
-        let quiet = if self.mug.to > 0.0 { 0.0 } else { (1.0 - pouring * 2.0).min(1.0 - mug * 1.6).clamp(0.0, 1.0) };
+        portrait(l, &who.person, (x, y, size));
+        let quiet = (1.0 - pouring * 2.0).clamp(0.0, 1.0);
         if let Some(said) = &self.said {
             words(l, said.text.as_str(), "", (quiet, 0.0));
             if quiet == 1.0 {
@@ -811,9 +603,6 @@ impl AppMain {
             };
             words(l, worth, what, (shown, shown));
         }
-        for bean in &self.rain.beans {
-            bean.draw(l);
-        }
     }
 
     /// Before the first of them: who leads, and the way to the rest.
@@ -832,30 +621,38 @@ impl AppMain {
             about.push("No coffee yet");
         }
         match self.hero(0) {
-            Some(best) => stage::face(l, &best.person, x, y, size, part(seen)),
-            None => badge(l, (x * 16.0) as i32, (y * 16.0) as i32, size, seen),
+            Some(best) => portrait(l, &best.person, (x, y, size)),
+            None => badge(l, (x * 16.0) as i32, (y * 16.0) as i32, size, assets::TROPHY, seen),
         }
         let rested = (self.still as f32 - QUIET_MS as f32) / (LINE_MS - QUIET_MS) as f32;
         words(l, "Heroes", about.as_str(), (seen, rested));
     }
 
+    /// Where the picture in the middle is, how wide, and how much it shows. It
+    /// follows the turn a little.
+    fn middle(&self, c: &Carousel, of: usize, s: &Services) -> (f32, f32, f32, f32) {
+        let here = angle(c.at.at / of as f32);
+        let off = (c.at.at - c.points_at() as f32).clamp(-1.0, 1.0);
+        let (sin, cos) = (trig::sin(here) as f32 / 16384.0, trig::cos(here) as f32 / 16384.0);
+        let size = stage::pressed(PICTURE * (1.0 - off.abs() * 0.12) * self.pop.at, s.press);
+        (MID as f32 - cos * off * 16.0, PICTURE_Y as f32 - sin * off * 8.0, size, 1.0 - off.abs() * 0.75)
+    }
+
     /// Everyone is always in the same place, and those around the one in the
-    /// middle have a face.
-    fn draw_edge(&self, l: &mut List) {
+    /// middle have a face. Where there's nobody, it's `other`.
+    fn draw_edge<'a>(&self, l: &mut List, c: &Carousel, of: usize, who: impl Fn(usize) -> Option<&'a Drinker>, other: &str) {
         const FACE: f32 = 0.12;
-        let (of, here) = (self.places(), self.choice.at.at);
+        let here = c.at.at;
         let place = |k: usize| {
             let d = away(k, here, of);
             let near = (1.15 - d.abs() / 2.9).clamp(0.0, 1.0);
             (at(angle(here / of as f32 + spread(d, of)), lerp(EDGE, NEARBY, near)), d.abs(), near)
         };
-        for k in 0..of {
+        for k in [0, of - 1] {
             let ((x, y), _, near) = place(k);
-            if near >= FACE {
-                continue;
+            if near < FACE && who(k).is_none() {
+                l.disc(x, y, 9 * 16, BROWN, 32);
             }
-            let (size, color) = if k == 0 { (8, AMBER) } else if on_quarter(k, of) { (6, QUARTER) } else { (4, DOT) };
-            l.disc(x, y, size * 16, color, 28);
         }
         let middle = stage::floor(here + 0.5);
         for i in [3, -3, 2, -2, 1, -1, 0] {
@@ -872,75 +669,48 @@ impl AppMain {
             if far < 0.5 {
                 l.disc(x, y, ((size + 5.0) * 16.0) as i32, CREAM, 32);
             }
-            match k.checked_sub(1) {
-                Some(i) => stage::face(l, &self.all[i].person, x as f32 / 16.0, y as f32 / 16.0, size, part(lerp(0.35, 1.0, near))),
-                None => badge(l, x, y, size, 1.0),
+            match who(k) {
+                Some(d) => stage::face(l, &d.person, x as f32 / 16.0, y as f32 / 16.0, size, part(lerp(0.35, 1.0, near))),
+                None => badge(l, x, y, size, other, 1.0),
             }
         }
     }
 
-    fn draw_heroes(&self, l: &mut List) {
-        let (of, here) = (self.ranks(), self.rank.at.at);
+    fn draw_heroes(&self, l: &mut List, s: &Services) {
+        let of = self.ranks();
         let now = self.rank.center(of);
-        let balance = |d: &Drinker| d.tally.map_or(0, |t| t.balance);
-        let [first, last] = [self.hero(0), self.hero(of.saturating_sub(2))].map(|d| d.map_or(0, balance));
-        // How good that is, from the last of them to the first.
-        let good = |d: &Drinker| (balance(d) - last) as f32 / (first - last).max(1) as f32;
-        lamp(l, angle(here / of as f32), 0.5);
-        for k in 0..of {
-            let turn = angle(k as f32 / of as f32);
-            let near = (1.0 - away(k, here, of).abs()).max(0.0);
-            let long = self.hero(k).map_or(0.0, |d| good(d) * 24.0);
-            let long = long * self.grown.at.max(0.0) + near * 3.0;
-            l.bar(at(turn, 172.0), at(turn, 171.0 - long), lerp(4.0 * 16.0, 6.0 * 16.0, near) as i32, if near > 0.5 { AMBER } else { rgb(0xa08470) }, lerp(18.0, 32.0, near) as u32);
-        }
-        let off = (here - self.rank.points_at() as f32).clamp(-1.0, 1.0);
-        let (x, seen) = (MID as f32 - off * 14.0, 1.0 - off.abs() * 0.6);
+        self.brew.draw(l);
+        self.draw_edge(l, &self.rank, of, |k| self.hero(k), assets::PIN);
+        let (x, y, size, seen) = self.middle(&self.rank, of, s);
         let Some(who) = self.hero(now) else {
-            l.disc((x * 16.0) as i32, 150 * 16, 100 * 16, WHITE, 3);
-            stage::icon(l, x as i32, 150, ICONS_38, assets::PIN, WHITE, part(seen));
+            badge(l, (x * 16.0) as i32, (y * 16.0) as i32, size, assets::PIN, seen);
             return words(l, OFFICES[self.office.unwrap_or(0) as usize].name, "Change office", (seen, seen));
         };
-        let (top, size) = (146, 100.0);
-        let y = top as f32 + lerp(18.0, -34.0, good(who));
-        if now == 0 {
-            wreath(l, x, y, size / 2.0, (1.0 - off.abs() * 1.5).max(0.0) * self.grown.at);
-        }
-        mug_back(l, x as i32, top, 128, 84);
-        stage::face(l, &who.person, x, y, size, 32);
+        portrait(l, &who.person, (x, y, size));
         let (mut rank, mut about) = (Str::<8>::new(), Str::<48>::new());
         rank.number(now as u32 + 1);
-        mug_front(l, x as i32, top, 128, 84, rank.as_str());
-        about.push(if balance(who) > 0 { "+" } else { "" });
-        about.signed(balance(who) as i32);
+        let (x, y) = (x as i32 + 42, y as i32 + 42);
+        l.disc(x * 16, y * 16, 38 * 16, CREAM, part(seen));
+        l.disc(x * 16, y * 16, 32 * 16, if now == 0 { AMBER } else { CREAM }, part(seen));
+        stage::icon(l, x, y, TEXT_22, rank.as_str(), BROWN, part(seen));
+        let balance = who.tally.map_or(0, |t| t.balance);
+        about.push(if balance > 0 { "+" } else { "" });
+        about.signed(balance as i32);
         words(l, who.person.name.as_str(), "", (seen, 0.0));
         stage::line(l, LINE_Y + 1, TEXT_22, about.as_str(), AMBER, part(seen));
     }
 }
 
-/// Where the heroes are.
-fn badge(l: &mut List, x: i32, y: i32, size: f32, seen: f32) {
-    l.disc(x, y, (size * 16.0) as i32, AMBER, part(seen));
-    if size > 24.0 {
-        stage::icon(l, x >> 4, y >> 4, if size > 60.0 { ICONS_38 } else { ICONS_18 }, assets::TROPHY, BROWN, part(seen));
-    }
+/// On a saucer.
+fn portrait(l: &mut List, who: &Person, (x, y, size): (f32, f32, f32)) {
+    l.disc((x * 16.0) as i32, (y * 16.0) as i32, ((size + 7.0) * 16.0) as i32, CREAM, 32);
+    stage::face(l, who, x, y, size, 32);
 }
 
-/// Leaves up both sides of a picture that's `r` wide.
-fn wreath(l: &mut List, x: f32, y: f32, r: f32, grown: f32) {
-    for k in 0..16 {
-        let (side, up) = (if k % 2 == 0 { 1.0 } else { -1.0 }, (k / 2) as f32);
-        let long = 13.0 * (grown * 2.2 - up * 0.15).clamp(0.0, 1.0);
-        if long < 1.0 {
-            continue;
-        }
-        // Each points on along the picture, and a little away from it.
-        let turn = angle(0.41 - up * 0.047);
-        let lean = turn.wrapping_sub(angle(0.15));
-        let place = |r: f32, long: f32| {
-            let part = |f: fn(u16) -> i32| (f(turn) as f32 * r + f(lean) as f32 * long) / 1024.0;
-            ((x * 16.0 + side * part(trig::sin)) as i32, (y * 16.0 - part(trig::cos)) as i32)
-        };
-        l.bar(place(r + 9.0, 0.0), place(r + 9.0, long), 8 * 16, CREAM, 32);
+/// Where there's nobody.
+fn badge(l: &mut List, x: i32, y: i32, size: f32, icon: &str, seen: f32) {
+    l.disc(x, y, (size * 16.0) as i32, AMBER, part(seen));
+    if size > 24.0 {
+        stage::icon(l, x >> 4, y >> 4, if size > 60.0 { ICONS_38 } else { ICONS_18 }, icon, BROWN, part(seen));
     }
 }

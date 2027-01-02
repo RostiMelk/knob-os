@@ -38,7 +38,7 @@ struct Place {
 }
 
 impl Place {
-    const NONE: Place = Place { name: Str::new(), on: false, level: None, color: 0, there: false, all: false, inside: false, shines: Spring::new(0.0, 16.0), thumb: Spring::bouncy(0.0, 15.0, 0.35) };
+    const NONE: Place = Place { name: Str::new(), on: false, level: None, color: 0, there: false, all: false, inside: false, shines: Spring::new(0.0, 16.0), thumb: stage::THUMB_OFF };
 
     fn says(&self) -> Str<48> {
         match self {

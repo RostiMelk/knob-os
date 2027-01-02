@@ -4,7 +4,7 @@ use gfx::Rect;
 use gfx::engine::{FRAME_US, WIRE_MHZ};
 use image::scenarios::Scenario;
 use lx7::{Cpu, elf::Elf};
-use shell::Input;
+use shell::{Input, Module};
 
 use crate::Screen;
 
@@ -40,6 +40,13 @@ impl Chip {
     /// A fresh one, about to play this.
     pub fn start(s: &Scenario) -> Result<Chip, String> {
         let mut chip = Chip::load()?;
+        if s.app == Module::Coffee {
+            shell::assets::paint_cups().for_each(drop);
+            let at = chip.call("knob_cups", &[]);
+            let maps = shell::assets::cups().expect("they were just painted");
+            let bytes: Vec<u8> = maps.as_flattened().as_flattened().iter().flat_map(|px| px.to_le_bytes()).collect();
+            chip.cpu.put(at, &bytes);
+        }
         chip.call("knob_start", &[s.data as u32, s.apps().bits(), s.calm as u32, s.app as u32]);
         Ok(chip)
     }

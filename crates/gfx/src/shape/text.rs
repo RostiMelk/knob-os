@@ -164,22 +164,37 @@ fn same(row: &[u8], of: u8) -> usize {
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".iram1.draw"))]
 fn lit_row(out: &mut [u16], line: &[u16], row: &[u8], skip: usize, a: u32, alphas: &[u32; 16]) {
     let (end, mut x) = (out.len() + skip, skip);
+    assert!(line.len() == out.len() && end <= row.len() * 2);
+    let (px, light) = (out.as_mut_ptr(), line.as_ptr());
+    // SAFETY: the callers' `x` is from `skip` up to `end`, and both are that long.
+    let blend = |x: usize, level: u8| unsafe {
+        if level > 0 {
+            let p = px.add(x - skip);
+            *p = mix(*p, *light.add(x - skip), alphas[level as usize & 15]);
+        }
+    };
+    if x & 1 == 1 && x < end {
+        blend(x, row[x / 2] >> 4);
+        x += 1;
+    }
     while x < end {
-        let two = row[x / 2];
-        if x & 1 == 0 && (two == 0 || two == 0xff) {
-            let many = same(&row[x / 2..], two) * 2;
-            let part = x - skip..(x + many).min(end) - skip;
-            x += many;
-            if two > 0 {
-                blend_pixels(&mut out[part.clone()], &line[part], a);
+        // SAFETY: a row has two pixels in each byte, and `end` is in it.
+        let two = unsafe { *row.get_unchecked(x / 2) };
+        if two != 0 && two != 0xff {
+            blend(x, two & 15);
+            if x + 1 < end {
+                blend(x + 1, two >> 4);
             }
+            x += 2;
             continue;
         }
-        let level = two >> (x & 1) * 4 & 15;
-        if level > 0 {
-            out[x - skip] = mix(out[x - skip], line[x - skip], alphas[level as usize]);
+        let many = same(&row[x / 2..], two) * 2;
+        if two > 0 {
+            let part = x - skip..(x + many).min(end) - skip;
+            // SAFETY: as above. `out` isn't used while this is.
+            blend_pixels(unsafe { core::slice::from_raw_parts_mut(px.add(part.start), part.len()) }, &line[part], a);
         }
-        x += 1;
+        x += many;
     }
 }
 

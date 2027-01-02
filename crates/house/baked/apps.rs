@@ -1,7 +1,7 @@
 [
     ("/radio.svg?b5a6f3a8", include_bytes!("radio.svg.gz")),
     ("/sonos.svg?6b085bbe", include_bytes!("sonos.svg.gz")),
-    ("/spotify.svg?561ec2a1", include_bytes!("spotify.svg.gz")),
+    ("/spotify.svg?55b5f4d0", include_bytes!("spotify.svg.gz")),
     ("/podcasts.svg?ade49e59", include_bytes!("podcasts.svg.gz")),
     ("/ambiance.svg?b6af581f", include_bytes!("ambiance.svg.gz")),
     ("/timer.svg?3b5e2916", include_bytes!("timer.svg.gz")),
@@ -10,6 +10,6 @@
     ("/coffee.svg?876a0c8b", include_bytes!("coffee.svg.gz")),
     ("/departures.svg?528b40fa", include_bytes!("departures.svg.gz")),
     ("/slip.svg?f7e7be51", include_bytes!("slip.svg.gz")),
-    ("/assistant.svg?6512478b", include_bytes!("assistant.svg.gz")),
-    ("/settings.svg?4f3b1a72", include_bytes!("settings.svg.gz")),
+    ("/assistant.svg?51f65ef1", include_bytes!("assistant.svg.gz")),
+    ("/settings.svg?4dc43305", include_bytes!("settings.svg.gz")),
 ]

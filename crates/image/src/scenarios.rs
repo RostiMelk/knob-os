@@ -273,8 +273,8 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
-        name: "coffee-heroes", app: Coffee, apps: Apps::These(&[Radio, Coffee]), ms: 5600, from: 100, shots: &[700, 1600, 2160, 2900, 3500, 4300, 5500],
-        input: &[(300, PRESS), (360, Up), (1900, RIGHT), (2100, RIGHT), (3000, SPIN), (3100, SPIN), (3900, LEFT), (4000, LEFT), (4700, PRESS), (4760, Up)],
+        name: "coffee-heroes", app: Coffee, apps: Apps::These(&[Radio, Coffee]), ms: 7000, from: 100, shots: &[700, 1600, 2160, 2900, 3500, 4300, 5500, 5960, 6200],
+        input: &[(300, PRESS), (360, Up), (1900, RIGHT), (2100, RIGHT), (3000, SPIN), (3100, SPIN), (3900, LEFT), (4000, LEFT), (4700, PRESS), (4760, Up), (5700, down(180, 352)), (6100, Move { x: 184, y: 190 }), (6110, Up)],
         ..BASE
     },
     Scenario {
@@ -382,8 +382,8 @@ pub const SCENARIOS: &[Scenario] = &[
         ..BASE
     },
     Scenario {
-        name: "settings-updates", app: Settings, ms: 1800, from: 300, shots: &[600, 1700],
-        input: &[(200, Turn(8)), (700, down(180, 218)), (760, Up)],
+        name: "settings-switches", app: Settings, ms: 3000, from: 300, shots: &[600, 860, 1700, 2000, 2900],
+        input: &[(200, Turn(8)), (700, down(180, 218)), (760, Up), (1400, Turn(8)), (2200, down(180, 276)), (2260, Up)],
         ..BASE
     },
     Scenario {

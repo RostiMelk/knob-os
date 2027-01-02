@@ -1,9 +1,9 @@
 //! Written by `crates/bake`, read straight from flash.
 
-#[cfg(feature = "packed")]
+use alloc::vec;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use gfx::{Dial, DialInk, Font, Image, Mark, sand};
+use gfx::{Dial, DialInk, Font, H, Image, Mark, cup, sand};
 
 use crate::app::Module;
 use crate::sounds::Sound;
@@ -110,6 +110,37 @@ pub fn sand() -> &'static [u8; sand::BYTES] {
     let px = &pictures()[SAND..][..sand::BYTES / 2];
     // SAFETY: it's as long, and every pixel is two bytes.
     unsafe { &*px.as_ptr().cast() }
+}
+
+static CUPS: AtomicPtr<cup::Maps> = AtomicPtr::new(core::ptr::null_mut());
+
+/// Once someone painted them.
+pub fn cups() -> Option<&'static cup::Maps> {
+    // SAFETY: it's nothing, or what `cups_at` was given for good.
+    unsafe { CUPS.load(Ordering::Acquire).as_ref() }
+}
+
+pub fn cups_at(maps: &'static mut cup::Maps) {
+    CUPS.store(maps, Ordering::Release);
+}
+
+/// Half a megabyte, so only for those who have a use for it. Each step takes a
+/// few ms on a knob, where there's other work to do in between.
+pub fn paint_cups() -> impl Iterator<Item = ()> {
+    let mut maps = cups().is_none().then(|| {
+        let room = vec![0u16; size_of::<cup::Maps>() / 2].leak();
+        // SAFETY: it's as large, and made of the same.
+        unsafe { &mut *room.as_mut_ptr().cast::<cup::Maps>() }
+    });
+    let rows = if maps.is_some() { H } else { 0 };
+    (0..rows).step_by(2).map(move |y| {
+        if let Some(maps) = &mut maps {
+            cup::paint(maps, y);
+        }
+        if y + 2 == H && let Some(maps) = maps.take() {
+            cups_at(maps);
+        }
+    })
 }
 
 /// Drawn by `assets/sounds/draw.py`.

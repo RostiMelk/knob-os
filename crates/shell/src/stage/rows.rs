@@ -383,6 +383,9 @@ fn draw_end(l: &mut List, right: i32, y: i32, ink: u32, room: i32, r: &Row) -> i
 const SWITCH_W: i32 = 54;
 const SWITCH_X: i32 = MID + WIDE / 2 - 12 - SWITCH_W;
 
+/// A switch's thumb that's off. It overshoots a little.
+pub const THUMB_OFF: Spring = Spring::bouncy(0.0, 15.0, 0.35);
+
 pub const SWITCH_MID: i32 = SWITCH_X + SWITCH_W / 2;
 
 /// Whether that's on the switch at the end of a row.

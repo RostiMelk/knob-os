@@ -83,6 +83,9 @@ pub struct AppMain {
     hours: Hours,
     /// How far out the two beside it still are. They come in once it's there.
     beside: Spring,
+    /// The thumbs of what's switched right in the list.
+    updates: Spring,
+    calm: Spring,
 }
 
 /// How wide the clock in the middle is, how high, and how far the next one.
@@ -131,10 +134,12 @@ impl AppMain {
             clocks: Carousel::new(),
             hours: Hours::new(),
             beside: Spring::new(0.0, 14.0),
+            updates: stage::THUMB_OFF,
+            calm: stage::THUMB_OFF,
         }
     }
 
-    fn row(item: Item, s: &Services) -> Row<'static> {
+    fn row(&self, item: Item, s: &Services) -> Row<'static> {
         let (icon, name, value) = match item {
             Item::Phone => (assets::PHONE, "My Knob", Str::from("Settings on your phone")),
             Item::Wifi => {
@@ -170,16 +175,21 @@ impl AppMain {
                 };
                 (assets::DOWNLOAD, "Update", s.system.progress.map_or_else(update, Str::percent))
             }
-            Item::Updates => (assets::REFRESH, "Auto-update", Str::from(if s.preferences.updates { "While you\u{2019}re away" } else { "Off" })),
+            Item::Updates => (assets::REFRESH, "Auto-update", Str::from("While you\u{2019}re away")),
             Item::Speaker => {
                 let p = &s.playback;
                 let name = p.home.map_or(Str::from("Choose"), |i| Str::from(p.rooms[i as usize].as_str()));
                 (assets::SPEAKER, "Main speaker", name)
             }
             Item::Group => (assets::MUSIC, "Plays in", s.group_label(200)),
-            Item::Motion => (assets::MOTION, "Motion", Str::from(if s.preferences.calm { "Reduced" } else { "Full" })),
+            Item::Motion => (assets::MOTION, "Reduce motion", Str::from("Fewer animations")),
         };
-        Row::new(name).icon(icon).about(value)
+        let row = Row::new(name).icon(icon).about(value);
+        match item {
+            Item::Updates => row.switch(Some(self.updates), stage::GREEN),
+            Item::Motion => row.switch(Some(self.calm), stage::GREEN),
+            _ => row,
+        }
     }
 
     fn read(&mut self) {
@@ -252,6 +262,8 @@ impl App for AppMain {
     fn enter(&mut self, _asked: bool, s: &mut Services) {
         s.trial = None;
         s.act(Action::Newest);
+        self.updates.jump(s.preferences.updates as i32 as f32);
+        self.calm.jump(s.preferences.calm as i32 as f32);
         self.page = if s.system.progress.is_some() { Page::Update } else { Page::List };
         if s.system.updated {
             self.tell();
@@ -406,7 +418,9 @@ impl App for AppMain {
     }
 
     fn tick(&mut self, by: Step, s: &mut Services) -> bool {
-        let mut busy = self.rows.tick(by) | self.rooms.tick(by) | self.notes.tick(by);
+        self.updates.to = s.preferences.updates as i32 as f32;
+        self.calm.to = s.preferences.calm as i32 as f32;
+        let mut busy = self.rows.tick(by) | self.rooms.tick(by) | self.notes.tick(by) | self.updates.step(by) | self.calm.step(by);
         if self.page == Page::Clock {
             self.clocks.step(by);
             self.beside.step(by);
@@ -424,7 +438,7 @@ impl App for AppMain {
         match self.page {
             Page::List => {
                 stage::title(l, "Settings");
-                self.rows.draw(l, items(s).count(), |i| AppMain::row(items(s).nth(i).unwrap_or(Item::Motion), s));
+                self.rows.draw(l, items(s).count(), |i| self.row(items(s).nth(i).unwrap_or(Item::Motion), s));
             }
             Page::Speaker => {
                 stage::heading(l, "Main speaker", "Music, timers and alarms play here");
