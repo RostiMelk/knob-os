@@ -156,7 +156,8 @@ fn lighter(url: &str, size: Size) -> String {
     let Some((host, path)) = url.strip_prefix("https://").or(url.strip_prefix("http://")).and_then(|u| u.split_at_checked(u.find('/')?)) else {
         return url.into();
     };
-    if !(host.ends_with(".scdn.co") || host.ends_with(".spotifycdn.com")) {
+    // The others, as for a mix someone gets made, only answer in secret.
+    if !(matches!(host, "i.scdn.co" | "mosaic.scdn.co") || host.starts_with("image-cdn-")) {
         return url.into();
     }
     let side = if size == Size::Small { "4851" } else { "1e02" };

@@ -98,6 +98,7 @@ fn asks_for_no_more_than_it_draws() {
         (album, Size::Large, "http://i.scdn.co/image/ab67616d00001e02abc"),
         (album, Size::Small, "http://i.scdn.co/image/ab67616d00004851abc"),
         ("https://mosaic.scdn.co/300/ab", Size::Large, "http://mosaic.scdn.co/300/ab"),
+        ("https://seed-mix-image.spotifycdn.com/ab", Size::Large, "https://seed-mix-image.spotifycdn.com/ab"),
         (elsewhere, Size::Small, elsewhere),
     ] {
         block_on(load(&web, url, size)).unwrap();

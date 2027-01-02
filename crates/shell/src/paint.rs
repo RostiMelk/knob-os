@@ -109,14 +109,15 @@ impl Shell {
         l.offset.1 = down;
         let app = self.apps.get(self.front);
         app.draw(l, &self.services);
+        let bar = app.bar_at(&self.services);
         if app.plays(&self.services) {
             if self.services.has_rooms() {
                 let label = self.services.group_label(stage::PILL_TEXT);
                 stage::pill(l, assets::SPEAKER, label.as_str());
             }
-            self.dial.draw(l, &self.services);
+            self.dial.draw(l, self.tint());
         }
-        stage::bar(l, app.bar_at(&self.services), self.bar.at, self.launcher.pulled());
+        stage::bar(l, bar, self.bar.at, self.launcher.pulled());
         l.alpha = 32;
         l.offset.1 = 0;
     }

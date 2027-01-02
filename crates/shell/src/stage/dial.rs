@@ -4,6 +4,7 @@ use gfx::glow::blend;
 use gfx::{List, MARKS, Ring, Tick, rgb};
 
 use crate::anim::{Spring, Step, lerp, sine};
+use crate::color::Tint;
 use crate::app::Ability;
 use crate::host::{Source, State};
 use crate::services::Services;
@@ -160,12 +161,11 @@ impl Dial {
         self.lively.at * beat(self.t)
     }
 
-    pub fn draw(&self, l: &mut List, s: &Services) {
+    pub fn draw(&self, l: &mut List, tint: Tint) {
         let (open, seen) = (self.open.at, self.seen.at);
         if open < 0.01 || seen < 0.02 {
             return;
         }
-        let tint = s.playback.tint;
         let lit = self.value.at * ALL as f32;
         let mut ring = Ring { turn: START, width: WIDTH, ..Ring::NONE };
         for (i, (to, long)) in ring.ticks.iter_mut().zip(&self.long).enumerate() {

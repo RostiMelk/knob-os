@@ -26,6 +26,7 @@ use embassy_futures::join::join;
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use shell::assets::liked_songs;
+use shell::gfx::Image;
 use shell::{Account, Cover, Event, MAX_LISTS, MAX_PEOPLE};
 
 use crate::art::{Shelf, Size, Sleeves};
@@ -45,6 +46,8 @@ pub const COVERS_AT_ONCE: usize = 3;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(55 * 60);
 const TRY_AGAIN: Duration = Duration::from_secs(60);
+/// If all that's missing is a cover or two.
+const LOOK_SOON: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct List {
@@ -447,8 +450,8 @@ async fn keep<N: Net, M: Memory>(net: &N, memory: M, desk: &Desk, random: fn() -
             look_at = Instant::now();
         }
         if !spotify.people.is_empty() && Instant::now() >= look_at {
-            look_at = Instant::now() + boxed(|| look(&mut spotify, &mut shelf, &mut faces)).await;
-            boxed(|| podcasts::look(net, desk, &mut shows, &spotify.shows)).await;
+            let lists = boxed(|| look(&mut spotify, &mut shelf, &mut faces)).await;
+            look_at = Instant::now() + lists.min(boxed(|| podcasts::look(net, desk, &mut shows, &spotify.shows)).await);
         }
         let account = desk.account();
         if told != account {
@@ -512,14 +515,24 @@ async fn look<N: Net, M: Memory>(spotify: &mut Spotify<'_, N, M>, shelf: &mut Sh
             None => missing.push((i, l.cover.as_str())),
         }
     }
+    fetch(spotify.net, shelf, &missing, &wanted, |i, image| Event::Cover(i as u8, image)).await
+}
+
+/// Gets the covers that are missing. Returns when to look again.
+async fn fetch<T: Copy>(net: &impl Net, shelf: &mut Shelf, missing: &[(T, &str)], wanted: &[&str], event: impl Fn(T, Image) -> Event<'static>) -> Duration {
+    let mut next = LOOK_AGAIN;
     for some in missing.chunks(COVERS_AT_ONCE) {
-        let load = async |i: usize| load(spotify.net, some.get(i)?.1, Size::Large).await;
+        let load = async |i: usize| load(net, some.get(i)?.1, Size::Large).await;
         let jpegs = at_once::<COVERS_AT_ONCE, _>(load).await;
-        for ((i, name), jpeg) in some.iter().zip(jpegs) {
-            if let Some(image) = jpeg.and_then(|j| shelf.put(name, &j, &wanted)) {
-                tell(Event::Cover(*i as u8, image)).await;
+        for ((of, name), jpeg) in some.iter().zip(jpegs) {
+            match jpeg.and_then(|j| shelf.put(name, &j, wanted)) {
+                Some(image) => tell(event(*of, image)).await,
+                None => {
+                    log::warn!("no cover from {}", name.split('/').nth(2).unwrap_or_default());
+                    next = LOOK_SOON;
+                }
             }
         }
     }
-    LOOK_AGAIN
+    next
 }

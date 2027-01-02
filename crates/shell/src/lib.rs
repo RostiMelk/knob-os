@@ -360,6 +360,18 @@ impl Shell {
         self.apps.get(self.front).plays(&self.services)
     }
 
+    /// Whether what's in front shows the music, and has the color of its cover.
+    fn shows_music(&self) -> bool {
+        let s = &self.services;
+        s.playback.tint != Tint::PLAIN && (s.music_app() == Some(self.front) || self.front.manifest().gives.contains(&Ability::Speakers))
+    }
+
+    /// The color of what's in front.
+    #[inline(never)]
+    fn tint(&self) -> Tint {
+        if self.shows_music() { self.services.playback.tint } else { self.front.tint() }
+    }
+
     /// What's behind everything now. It belongs to what they look at: music has
     /// the color of its cover, but only where it's shown.
     fn settle(&mut self, by: Step) -> bool {
@@ -369,7 +381,7 @@ impl Shell {
             // Gray light is hardly there, and takes as long to draw.
             if tint.vivid() < 0.25 { Ground::Plain(rgb(tint.dark)) } else { Ground::Lit(tint.ground(FAINT)) }
         };
-        let music = s.playback.tint != Tint::PLAIN && (s.music_app() == Some(self.front) || self.front.manifest().gives.contains(&Ability::Speakers));
+        let music = self.shows_music();
         let to = if self.setup.is_on() {
             Ground::Plain(setup::PAPER.around)
         } else if let Some(clock) = self.idle.ground(s) {

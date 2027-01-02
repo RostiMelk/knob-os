@@ -3009,6 +3009,23 @@ fn what_is_behind_an_app_is_its_own_unless_it_shows_the_music() {
 }
 
 #[test]
+fn the_marks_around_an_app_have_its_color_not_that_of_the_last_station() {
+    let marks = |heard: bool| {
+        let mut h = signed_in(&["A", "B"]);
+        if heard {
+            h.shell.event(ON_AIR);
+            h.shell.event(Event::State(State::Paused));
+        }
+        h.shell.open(Module::Spotify);
+        h.wait(3000);
+        let mut l = Box::new(List::new());
+        h.shell.draw(&mut l);
+        l.cmds().iter().find_map(|c| if let Shape::Ring { hash, .. } = c.shape { Some(hash) } else { None }).expect("there are marks")
+    };
+    assert_eq!(marks(true), marks(false));
+}
+
+#[test]
 fn at_home_the_light_is_that_of_the_app_in_the_middle() {
     let mut h = Hand::new("radio,spotify,timer");
     h.all_apps();

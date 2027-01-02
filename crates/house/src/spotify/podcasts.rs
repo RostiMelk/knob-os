@@ -4,11 +4,12 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use embassy_time::Duration;
 use shell::{Event, MAX_EPISODES, MAX_SHOWS};
 
-use super::api::{ask, cover, load};
-use super::{COVERS_AT_ONCE, Desk};
-use crate::art::{Shelf, Size};
+use super::api::{ask, cover};
+use super::{COVERS_AT_ONCE, Desk, LOOK_AGAIN, fetch};
+use crate::art::Shelf;
 use crate::boxed::{at_once, boxed};
 use crate::json;
 use crate::link::{News, tell, wondered};
@@ -122,13 +123,13 @@ pub async fn fresh(net: &impl Net, desk: &Desk, shows: &[Show]) -> Vec<Show> {
     all
 }
 
-/// Tells what's new, and then what it looks like.
-pub(super) async fn look(net: &impl Net, desk: &Desk, shelf: &mut Shelf, followed: &[Show]) {
+/// Tells what's new, and then what it looks like. Returns when to do it again.
+pub(super) async fn look(net: &impl Net, desk: &Desk, shelf: &mut Shelf, followed: &[Show]) -> Duration {
     let shows = fresh(net, desk, followed).await;
     log::info!("Spotify: {} podcasts, {} with something to play", followed.len(), shows.len());
     // Not an answer, so what was there stays.
     if shows.is_empty() && !followed.is_empty() {
-        return;
+        return LOOK_AGAIN;
     }
     desk.with(|d| d.shows = shows.clone());
     tell(News::Shows(shows.clone())).await;
@@ -138,16 +139,8 @@ pub(super) async fn look(net: &impl Net, desk: &Desk, shelf: &mut Shelf, followe
             tell(Event::ShowCover(show.id(), image)).await;
         }
     }
-    let missing: Vec<_> = shows.iter().filter(|s| !s.cover.is_empty() && shelf.find(&s.cover).is_none()).collect();
-    for some in missing.chunks(COVERS_AT_ONCE) {
-        let load = async |i: usize| load(net, &some.get(i)?.cover, Size::Large).await;
-        let jpegs = at_once::<COVERS_AT_ONCE, _>(load).await;
-        for (show, jpeg) in some.iter().zip(jpegs) {
-            if let Some(image) = jpeg.and_then(|j| shelf.put(&show.cover, &j, &wanted)) {
-                tell(Event::ShowCover(show.id(), image)).await;
-            }
-        }
-    }
+    let missing: Vec<_> = shows.iter().filter(|s| !s.cover.is_empty() && shelf.find(&s.cover).is_none()).map(|s| (s.id(), s.cover.as_str())).collect();
+    fetch(net, shelf, &missing, &wanted, Event::ShowCover).await
 }
 
 /// Looks up what else is on a show whenever someone wonders.
